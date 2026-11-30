@@ -1062,7 +1062,8 @@ async function routeApi(req, res, url) {
 }
 
 function staticFile(req,res,url) {
-  let rel = url.pathname === '/' ? '/index.html' : url.pathname;
+  const publicPages = {'/':'/index.html','/about':'/about.html','/privacy':'/privacy.html','/terms':'/terms.html'};
+  let rel = Object.prototype.hasOwnProperty.call(publicPages,url.pathname) ? publicPages[url.pathname] : url.pathname;
   rel = path.normalize(rel).replace(/^\.\.(\/|\\|$)/,'');
   const file = path.join(__dirname,'public',rel);
   if (!file.startsWith(path.join(__dirname,'public')) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('Not found'); }

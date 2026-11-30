@@ -151,6 +151,16 @@ fi
 echo "DEPLOY_CANDIDATE_AUTH=PASS"
 echo "DEPLOY_AUTH_MODE=$EXPECTED_AUTH_MODE"
 
+# Branding documents must work on the candidate without a session cookie.
+for public_page in about privacy terms; do
+  if ! curl --max-time 15 -fsS "http://127.0.0.1:$NEW_PORT/$public_page" | grep -q '<h1>'; then
+    echo "DEPLOY_PUBLIC_PAGE=FAIL:$public_page" >&2
+    TBHCLOCK_HOST_PORT="$NEW_PORT" docker compose -f "$NEW_COMPOSE" -p "$NEW_PROJECT" --env-file "$SHARED/.env" down --timeout 10 --remove-orphans || true
+    exit 79
+  fi
+  echo "DEPLOY_PUBLIC_PAGE=PASS:$public_page"
+done
+
 # Switch nginx only after the candidate is fully healthy.
 if ! /usr/local/sbin/tbhclock-public-apply "$NEW_PORT"; then
   echo "DEPLOY_INGRESS_SWITCH=FAIL" >&2

@@ -331,4 +331,16 @@ assert(server.includes("const status=action==='approve'?'Approved':'Rejected'"),
 assert(server.includes("const prefix=action==='approve'?'Approve by':'Reject by'"), 'Approval audit text missing');
 assert(sheetsClient.includes('async update(range, row)'), 'Google Sheets update method missing');
 assert(app.includes("approvalTab==='late'?9:7"), 'Approval empty row colspans must match rendered columns');
+
+// Public branding pages must be reachable without weakening the API auth gate.
+for (const name of ['about','privacy','terms']) {
+  const page=fs.readFileSync('public/'+name+'.html','utf8');
+  assert(server.includes("'/"+name+"':'/"+name+".html'"), 'Public route missing: '+name);
+  assert(page.includes('href="/privacy"')&&page.includes('href="/terms"'), 'Policy navigation missing: '+name);
+  assert(!page.includes('/app.js')&&!page.includes('/api/'), 'Public pages must be standalone: '+name);
+}
+assert(html.includes('href="/about"')&&html.includes('href="/privacy"')&&html.includes('href="/terms"'), 'Public links missing in app');
+const privacyPage=fs.readFileSync('public/privacy.html','utf8');
+for (const word of ['openid','email','profile','180 days','location','photos','Google API Services User Data Policy']) assert(privacyPage.includes(word),'Privacy disclosure missing: '+word);
+
 console.log('FRONTEND_SELECTOR_TESTS=PASS');

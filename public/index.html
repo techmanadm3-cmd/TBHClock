@@ -9,6 +9,7 @@
 </head>
 <body>
 <div id="toast" class="toast hidden"></div>
+<noscript><section class="public-no-js"><h1>TBH HR &amp; Clock</h1><p>Employee attendance, working hours and HR approvals. JavaScript is required for staff sign-in.</p><nav class="public-links" aria-label="Information"><a href="/about">About TBH HR</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a></nav></section></noscript>
 
 <section id="authGate" class="login-shell hidden">
   <div class="login-panel">
@@ -19,7 +20,7 @@
     <div class="eyebrow">FIRST-TIME SETUP</div>
     <div class="login-copy">
       <h1>Sign in to TBH HR</h1>
-      <p>Use the account registered in the active Staff List. After successful verification, this browser will be remembered.</p>
+      <p>TBH HR helps registered employees record attendance, review working hours and manage HR requests. Google verifies your registered staff email; your browser can be remembered for up to 180 days.</p>
     </div>
     <div class="sso-stack">
       <a id="googleSignInBtn" class="sso-btn google" href="/api/auth/login/google">
@@ -28,6 +29,7 @@
       </a>
     </div>
     <div id="authMsg" class="error"></div>
+    <nav class="public-links" aria-label="Information"><a href="/about">About TBH HR</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a></nav>
   </div>
 </section>
 <div id="app" class="app hidden">
@@ -252,6 +254,7 @@
         <div class="table-wrap"><table><thead id="approvalTableHead"></thead><tbody id="approvalRows"></tbody></table></div>
       </section>
     </section>
+    <footer class="workspace-info-footer"><nav class="public-links" aria-label="Information"><a href="/about">About TBH HR</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a></nav></footer>
   </main>
   <div id="scrim" class="scrim hidden"></div>
 </div>
