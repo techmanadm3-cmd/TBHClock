@@ -10,27 +10,7 @@
 <body>
 <div id="toast" class="toast hidden"></div>
 
-<section id="login" class="login-shell">
-  <div class="login-panel">
-    <div class="login-brand">
-      <img src="/tbh-logo.webp" alt="TBH">
-      <div><strong>TBH HR</strong><span>Staff Operations Portal</span></div>
-    </div>
-    <div class="login-copy">
-      <span class="eyebrow">TBH INDUSTRIES</span>
-      <h1>Welcome back</h1>
-      <p>Sign in to manage attendance and HR operations.</p>
-    </div>
-    <label class="field-label" for="username">Username</label>
-    <input id="username" class="control" placeholder="Enter username" autocomplete="username">
-    <label class="field-label" for="password">Password</label>
-    <input id="password" class="control" type="password" placeholder="Enter password" autocomplete="current-password">
-    <button id="loginBtn" class="btn primary login-btn">Sign in</button>
-    <div id="loginMsg" class="error"></div>
-  </div>
-</section>
-
-<div id="app" class="app hidden">
+<div id="app" class="app">
   <aside id="sidebar" class="sidebar compact-sidebar">
     <div class="sidebar-brand">
       <div class="brand-logo-wrap"><img class="sidebar-logo" src="/tbh-logo.webp" alt="TBH"></div>
@@ -54,13 +34,7 @@
         <div id="headerTitle" class="app-title">Clock</div>
       </div>
     </div>
-    <div class="topbar-right">
-      <div class="profile-chip">
-        <span id="avatar" class="avatar">T</span>
-        <span class="profile-text"><strong id="userName"></strong><small id="userRole"></small></span>
-        <button id="logoutBtn" class="profile-logout">Sign out</button>
-      </div>
-    </div>
+
   </header>
 
   <main class="workspace">
@@ -82,7 +56,9 @@
           <div class="input-icon-wrap clock-native-shell"><input id="clockTime" class="control" type="time" step="60"></div>
 
           <label>Staff Name <b>*</b></label>
-          <input id="clockStaffName" class="control readonly" type="text" disabled>
+          <select id="clockStaffName" class="control" required>
+            <option value="">Select Staff</option>
+          </select>
 
           <label>Department <b>*</b></label>
           <input id="clockDepartment" class="control readonly" type="text" disabled>
