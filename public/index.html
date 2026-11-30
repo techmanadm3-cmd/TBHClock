@@ -10,7 +10,38 @@
 <body>
 <div id="toast" class="toast hidden"></div>
 
-<div id="app" class="app">
+<section id="authGate" class="login-shell hidden">
+  <div class="login-panel">
+    <div class="login-brand">
+      <img src="/tbh-logo.webp" alt="TBH">
+      <div><strong>TBH HR</strong><span>TRUSTED DEVICE SETUP</span></div>
+    </div>
+    <div id="authEmailStep">
+      <div class="eyebrow">FIRST-TIME SETUP</div>
+      <div class="login-copy">
+        <h1>Verify your email</h1>
+        <p>Use the email registered in the active Staff List. This device will be remembered after verification.</p>
+      </div>
+      <label class="field-label" for="authEmail">Email</label>
+      <input id="authEmail" class="control" type="email" autocomplete="email" placeholder="you@example.com">
+      <button id="authRequestBtn" class="btn primary login-btn" type="button">Send verification code</button>
+    </div>
+    <div id="authOtpStep" class="hidden">
+      <div class="eyebrow">EMAIL VERIFICATION</div>
+      <div class="login-copy">
+        <h1>Enter verification code</h1>
+        <p id="authOtpHint">We sent a 6-digit code to your email.</p>
+      </div>
+      <label class="field-label" for="authCode">Verification Code</label>
+      <input id="authCode" class="control auth-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">
+      <button id="authVerifyBtn" class="btn primary login-btn" type="button">Verify this device</button>
+      <button id="authBackBtn" class="btn outline auth-back-btn" type="button">Use another email</button>
+    </div>
+    <div id="authMsg" class="error"></div>
+  </div>
+</section>
+
+<div id="app" class="app hidden">
   <aside id="sidebar" class="sidebar compact-sidebar">
     <div class="sidebar-brand">
       <div class="brand-logo-wrap"><img class="sidebar-logo" src="/tbh-logo.webp" alt="TBH"></div>
