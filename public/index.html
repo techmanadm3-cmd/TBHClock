@@ -16,31 +16,24 @@
       <img src="/tbh-logo.webp" alt="TBH">
       <div><strong>TBH HR</strong><span>TRUSTED DEVICE SETUP</span></div>
     </div>
-    <div id="authEmailStep">
-      <div class="eyebrow">FIRST-TIME SETUP</div>
-      <div class="login-copy">
-        <h1>Verify your email</h1>
-        <p>Use the email registered in the active Staff List. This device will be remembered after verification.</p>
-      </div>
-      <label class="field-label" for="authEmail">Email</label>
-      <input id="authEmail" class="control" type="email" autocomplete="email" placeholder="you@example.com">
-      <button id="authRequestBtn" class="btn primary login-btn" type="button">Send verification code</button>
+    <div class="eyebrow">FIRST-TIME SETUP</div>
+    <div class="login-copy">
+      <h1>Sign in to TBH HR</h1>
+      <p>Use the account registered in the active Staff List. After successful verification, this browser will be remembered.</p>
     </div>
-    <div id="authOtpStep" class="hidden">
-      <div class="eyebrow">EMAIL VERIFICATION</div>
-      <div class="login-copy">
-        <h1>Enter verification code</h1>
-        <p id="authOtpHint">We sent a 6-digit code to your email.</p>
-      </div>
-      <label class="field-label" for="authCode">Verification Code</label>
-      <input id="authCode" class="control auth-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000">
-      <button id="authVerifyBtn" class="btn primary login-btn" type="button">Verify this device</button>
-      <button id="authBackBtn" class="btn outline auth-back-btn" type="button">Use another email</button>
+    <div class="sso-stack">
+      <a id="googleSignInBtn" class="sso-btn google" href="/api/auth/login/google">
+        <span class="sso-provider-mark">G</span>
+        <strong>Continue with Google</strong>
+      </a>
+      <a id="microsoftSignInBtn" class="sso-btn microsoft" href="/api/auth/login/microsoft">
+        <span class="sso-provider-mark microsoft-mark">⊞</span>
+        <strong>Continue with Microsoft</strong>
+      </a>
     </div>
     <div id="authMsg" class="error"></div>
   </div>
 </section>
-
 <div id="app" class="app hidden">
   <aside id="sidebar" class="sidebar compact-sidebar">
     <div class="sidebar-brand">
