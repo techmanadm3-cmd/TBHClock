@@ -2,6 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const nodemailer = require('nodemailer');
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const { rowsToObjects, buildDailyAttendance, findPreviousScheduledWorkDate, isMissingOutFromPrevious, isAutoNightShift } = require('./src/attendance');
 
@@ -9,6 +10,14 @@ const PORT = Number(process.env.PORT || 8080);
 const APP_SECRET = process.env.APP_SECRET || 'dev-secret-change-me';
 const SPREADSHEET_ID = process.env.GOOGLE_SPREADSHEET_ID || '1VY4ZK4Upd6XBT-gdXxfd2ZbgfAlr5MdveDVoIeAGhTI';
 const CACHE_SECONDS = Number(process.env.CLOCK_CACHE_SECONDS || 120);
+const AUTH_MODE = String(process.env.AUTH_MODE || 'public').trim().toLowerCase();
+const TRUSTED_DEVICE_DAYS = Math.max(1, Number(process.env.TRUSTED_DEVICE_DAYS || 180));
+const SMTP_HOST = String(process.env.SMTP_HOST || '').trim();
+const SMTP_PORT = Number(process.env.SMTP_PORT || 587);
+const SMTP_SECURE = String(process.env.SMTP_SECURE || 'false').trim().toLowerCase() === 'true';
+const SMTP_USER = String(process.env.SMTP_USER || '').trim();
+const SMTP_PASS = String(process.env.SMTP_PASS || '');
+const SMTP_FROM = String(process.env.SMTP_FROM || SMTP_USER || '').trim();
 const UPLOAD_ROOT = process.env.UPLOAD_ROOT || path.join(__dirname,'uploads');
 const CLOCK_IMAGE_ROOT = path.join(UPLOAD_ROOT,'clock-images');
 const credentialsJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON ? JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON) : null;
@@ -17,6 +26,8 @@ const sheets = new GoogleSheetsClient({ spreadsheetId: SPREADSHEET_ID, credentia
 
 const cache = new Map();
 const clockSaveLocks = new Map();
+const otpChallenges = new Map();
+let otpMailer = null;
 
 function isDesktopClockRequest(req) {
   const ua = String(req.headers['user-agent'] || '');
@@ -78,7 +89,74 @@ async function readJson(req) {
   }
   return body ? JSON.parse(body) : {};
 }
-const PUBLIC_USER={staffCode:'',name:'Public Access',department:'',permission:'TOP',public:true};
+const PUBLIC_USER={staffCode:'',name:'Public Access',department:'',permission:'TOP',email:'',public:true};
+
+function normalizeEmail(value){ return String(value||'').trim().toLowerCase(); }
+function staffEmails(staff){
+  return [staff?.Email,staff?.['Company Email']].map(normalizeEmail).filter(Boolean);
+}
+function staffUser(staff,email=''){
+  return {
+    staffCode:String(staff?.Key||'').trim(),
+    name:String(staff?.['Staff Name']||staff?.Key||'').trim(),
+    department:String(staff?.Department1||'').trim(),
+    permission:String(staff?.Permission||'STAFF').trim().toUpperCase()||'STAFF',
+    email:normalizeEmail(email||staff?.Email||staff?.['Company Email']),
+    public:false
+  };
+}
+function findActiveStaffByEmail(staffRows,email){
+  const wanted=normalizeEmail(email);
+  return staffRows.filter(staff=>
+    String(staff?.Status||'').trim().toLowerCase()==='active' &&
+    staffEmails(staff).includes(wanted)
+  );
+}
+function otpHash(email,code){
+  return crypto.createHmac('sha256',APP_SECRET).update(normalizeEmail(email)+'|'+String(code||'')).digest('hex');
+}
+function smtpReady(){
+  return !!(SMTP_HOST&&SMTP_PORT&&SMTP_USER&&SMTP_PASS&&SMTP_FROM);
+}
+function getOtpMailer(){
+  if(!smtpReady()) return null;
+  if(!otpMailer){
+    otpMailer=nodemailer.createTransport({
+      host:SMTP_HOST,
+      port:SMTP_PORT,
+      secure:SMTP_SECURE,
+      auth:{user:SMTP_USER,pass:SMTP_PASS}
+    });
+  }
+  return otpMailer;
+}
+async function sendOtpEmail(email,code){
+  const mailer=getOtpMailer();
+  if(!mailer) throw Object.assign(new Error('Email OTP sender is not configured.'),{statusCode:503});
+  await mailer.sendMail({
+    from:SMTP_FROM,
+    to:email,
+    subject:'TBH HR login verification code',
+    text:`Your TBH HR verification code is ${code}. It expires in 10 minutes. If you did not request this code, ignore this email.`,
+    html:`<p>Your TBH HR verification code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${code}</p><p>This code expires in 10 minutes.</p>`
+  });
+}
+function trustedCookie(token,maxAge){
+  return `tbh_device=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+}
+function clearTrustedCookie(){
+  return 'tbh_device=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0';
+}
+async function resolveUser(req){
+  if(AUTH_MODE!=='email_otp') return PUBLIC_USER;
+  const session=verifySession(cookies(req).tbh_device);
+  if(!session?.staffCode||!session?.email) return null;
+  const staffRows=await loadStaff();
+  const staff=staffRows.find(s=>String(s.Key||'').trim()===String(session.staffCode||'').trim());
+  if(!staff||String(staff.Status||'').trim().toLowerCase()!=='active') return null;
+  if(!staffEmails(staff).includes(normalizeEmail(session.email))) return null;
+  return staffUser(staff,session.email);
+}
 
 async function loadStaff() { return rowsToObjects(await cached('staff', 60, () => sheets.get('Staff!A:AI'))); }
 async function loadClock() { return rowsToObjects(await cached('clock', CACHE_SECONDS, () => sheets.get('Clock!A:T'))); }
