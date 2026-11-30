@@ -459,7 +459,7 @@ body{background:#f3f6fb}
   .topbar{z-index:100}
 }
 
-/* Google / Microsoft trusted-device sign in */
+/* Google trusted-device sign in */
 .sso-stack{display:grid;gap:12px;margin-top:24px}
 .sso-btn{
   min-height:52px;
@@ -482,8 +482,6 @@ body{background:#f3f6fb}
   border:1px solid #d8e1ea;
   font-weight:900;font-size:15px;background:#fff;
 }
-.sso-btn.microsoft{background:#f8fbff}
-.sso-btn.microsoft .microsoft-mark{border-radius:5px;background:#f1f6fb}
 @media(max-width:760px){
   .login-panel{padding:26px 20px}
   .sso-btn{min-height:56px}

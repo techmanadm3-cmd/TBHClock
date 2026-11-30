@@ -14,7 +14,7 @@ assert(!lines.some(x=>x.startsWith("$('[data-view]').forEach")), 'data-view must
 assert(!html.includes('id="login"')&&!html.includes('id="username"')&&!html.includes('id="password"'), 'Legacy username/password login must stay removed');
 assert(html.includes('id="authGate" class="login-shell hidden"'), 'SSO trusted-device setup gate missing');
 assert(html.includes('id="googleSignInBtn"')&&html.includes('Continue with Google'), 'Google Sign-In button missing');
-assert(html.includes('id="microsoftSignInBtn"')&&html.includes('Continue with Microsoft'), 'Microsoft Sign-In button missing');
+assert(!html.toLowerCase().includes('microsoft'), 'Microsoft Sign-In must not be offered');
 assert(!html.toLowerCase().includes('yahoo'), 'Yahoo Sign-In must not be offered');
 assert(!html.includes('authEmail')&&!html.includes('authCode'), 'OTP inputs must be removed');
 assert(html.includes('<div id="app" class="app hidden">'), 'App must stay hidden until auth bootstrap completes');
@@ -30,10 +30,12 @@ assert(app.includes("select.disabled=true"), 'Authenticated Clock Staff selector
 assert(!app.includes('requestOtp')&&!app.includes('verifyOtp')&&!app.includes('/api/auth/request-otp'), 'OTP client flow must be removed');
 assert(server.includes("const AUTH_MODE = String(process.env.AUTH_MODE || 'public')"), 'Server auth feature flag missing');
 assert(server.includes("const TRUSTED_DEVICE_DAYS = Math.max(1, Number(process.env.TRUSTED_DEVICE_DAYS || 180))"), 'Trusted device duration setting missing');
-assert(server.includes("GOOGLE_OAUTH_CLIENT_ID")&&server.includes("MICROSOFT_OAUTH_CLIENT_ID"), 'Google and Microsoft OAuth settings missing');
-assert(server.includes("providerReady('google')")&&server.includes("providerReady('microsoft')"), 'SSO provider readiness checks missing');
+assert(server.includes('GOOGLE_OAUTH_CLIENT_ID')&&server.includes('GOOGLE_OAUTH_CLIENT_SECRET'), 'Google OAuth settings missing');
+assert(server.includes("providerReady('google')"), 'Google provider readiness check missing');
 assert(server.includes("accounts.google.com/o/oauth2/v2/auth"), 'Google OAuth authorization endpoint missing');
-assert(server.includes("login.microsoftonline.com/")&&server.includes("/oauth2/v2.0/authorize"), 'Microsoft OAuth authorization endpoint missing');
+assert(!server.toLowerCase().includes('microsoft'), 'Microsoft OAuth must be removed');
+assert(server.includes("provider!=='google'"), 'Non-Google OAuth routes must be rejected');
+assert(server.includes('data.email_verified!==true'), 'Google email must be verified');
 assert(server.includes("code_challenge_method:'S256'"), 'OAuth PKCE S256 guard missing');
 assert(server.includes("url.pathname.startsWith('/api/auth/login/')"), 'SSO login route missing');
 assert(server.includes("url.pathname.startsWith('/api/auth/callback/')"), 'SSO callback route missing');

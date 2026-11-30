@@ -14,9 +14,6 @@ const TRUSTED_DEVICE_DAYS = Math.max(1, Number(process.env.TRUSTED_DEVICE_DAYS |
 const APP_BASE_URL = String(process.env.APP_BASE_URL || 'https://tbhhr.techman.my').trim().replace(/\/+$/,'');
 const GOOGLE_OAUTH_CLIENT_ID = String(process.env.GOOGLE_OAUTH_CLIENT_ID || '').trim();
 const GOOGLE_OAUTH_CLIENT_SECRET = String(process.env.GOOGLE_OAUTH_CLIENT_SECRET || '');
-const MICROSOFT_OAUTH_CLIENT_ID = String(process.env.MICROSOFT_OAUTH_CLIENT_ID || '').trim();
-const MICROSOFT_OAUTH_CLIENT_SECRET = String(process.env.MICROSOFT_OAUTH_CLIENT_SECRET || '');
-const MICROSOFT_OAUTH_TENANT = String(process.env.MICROSOFT_OAUTH_TENANT || 'common').trim() || 'common';
 const UPLOAD_ROOT = process.env.UPLOAD_ROOT || path.join(__dirname,'uploads');
 const CLOCK_IMAGE_ROOT = path.join(UPLOAD_ROOT,'clock-images');
 const credentialsJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON ? JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON) : null;
@@ -111,7 +108,6 @@ function findActiveStaffByEmail(staffRows,email){
 }
 function providerReady(provider){
   if(provider==='google') return !!(GOOGLE_OAUTH_CLIENT_ID&&GOOGLE_OAUTH_CLIENT_SECRET);
-  if(provider==='microsoft') return !!(MICROSOFT_OAUTH_CLIENT_ID&&MICROSOFT_OAUTH_CLIENT_SECRET);
   return false;
 }
 function oauthProvider(provider){
@@ -123,17 +119,6 @@ function oauthProvider(provider){
       tokenUrl:'https://oauth2.googleapis.com/token',
       userInfoUrl:'https://openidconnect.googleapis.com/v1/userinfo',
       scope:'openid email profile'
-    };
-  }
-  if(provider==='microsoft'){
-    const tenant=encodeURIComponent(MICROSOFT_OAUTH_TENANT);
-    return {
-      clientId:MICROSOFT_OAUTH_CLIENT_ID,
-      clientSecret:MICROSOFT_OAUTH_CLIENT_SECRET,
-      authorizeUrl:`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize`,
-      tokenUrl:`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`,
-      userInfoUrl:'https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName',
-      scope:'openid profile email User.Read'
     };
   }
   return null;
@@ -166,7 +151,7 @@ function authErrorRedirect(res,message){
 function buildOauthStart(provider){
   const cfg=oauthProvider(provider);
   if(!cfg||!providerReady(provider)){
-    const e=new Error(provider==='microsoft'?'Microsoft Sign-In is not configured.':'Google Sign-In is not configured.');
+    const e=new Error('Google Sign-In is not configured.');
     e.statusCode=503;
     throw e;
   }
@@ -182,7 +167,6 @@ function buildOauthStart(provider){
     code_challenge_method:'S256'
   });
   if(provider==='google') params.set('prompt','select_account');
-  if(provider==='microsoft') params.set('response_mode','query');
   const temp=signSession({provider,state,verifier,exp:Date.now()+10*60*1000});
   return {url:cfg.authorizeUrl+'?'+params.toString(),cookie:oauthCookie(temp)};
 }
@@ -212,11 +196,8 @@ async function oauthEmail(provider,accessToken){
   const response=await fetch(cfg.userInfoUrl,{headers:{authorization:`Bearer ${accessToken}`}});
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw Object.assign(new Error('Unable to read the signed-in account.'),{statusCode:401});
-  if(provider==='google'){
-    if(data.email_verified===false) throw Object.assign(new Error('Google email is not verified.'),{statusCode:403});
-    return normalizeEmail(data.email);
-  }
-  return normalizeEmail(data.mail||data.userPrincipalName);
+  if(provider!=='google'||data.email_verified!==true) throw Object.assign(new Error('Google email is not verified.'),{statusCode:403});
+  return normalizeEmail(data.email);
 }
 async function resolveUser(req){
   if(AUTH_MODE!=='sso') return PUBLIC_USER;
@@ -463,8 +444,7 @@ async function routeApi(req, res, url) {
       mode:AUTH_MODE,
       trustedDeviceDays:TRUSTED_DEVICE_DAYS,
       providers:{
-        google:providerReady('google'),
-        microsoft:providerReady('microsoft')
+        google:providerReady('google')
       }
     });
   }
@@ -472,7 +452,7 @@ async function routeApi(req, res, url) {
   if(req.method==='GET'&&url.pathname.startsWith('/api/auth/login/')){
     if(AUTH_MODE!=='sso') return json(res,400,{error:'SSO login is not enabled.'});
     const provider=String(url.pathname.slice('/api/auth/login/'.length)||'').trim().toLowerCase();
-    if(!['google','microsoft'].includes(provider)) return json(res,404,{error:'Unknown sign-in provider.'});
+    if(provider!=='google') return json(res,404,{error:'Unknown sign-in provider.'});
     const start=buildOauthStart(provider);
     return redirect(res,start.url,{'set-cookie':start.cookie});
   }
@@ -480,7 +460,7 @@ async function routeApi(req, res, url) {
   if(req.method==='GET'&&url.pathname.startsWith('/api/auth/callback/')){
     if(AUTH_MODE!=='sso') return authErrorRedirect(res,'SSO login is not enabled.');
     const provider=String(url.pathname.slice('/api/auth/callback/'.length)||'').trim().toLowerCase();
-    if(!['google','microsoft'].includes(provider)) return authErrorRedirect(res,'Unknown sign-in provider.');
+    if(provider!=='google') return authErrorRedirect(res,'Unknown sign-in provider.');
     if(url.searchParams.get('error')) return authErrorRedirect(res,'Sign-in was cancelled or denied.');
 
     const state=String(url.searchParams.get('state')||'');
