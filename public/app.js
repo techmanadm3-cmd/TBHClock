@@ -265,64 +265,34 @@ function toast(msg,type='ok'){const el=$('#toast');el.textContent=msg;el.classNa
 function initials(name){return String(name||'T').trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase()}
 const PUBLIC_USER={staffCode:'',name:'Public Access',department:'',permission:'TOP',email:'',public:true};
 let authMode='public';
-let authPendingEmail='';
 
-function showAuthGate(){
+function showAuthGate(message=''){
   currentUser=null;
   $('#app').classList.add('hidden');
   $('#authGate').classList.remove('hidden');
-  $('#authEmailStep').classList.remove('hidden');
-  $('#authOtpStep').classList.add('hidden');
-  $('#authMsg').textContent='';
-  setTimeout(()=>$('#authEmail').focus(),0);
-}
-function showOtpStep(email){
-  authPendingEmail=email;
-  $('#authEmailStep').classList.add('hidden');
-  $('#authOtpStep').classList.remove('hidden');
-  $('#authOtpHint').textContent='We sent a 6-digit code to '+email+'.';
-  $('#authMsg').textContent='';
-  $('#authCode').value='';
-  setTimeout(()=>$('#authCode').focus(),0);
-}
-async function requestOtp(){
-  const email=$('#authEmail').value.trim().toLowerCase();
-  $('#authMsg').textContent='';
-  try{
-    $('#authRequestBtn').disabled=true;
-    await api('/api/auth/request-otp',{method:'POST',body:JSON.stringify({email})});
-    showOtpStep(email);
-  }catch(e){$('#authMsg').textContent=e.message}
-  finally{$('#authRequestBtn').disabled=false}
-}
-async function verifyOtp(){
-  const code=$('#authCode').value.trim();
-  $('#authMsg').textContent='';
-  try{
-    $('#authVerifyBtn').disabled=true;
-    const result=await api('/api/auth/verify-otp',{method:'POST',body:JSON.stringify({email:authPendingEmail,code})});
-    await showApp(result.user);
-  }catch(e){$('#authMsg').textContent=e.message}
-  finally{$('#authVerifyBtn').disabled=false}
+  $('#authMsg').textContent=message||'';
 }
 async function init(){
   try{
     const config=await api('/api/auth/config');
     authMode=String(config.mode||'public');
-    if(authMode==='email_otp'){
+    if(authMode==='sso'){
       try{
         const me=await api('/api/auth/me');
         await showApp(me.user);
       }catch(e){
-        if(e.status===401||e.status===403)showAuthGate();
-        else throw e;
+        if(e.status===401||e.status===403){
+          const params=new URLSearchParams(window.location.search);
+          const authError=params.get('auth_error')||'';
+          showAuthGate(authError);
+          if(authError&&window.history?.replaceState)window.history.replaceState({},'',window.location.pathname);
+        }else throw e;
       }
     }else{
       await showApp(PUBLIC_USER);
     }
   }catch(e){
-    showAuthGate();
-    $('#authMsg').textContent=e.message;
+    showAuthGate(e.message);
   }
 }
 async function showApp(user){
@@ -342,7 +312,7 @@ async function showApp(user){
 async function loadClockStaffOptions(){
   try{
     const select=$('#clockStaffName');
-    if(authMode==='email_otp'&&!currentUser?.public){
+    if(authMode==='sso'&&!currentUser?.public){
       select.innerHTML=`<option value="${esc(currentUser.staffCode)}">${esc(currentUser.name||currentUser.staffCode)}</option>`;
       select.value=String(currentUser.staffCode||'');
       select.disabled=true;
@@ -993,18 +963,6 @@ function renderApprovals(){
   if(!$('#approvalRows').innerHTML)$('#approvalRows').innerHTML=`<tr><td colspan="${approvalTab==='late'?9:7}" class="empty-cell">No items</td></tr>`;
 }
 
-$('#authRequestBtn').onclick=requestOtp;
-$('#authVerifyBtn').onclick=verifyOtp;
-$('#authBackBtn').onclick=()=>{
-  authPendingEmail='';
-  $('#authOtpStep').classList.add('hidden');
-  $('#authEmailStep').classList.remove('hidden');
-  $('#authMsg').textContent='';
-  $('#authCode').value='';
-  setTimeout(()=>$('#authEmail').focus(),0);
-};
-$('#authEmail').addEventListener('keydown',e=>{if(e.key==='Enter')requestOtp()});
-$('#authCode').addEventListener('keydown',e=>{if(e.key==='Enter')verifyOtp()});
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;
 $$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
