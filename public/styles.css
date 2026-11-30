@@ -458,3 +458,33 @@ body{background:#f3f6fb}
   .scrim{z-index:150}
   .topbar{z-index:100}
 }
+
+/* Google / Microsoft trusted-device sign in */
+.sso-stack{display:grid;gap:12px;margin-top:24px}
+.sso-btn{
+  min-height:52px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:12px;
+  border:1px solid #cdd9e6;
+  border-radius:10px;
+  background:#fff;
+  color:#122344;
+  text-decoration:none;
+  font-weight:800;
+  transition:.18s;
+}
+.sso-btn:hover{border-color:#8eb6dc;box-shadow:0 8px 20px #0b4f8f14;transform:translateY(-1px)}
+.sso-provider-mark{
+  width:28px;height:28px;border-radius:50%;
+  display:grid;place-items:center;
+  border:1px solid #d8e1ea;
+  font-weight:900;font-size:15px;background:#fff;
+}
+.sso-btn.microsoft{background:#f8fbff}
+.sso-btn.microsoft .microsoft-mark{border-radius:5px;background:#f1f6fb}
+@media(max-width:760px){
+  .login-panel{padding:26px 20px}
+  .sso-btn{min-height:56px}
+}
