@@ -3,10 +3,9 @@ name: TBHClock - Validate & Deploy
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, auth/google-only-preparation-20261130]
     paths-ignore:
       - ".github/workflows/runner-check.yml"
-      - ".github/workflows/validate.yml"
       - "ops/vps2/**"
 
 permissions:
@@ -83,6 +82,7 @@ jobs:
   deploy:
     name: Deploy validated SHA from TBH-CLOCK-WIN01 to VPS2
     needs: validate
+    if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Windows, X64, tbh-clock, vps2-deploy]
     timeout-minutes: 20
     env:
