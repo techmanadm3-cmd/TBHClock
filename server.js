@@ -78,7 +78,7 @@ async function readJson(req) {
   }
   return body ? JSON.parse(body) : {};
 }
-function auth(req) { return verifySession(cookies(req).hr_session); }
+const PUBLIC_USER={staffCode:'',name:'Public Access',department:'',permission:'TOP',public:true};
 
 async function loadStaff() { return rowsToObjects(await cached('staff', 60, () => sheets.get('Staff!A:AI'))); }
 async function loadClock() { return rowsToObjects(await cached('clock', CACHE_SECONDS, () => sheets.get('Clock!A:T'))); }
@@ -309,18 +309,7 @@ async function routeApi(req, res, url) {
     }
     return json(res, 200, {ok:true, service:'tbh-hr-webapp'});
   }
-  if (req.method === 'POST' && url.pathname === '/api/login') {
-    const {username, password} = await readJson(req);
-    const staff = (await loadStaff()).find(s => s.Username === username && s.Password === password && String(s.Status).toLowerCase() === 'active');
-    if (!staff) return json(res, 401, {error:'Invalid username or password'});
-    const token = signSession({ staffCode: staff.Key, name: staff['Staff Name'], department: staff.Department1 || '', permission: staff.Permission || 'STAFF', exp: Date.now()+12*60*60*1000 });
-    return json(res, 200, {ok:true, user:{staffCode:staff.Key,name:staff['Staff Name'],department:staff.Department1||'',permission:staff.Permission}}, {'set-cookie':`hr_session=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200`});
-  }
-  if (req.method === 'POST' && url.pathname === '/api/logout') {
-    return json(res, 200, {ok:true}, {'set-cookie':'hr_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'});
-  }
-  const user = auth(req);
-  if (!user) return json(res, 401, {error:'Unauthenticated'});
+  const user = PUBLIC_USER;
   if (req.method === 'GET' && url.pathname === '/api/me') return json(res, 200, {user});
   if (req.method === 'GET' && url.pathname.startsWith('/api/clock-image/')) {
     const name=path.basename(url.pathname.slice('/api/clock-image/'.length));
@@ -334,12 +323,14 @@ async function routeApi(req, res, url) {
 
   if (req.method === 'GET' && url.pathname === '/api/clock/context') {
     const date = url.searchParams.get('date') || new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const staffCode=String(url.searchParams.get('staffCode')||'').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(res,400,{error:'Invalid date'});
+    if (!staffCode) return json(res,400,{error:'Please select Staff Name.'});
     const [staffRows, clockRows, dateDimRows, scheduleRules, scheduleAssignments] = await Promise.all([
       loadStaff(),loadClock(),loadDateDim(),loadScheduleRules(),loadStaffSchedule()
     ]);
-    const staff = staffRows.find(s => String(s.Key) === String(user.staffCode));
-    if (!staff) return json(res,404,{error:'Staff record not found'});
+    const staff = staffRows.find(s => String(s.Key) === staffCode && String(s.Status||'').trim().toLowerCase()==='active');
+    if (!staff) return json(res,404,{error:'Active staff record not found'});
 
     const daily = buildDailyAttendance({dateYmd:date,staffRows:[staff],clockRows,dateDimRows,scheduleRules,scheduleAssignments});
     const current = daily.items[0] || {};
@@ -798,9 +789,11 @@ async function routeApi(req, res, url) {
     if(isDesktopClockRequest(req)) return json(res,403,{error:'Clock In/Out is only available on a mobile device. Please use your phone.'});
     if(body.captureSource!=='camera') return json(res,400,{error:'Clock Image must be taken with the live camera.'});
 
+    const staffCode=String(body.staffCode||'').trim();
+    if(!staffCode) return json(res,400,{error:'Please select Staff Name.'});
     const staffRows=await loadStaff();
-    const staff=staffRows.find(s=>s.Key===user.staffCode);
-    if(!staff) return json(res,404,{error:'Staff record not found'});
+    const staff=staffRows.find(s=>String(s.Key||'').trim()===staffCode && String(s.Status||'').trim().toLowerCase()==='active');
+    if(!staff) return json(res,404,{error:'Active staff record not found'});
 
     const now=new Date();
     const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).formatToParts(now);
