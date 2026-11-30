@@ -487,7 +487,7 @@ async function routeApi(req, res, url) {
 
   if (req.method === 'GET' && url.pathname === '/api/clock/context') {
     const date = url.searchParams.get('date') || new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-    const staffCode=String(url.searchParams.get('staffCode')||'').trim();
+    const staffCode=AUTH_MODE==='email_otp'?String(user.staffCode||'').trim():String(url.searchParams.get('staffCode')||'').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(res,400,{error:'Invalid date'});
     if (!staffCode) return json(res,400,{error:'Please select Staff Name.'});
     const [staffRows, clockRows, dateDimRows, scheduleRules, scheduleAssignments] = await Promise.all([
@@ -953,7 +953,7 @@ async function routeApi(req, res, url) {
     if(isDesktopClockRequest(req)) return json(res,403,{error:'Clock In/Out is only available on a mobile device. Please use your phone.'});
     if(body.captureSource!=='camera') return json(res,400,{error:'Clock Image must be taken with the live camera.'});
 
-    const staffCode=String(body.staffCode||'').trim();
+    const staffCode=AUTH_MODE==='email_otp'?String(user.staffCode||'').trim():String(body.staffCode||'').trim();
     if(!staffCode) return json(res,400,{error:'Please select Staff Name.'});
     const staffRows=await loadStaff();
     const staff=staffRows.find(s=>String(s.Key||'').trim()===staffCode && String(s.Status||'').trim().toLowerCase()==='active');
