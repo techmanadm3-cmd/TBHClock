@@ -494,7 +494,7 @@ function setView(view){
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
   const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
-  $('#headerEyebrow').textContent='TBH INDUSTRIES · HUMAN RESOURCES';
+  $('#headerEyebrow').textContent=currentUser?.email||'TBH INDUSTRIES · HUMAN RESOURCES';
   closeMenu();
   if(view==='clock'&&!isDesktopClockBlocked()&&!clockLocation)captureClockLocation({silent:true});
   if(view==='report'){showReportMenu();loadReport()}
@@ -993,6 +993,18 @@ function renderApprovals(){
   if(!$('#approvalRows').innerHTML)$('#approvalRows').innerHTML=`<tr><td colspan="${approvalTab==='late'?9:7}" class="empty-cell">No items</td></tr>`;
 }
 
+$('#authRequestBtn').onclick=requestOtp;
+$('#authVerifyBtn').onclick=verifyOtp;
+$('#authBackBtn').onclick=()=>{
+  authPendingEmail='';
+  $('#authOtpStep').classList.add('hidden');
+  $('#authEmailStep').classList.remove('hidden');
+  $('#authMsg').textContent='';
+  $('#authCode').value='';
+  setTimeout(()=>$('#authEmail').focus(),0);
+};
+$('#authEmail').addEventListener('keydown',e=>{if(e.key==='Enter')requestOtp()});
+$('#authCode').addEventListener('keydown',e=>{if(e.key==='Enter')verifyOtp()});
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;
 $$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
