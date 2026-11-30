@@ -23,4 +23,8 @@ The remote account should be dedicated to TBHClock and expose only a bounded dep
 - record the active SHA only after health passes
 - reject arbitrary shell commands
 
-Deployment workflow remains manual-only until this SSH boundary is installed and verified.
+The main-branch pipeline validates and then deploys through the verified SSH gateway. Development branch validation does not deploy.
+
+## Google-only production SSO rollout
+
+Production uses `/opt/tbhclock/shared/.env`; credentials must never be committed. With `AUTH_MODE=sso`, the candidate must report SSO mode and Google readiness, reject unauthenticated `/api/auth/me` with 401, and redirect `/api/auth/login/google` with 302 before ingress switches. These checks do not prove the external Google callback or a staff login succeeded; those require a real active staff login. If the candidate fails, the old ingress stays active. Do not treat public mode as a secure permanent fallback: it grants public TOP access. Restore the pre-SSO configuration only as a controlled, temporary emergency measure and redeploy using the validated pipeline.

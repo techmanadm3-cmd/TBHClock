@@ -125,6 +125,32 @@ fi
 
 echo "DEPLOY_CANDIDATE_HEALTH=PASS"
 
+# Check the candidate's actual auth configuration before changing ingress.
+EXPECTED_AUTH_MODE=$(sed -n 's/^AUTH_MODE=//p' "$SHARED/.env" | tail -n 1)
+EXPECTED_AUTH_MODE=${EXPECTED_AUTH_MODE:-public}
+AUTH_CONFIG=$(curl --max-time 15 -fsS "http://127.0.0.1:$NEW_PORT/api/auth/config" 2>/dev/null || true)
+AUTH_OK=0
+case "$EXPECTED_AUTH_MODE" in
+  public)
+    if printf '%s' "$AUTH_CONFIG" | grep -q '"mode":"public"'; then AUTH_OK=1; fi
+    ;;
+  sso)
+    if printf '%s' "$AUTH_CONFIG" | grep -q '"mode":"sso"' &&
+       printf '%s' "$AUTH_CONFIG" | grep -q '"google":true'; then
+      ME_STATUS=$(curl --max-time 15 -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/auth/me" 2>/dev/null || true)
+      LOGIN_STATUS=$(curl --max-time 15 -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$NEW_PORT/api/auth/login/google" 2>/dev/null || true)
+      if [ "$ME_STATUS" = "401" ] && [ "$LOGIN_STATUS" = "302" ]; then AUTH_OK=1; fi
+    fi
+    ;;
+esac
+if [ "$AUTH_OK" -ne 1 ]; then
+  echo "DEPLOY_CANDIDATE_AUTH=FAIL" >&2
+  TBHCLOCK_HOST_PORT="$NEW_PORT" docker compose -f "$NEW_COMPOSE" -p "$NEW_PROJECT" --env-file "$SHARED/.env" down --timeout 10 --remove-orphans || true
+  exit 78
+fi
+echo "DEPLOY_CANDIDATE_AUTH=PASS"
+echo "DEPLOY_AUTH_MODE=$EXPECTED_AUTH_MODE"
+
 # Switch nginx only after the candidate is fully healthy.
 if ! /usr/local/sbin/tbhclock-public-apply "$NEW_PORT"; then
   echo "DEPLOY_INGRESS_SWITCH=FAIL" >&2
