@@ -387,8 +387,94 @@ async function routeApi(req, res, url) {
     }
     return json(res, 200, {ok:true, service:'tbh-hr-webapp'});
   }
-  const user = PUBLIC_USER;
-  if (req.method === 'GET' && url.pathname === '/api/me') return json(res, 200, {user});
+  if(req.method==='GET'&&url.pathname==='/api/auth/config'){
+    return json(res,200,{mode:AUTH_MODE,trustedDeviceDays:TRUSTED_DEVICE_DAYS,smtpReady:smtpReady()});
+  }
+
+  if(req.method==='POST'&&url.pathname==='/api/auth/request-otp'){
+    if(AUTH_MODE!=='email_otp') return json(res,400,{error:'Email OTP login is not enabled.'});
+    const body=await readJson(req);
+    const email=normalizeEmail(body.email);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json(res,400,{error:'Please enter a valid email address.'});
+    const matches=findActiveStaffByEmail(await loadStaff(),email);
+    if(matches.length===0) return json(res,403,{error:'This email is not registered as an active staff.'});
+    if(matches.length>1) return json(res,409,{error:'This email is linked to more than one active staff record.'});
+    if(!smtpReady()) return json(res,503,{error:'Email OTP sender is not configured.'});
+
+    const previous=otpChallenges.get(email);
+    if(previous&&Date.now()-previous.sentAt<60000){
+      return json(res,429,{error:'Please wait before requesting another code.'});
+    }
+
+    const code=String(crypto.randomInt(100000,1000000));
+    otpChallenges.set(email,{
+      hash:otpHash(email,code),
+      exp:Date.now()+10*60*1000,
+      staffCode:String(matches[0].Key||'').trim(),
+      attempts:0,
+      sentAt:Date.now()
+    });
+    try{
+      await sendOtpEmail(email,code);
+    }catch(err){
+      otpChallenges.delete(email);
+      throw err;
+    }
+    return json(res,200,{ok:true,email});
+  }
+
+  if(req.method==='POST'&&url.pathname==='/api/auth/verify-otp'){
+    if(AUTH_MODE!=='email_otp') return json(res,400,{error:'Email OTP login is not enabled.'});
+    const body=await readJson(req);
+    const email=normalizeEmail(body.email);
+    const code=String(body.code||'').trim();
+    const challenge=otpChallenges.get(email);
+    if(!challenge||Date.now()>challenge.exp){
+      otpChallenges.delete(email);
+      return json(res,401,{error:'Verification code expired. Please request a new code.'});
+    }
+    if(challenge.attempts>=5){
+      otpChallenges.delete(email);
+      return json(res,429,{error:'Too many incorrect attempts. Please request a new code.'});
+    }
+    challenge.attempts+=1;
+    if(challenge.hash!==otpHash(email,code)){
+      return json(res,401,{error:'Incorrect verification code.'});
+    }
+
+    const staffRows=await loadStaff();
+    const staff=staffRows.find(s=>String(s.Key||'').trim()===challenge.staffCode);
+    if(!staff||String(staff.Status||'').trim().toLowerCase()!=='active'||!staffEmails(staff).includes(email)){
+      otpChallenges.delete(email);
+      return json(res,403,{error:'This staff account is no longer active.'});
+    }
+
+    const maxAge=Math.floor(TRUSTED_DEVICE_DAYS*24*60*60);
+    const token=signSession({
+      staffCode:String(staff.Key||'').trim(),
+      email,
+      exp:Date.now()+maxAge*1000
+    });
+    otpChallenges.delete(email);
+    return json(res,200,{ok:true,user:staffUser(staff,email)},{
+      'set-cookie':trustedCookie(token,maxAge)
+    });
+  }
+
+  if(req.method==='POST'&&url.pathname==='/api/auth/logout'){
+    return json(res,200,{ok:true},{'set-cookie':clearTrustedCookie()});
+  }
+
+  const user = await resolveUser(req);
+  if(req.method==='GET'&&url.pathname==='/api/auth/me'){
+    if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
+    return json(res,200,{user});
+  }
+  if(req.method==='GET'&&url.pathname==='/api/me'){
+    if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
+    return json(res,200,{user});
+  }
+  if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
   if (req.method === 'GET' && url.pathname.startsWith('/api/clock-image/')) {
     const name=path.basename(url.pathname.slice('/api/clock-image/'.length));
     const file=path.join(CLOCK_IMAGE_ROOT,name);
