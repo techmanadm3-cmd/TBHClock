@@ -2,7 +2,6 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const nodemailer = require('nodemailer');
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const { rowsToObjects, buildDailyAttendance, findPreviousScheduledWorkDate, isMissingOutFromPrevious, isAutoNightShift } = require('./src/attendance');
 
@@ -12,12 +11,12 @@ const SPREADSHEET_ID = process.env.GOOGLE_SPREADSHEET_ID || '1VY4ZK4Upd6XBT-gdXx
 const CACHE_SECONDS = Number(process.env.CLOCK_CACHE_SECONDS || 120);
 const AUTH_MODE = String(process.env.AUTH_MODE || 'public').trim().toLowerCase();
 const TRUSTED_DEVICE_DAYS = Math.max(1, Number(process.env.TRUSTED_DEVICE_DAYS || 180));
-const SMTP_HOST = String(process.env.SMTP_HOST || '').trim();
-const SMTP_PORT = Number(process.env.SMTP_PORT || 587);
-const SMTP_SECURE = String(process.env.SMTP_SECURE || 'false').trim().toLowerCase() === 'true';
-const SMTP_USER = String(process.env.SMTP_USER || '').trim();
-const SMTP_PASS = String(process.env.SMTP_PASS || '');
-const SMTP_FROM = String(process.env.SMTP_FROM || SMTP_USER || '').trim();
+const APP_BASE_URL = String(process.env.APP_BASE_URL || 'https://tbhhr.techman.my').trim().replace(/\/+$/,'');
+const GOOGLE_OAUTH_CLIENT_ID = String(process.env.GOOGLE_OAUTH_CLIENT_ID || '').trim();
+const GOOGLE_OAUTH_CLIENT_SECRET = String(process.env.GOOGLE_OAUTH_CLIENT_SECRET || '');
+const MICROSOFT_OAUTH_CLIENT_ID = String(process.env.MICROSOFT_OAUTH_CLIENT_ID || '').trim();
+const MICROSOFT_OAUTH_CLIENT_SECRET = String(process.env.MICROSOFT_OAUTH_CLIENT_SECRET || '');
+const MICROSOFT_OAUTH_TENANT = String(process.env.MICROSOFT_OAUTH_TENANT || 'common').trim() || 'common';
 const UPLOAD_ROOT = process.env.UPLOAD_ROOT || path.join(__dirname,'uploads');
 const CLOCK_IMAGE_ROOT = path.join(UPLOAD_ROOT,'clock-images');
 const credentialsJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON ? JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON) : null;
@@ -26,8 +25,6 @@ const sheets = new GoogleSheetsClient({ spreadsheetId: SPREADSHEET_ID, credentia
 
 const cache = new Map();
 const clockSaveLocks = new Map();
-const otpChallenges = new Map();
-let otpMailer = null;
 
 function isDesktopClockRequest(req) {
   const ua = String(req.headers['user-agent'] || '');
@@ -112,34 +109,40 @@ function findActiveStaffByEmail(staffRows,email){
     staffEmails(staff).includes(wanted)
   );
 }
-function otpHash(email,code){
-  return crypto.createHmac('sha256',APP_SECRET).update(normalizeEmail(email)+'|'+String(code||'')).digest('hex');
+function providerReady(provider){
+  if(provider==='google') return !!(GOOGLE_OAUTH_CLIENT_ID&&GOOGLE_OAUTH_CLIENT_SECRET);
+  if(provider==='microsoft') return !!(MICROSOFT_OAUTH_CLIENT_ID&&MICROSOFT_OAUTH_CLIENT_SECRET);
+  return false;
 }
-function smtpReady(){
-  return !!(SMTP_HOST&&SMTP_PORT&&SMTP_USER&&SMTP_PASS&&SMTP_FROM);
-}
-function getOtpMailer(){
-  if(!smtpReady()) return null;
-  if(!otpMailer){
-    otpMailer=nodemailer.createTransport({
-      host:SMTP_HOST,
-      port:SMTP_PORT,
-      secure:SMTP_SECURE,
-      auth:{user:SMTP_USER,pass:SMTP_PASS}
-    });
+function oauthProvider(provider){
+  if(provider==='google'){
+    return {
+      clientId:GOOGLE_OAUTH_CLIENT_ID,
+      clientSecret:GOOGLE_OAUTH_CLIENT_SECRET,
+      authorizeUrl:'https://accounts.google.com/o/oauth2/v2/auth',
+      tokenUrl:'https://oauth2.googleapis.com/token',
+      userInfoUrl:'https://openidconnect.googleapis.com/v1/userinfo',
+      scope:'openid email profile'
+    };
   }
-  return otpMailer;
+  if(provider==='microsoft'){
+    const tenant=encodeURIComponent(MICROSOFT_OAUTH_TENANT);
+    return {
+      clientId:MICROSOFT_OAUTH_CLIENT_ID,
+      clientSecret:MICROSOFT_OAUTH_CLIENT_SECRET,
+      authorizeUrl:`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize`,
+      tokenUrl:`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`,
+      userInfoUrl:'https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName',
+      scope:'openid profile email User.Read'
+    };
+  }
+  return null;
 }
-async function sendOtpEmail(email,code){
-  const mailer=getOtpMailer();
-  if(!mailer) throw Object.assign(new Error('Email OTP sender is not configured.'),{statusCode:503});
-  await mailer.sendMail({
-    from:SMTP_FROM,
-    to:email,
-    subject:'TBH HR login verification code',
-    text:`Your TBH HR verification code is ${code}. It expires in 10 minutes. If you did not request this code, ignore this email.`,
-    html:`<p>Your TBH HR verification code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px">${code}</p><p>This code expires in 10 minutes.</p>`
-  });
+function oauthCallbackUrl(provider){
+  return `${APP_BASE_URL}/api/auth/callback/${provider}`;
+}
+function base64urlSha256(value){
+  return crypto.createHash('sha256').update(value).digest('base64url');
 }
 function trustedCookie(token,maxAge){
   return `tbh_device=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
@@ -147,8 +150,76 @@ function trustedCookie(token,maxAge){
 function clearTrustedCookie(){
   return 'tbh_device=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0';
 }
+function oauthCookie(token,maxAge=600){
+  return `tbh_oauth=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+}
+function clearOauthCookie(){
+  return 'tbh_oauth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0';
+}
+function redirect(res,location,headers={}){
+  res.writeHead(302,{location,...headers});
+  res.end();
+}
+function authErrorRedirect(res,message){
+  return redirect(res,`/?auth_error=${encodeURIComponent(String(message||'Sign-in failed.'))}`,{'set-cookie':clearOauthCookie()});
+}
+function buildOauthStart(provider){
+  const cfg=oauthProvider(provider);
+  if(!cfg||!providerReady(provider)){
+    const e=new Error(provider==='microsoft'?'Microsoft Sign-In is not configured.':'Google Sign-In is not configured.');
+    e.statusCode=503;
+    throw e;
+  }
+  const state=crypto.randomBytes(24).toString('base64url');
+  const verifier=crypto.randomBytes(48).toString('base64url');
+  const params=new URLSearchParams({
+    client_id:cfg.clientId,
+    redirect_uri:oauthCallbackUrl(provider),
+    response_type:'code',
+    scope:cfg.scope,
+    state,
+    code_challenge:base64urlSha256(verifier),
+    code_challenge_method:'S256'
+  });
+  if(provider==='google') params.set('prompt','select_account');
+  if(provider==='microsoft') params.set('response_mode','query');
+  const temp=signSession({provider,state,verifier,exp:Date.now()+10*60*1000});
+  return {url:cfg.authorizeUrl+'?'+params.toString(),cookie:oauthCookie(temp)};
+}
+async function exchangeOauthCode(provider,code,verifier){
+  const cfg=oauthProvider(provider);
+  const body=new URLSearchParams({
+    client_id:cfg.clientId,
+    client_secret:cfg.clientSecret,
+    code:String(code||''),
+    redirect_uri:oauthCallbackUrl(provider),
+    grant_type:'authorization_code',
+    code_verifier:String(verifier||'')
+  });
+  const response=await fetch(cfg.tokenUrl,{
+    method:'POST',
+    headers:{'content-type':'application/x-www-form-urlencoded'},
+    body
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data.access_token){
+    throw Object.assign(new Error('Identity provider token exchange failed.'),{statusCode:401});
+  }
+  return data.access_token;
+}
+async function oauthEmail(provider,accessToken){
+  const cfg=oauthProvider(provider);
+  const response=await fetch(cfg.userInfoUrl,{headers:{authorization:`Bearer ${accessToken}`}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok) throw Object.assign(new Error('Unable to read the signed-in account.'),{statusCode:401});
+  if(provider==='google'){
+    if(data.email_verified===false) throw Object.assign(new Error('Google email is not verified.'),{statusCode:403});
+    return normalizeEmail(data.email);
+  }
+  return normalizeEmail(data.mail||data.userPrincipalName);
+}
 async function resolveUser(req){
-  if(AUTH_MODE!=='email_otp') return PUBLIC_USER;
+  if(AUTH_MODE!=='sso') return PUBLIC_USER;
   const session=verifySession(cookies(req).tbh_device);
   if(!session?.staffCode||!session?.email) return null;
   const staffRows=await loadStaff();
