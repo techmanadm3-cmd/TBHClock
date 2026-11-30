@@ -765,14 +765,6 @@ async function saveStaffEditor(){
     }else if(index>=0){
       staffData[index]={...staffData[index],...(result.item||payload)};
     }
-    if(String(currentUser?.staffCode||'')===String(payload.staffCode)){
-      currentUser.name=(result.item||payload).name||currentUser.name;
-      currentUser.department=(result.item||payload).department||currentUser.department;
-      currentUser.permission=(result.item||payload).permission||currentUser.permission;
-      $('#userName').textContent=currentUser.name;
-      $('#userRole').textContent=currentUser.permission;
-      $('#avatar').textContent=initials(currentUser.name);
-    }
     closeStaffEditor();
     renderStaff();
     $('#addStaffBtn').classList.toggle('hidden',String(currentUser?.permission||'').trim().toUpperCase()!=='TOP');
