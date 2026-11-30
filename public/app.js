@@ -259,14 +259,76 @@ function captureClockPhoto(){
   $('#uploadTitle').textContent='Photo captured';
   $('#uploadHint').textContent=Math.max(1,Math.round(size/1024))+' KB · live camera';
 }
-async function api(url,opts={}){const r=await fetch(url,{headers:{'content-type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||`HTTP ${r.status}`);return j}
+async function api(url,opts={}){const r=await fetch(url,{headers:{'content-type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||`HTTP ${r.status}`);e.status=r.status;throw e}return j}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function toast(msg,type='ok'){const el=$('#toast');el.textContent=msg;el.className=`toast ${type}`;clearTimeout(window.__toast);window.__toast=setTimeout(()=>el.classList.add('hidden'),3200)}
 function initials(name){return String(name||'T').trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase()}
-const PUBLIC_USER={staffCode:'',name:'Public Access',department:'',permission:'TOP',public:true};
-async function init(){await showApp(PUBLIC_USER)}
+const PUBLIC_USER={staffCode:'',name:'Public Access',department:'',permission:'TOP',email:'',public:true};
+let authMode='public';
+let authPendingEmail='';
+
+function showAuthGate(){
+  currentUser=null;
+  $('#app').classList.add('hidden');
+  $('#authGate').classList.remove('hidden');
+  $('#authEmailStep').classList.remove('hidden');
+  $('#authOtpStep').classList.add('hidden');
+  $('#authMsg').textContent='';
+  setTimeout(()=>$('#authEmail').focus(),0);
+}
+function showOtpStep(email){
+  authPendingEmail=email;
+  $('#authEmailStep').classList.add('hidden');
+  $('#authOtpStep').classList.remove('hidden');
+  $('#authOtpHint').textContent='We sent a 6-digit code to '+email+'.';
+  $('#authMsg').textContent='';
+  $('#authCode').value='';
+  setTimeout(()=>$('#authCode').focus(),0);
+}
+async function requestOtp(){
+  const email=$('#authEmail').value.trim().toLowerCase();
+  $('#authMsg').textContent='';
+  try{
+    $('#authRequestBtn').disabled=true;
+    await api('/api/auth/request-otp',{method:'POST',body:JSON.stringify({email})});
+    showOtpStep(email);
+  }catch(e){$('#authMsg').textContent=e.message}
+  finally{$('#authRequestBtn').disabled=false}
+}
+async function verifyOtp(){
+  const code=$('#authCode').value.trim();
+  $('#authMsg').textContent='';
+  try{
+    $('#authVerifyBtn').disabled=true;
+    const result=await api('/api/auth/verify-otp',{method:'POST',body:JSON.stringify({email:authPendingEmail,code})});
+    await showApp(result.user);
+  }catch(e){$('#authMsg').textContent=e.message}
+  finally{$('#authVerifyBtn').disabled=false}
+}
+async function init(){
+  try{
+    const config=await api('/api/auth/config');
+    authMode=String(config.mode||'public');
+    if(authMode==='email_otp'){
+      try{
+        const me=await api('/api/auth/me');
+        await showApp(me.user);
+      }catch(e){
+        if(e.status===401||e.status===403)showAuthGate();
+        else throw e;
+      }
+    }else{
+      await showApp(PUBLIC_USER);
+    }
+  }catch(e){
+    showAuthGate();
+    $('#authMsg').textContent=e.message;
+  }
+}
 async function showApp(user){
   currentUser=user||PUBLIC_USER;
+  $('#authGate').classList.add('hidden');
+  $('#app').classList.remove('hidden');
   $('#clockDate').value=todayMY();
   $('#clockTime').value=timeMY();
   $('#dateInput').value=todayMY();
@@ -279,10 +341,21 @@ async function showApp(user){
 }
 async function loadClockStaffOptions(){
   try{
+    const select=$('#clockStaffName');
+    if(authMode==='email_otp'&&!currentUser?.public){
+      select.innerHTML=`<option value="${esc(currentUser.staffCode)}">${esc(currentUser.name||currentUser.staffCode)}</option>`;
+      select.value=String(currentUser.staffCode||'');
+      select.disabled=true;
+      select.classList.add('readonly','auth-staff-locked');
+      $('#clockDepartment').value=currentUser.department||'';
+      await loadClockContext();
+      return;
+    }
     const result=await api('/api/staff-list');
     const items=(Array.isArray(result.items)?result.items:[])
       .filter(x=>String(x.status||'').trim().toUpperCase()==='ACTIVE');
-    const select=$('#clockStaffName');
+    select.disabled=false;
+    select.classList.remove('readonly','auth-staff-locked');
     select.innerHTML='<option value="">Select Staff</option>'+items.map(x=>`<option value="${esc(x.staffCode)}">${esc(x.name||x.staffCode)}${x.department?' · '+esc(x.department):''}</option>`).join('');
     $('#clockDepartment').value='';
     clockContext=null;
