@@ -383,12 +383,15 @@ async function loadClockContext({preserveSelection=false,quiet=false}={}){
   }
 }
 let clockResumeRequest=null;
-function refreshClockOnResume(){
+function refreshClockOnResume({preserveSelection=true}={}){
   if(!currentUser||$('#app').classList.contains('hidden')||$('#clockView').classList.contains('hidden')||clockSaveInFlight||$('#clockSuccessDialog').open)return;
   $('#clockDate').max=todayMY();
   if(adjustment==='No'){$('#clockDate').value=todayMY();$('#clockTime').value=timeMY()}
-  if(clockResumeRequest)return;
-  clockResumeRequest=loadClockContext({preserveSelection:true,quiet:true}).finally(()=>{clockResumeRequest=null});
+  const key=[$('#clockStaffName').value,$('#clockDate').value,$('#clockTime').value,adjustment,preserveSelection].join('|');
+  if(clockResumeRequest?.key===key&&clockResumeRequest.seq===clockContextRequestSeq)return;
+  const request={key,seq:clockContextRequestSeq+1};
+  clockResumeRequest=request;
+  loadClockContext({preserveSelection,quiet:true}).finally(()=>{if(clockResumeRequest===request)clockResumeRequest=null});
 }
 function updateClockStatus(){
   const field=$('#clockCheckStatus'),label=$('#clockCheckLabel'),wrap=$('#clockCheckWrap'),note=$('#clockCheckNote');
@@ -402,9 +405,9 @@ function updateClockStatus(){
   }else if(selectedType==='Out'||selectedType==='Overnight Out'){
     label.classList.remove('hidden');wrap.classList.remove('hidden');
     label.textContent='Missing In';
-    const missing=!!clockContext?.missingIn;
+    const missing=selectedType==='Overnight Out'?!!clockContext&&!clockContext.overnightInPresent:!!clockContext?.missingIn;
     field.value=clockContext?(missing?'Yes':'No'):'';
-    note.textContent=missing?'Please make adjustment for today In.':'';
+    note.textContent=missing?(selectedType==='Overnight Out'?'Please make adjustment for previous Night Shift In.':'Please make adjustment for today In.'):'';
     const error=clientClockSequenceError(selectedType);
     if(!missing&&error)note.textContent=error;
     note.classList.toggle('hidden',!missing&&!error);
@@ -439,11 +442,11 @@ function clientClockSequenceError(type,context=clockContext){
   // Display the backend decision only. Save API always revalidates fresh records.
   return context?.typeErrors?.[type]?.error||'';
 }
-function setAdjustment(value){
+function setAdjustment(value,{refresh=true}={}){
   adjustment=value;
   $$('#adjustment button').forEach(b=>b.classList.toggle('selected',b.dataset.value===value));
   applyClockMode();
-  if(currentUser&&!$('#clockView').classList.contains('hidden'))loadClockContext({preserveSelection:true});
+  if(refresh&&currentUser&&!$('#clockView').classList.contains('hidden'))loadClockContext({preserveSelection:true});
 }
 function applyClockMode(){
   const yes=adjustment==='Yes',today=todayMY();
@@ -507,7 +510,12 @@ async function saveClock(){
   }catch(e){toast(e.message,'error')}
   finally{clockSaveInFlight=false;btn.classList.remove('loading');applyClockDevicePolicy()}
 }
-function resetClock({refreshLocation=true}={}){setType('In');setAdjustment('No');$('#clockDate').value=todayMY();$('#clockTime').value=timeMY();$('#clockRemarks').value='';clearClockPhoto();clockLocation=null;renderClockLocation();loadClockContext();if(refreshLocation&&!isDesktopClockBlocked())captureClockLocation({silent:true})}
+function resetClock({refreshLocation=true}={}){
+  clockContextRequestSeq++;clockResumeRequest=null;clockContext=null;
+  applyUsedTypes({preserveSelection:true});setType('In');setAdjustment('No',{refresh:false});
+  $('#clockDate').value=todayMY();$('#clockTime').value=timeMY();$('#clockRemarks').value='';clearClockPhoto();clockLocation=null;renderClockLocation();
+  if(refreshLocation){loadClockContext();if(!isDesktopClockBlocked())captureClockLocation({silent:true})}
+}
 function cancelClock(){resetClock({refreshLocation:false});setView('report')}
 
 function canUseApprovalClient(){return ['TOP','HOD'].includes(String(currentUser?.permission||'').trim().toUpperCase())}
@@ -525,7 +533,7 @@ function setView(view){
   $('#headerUserEmail').textContent=currentUser?.email||'';
   closeMenu();
   if(view==='clock'){
-    refreshClockOnResume();
+    refreshClockOnResume({preserveSelection:false});
     if(!isDesktopClockBlocked()&&!clockLocation)captureClockLocation({silent:true});
   }
   if(view==='report'){showReportMenu();loadReport()}

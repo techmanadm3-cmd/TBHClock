@@ -99,3 +99,6 @@ assert.equal(verdict('Lunch Out','2026-12-01','01:00',[...missingPair,event('1/1
 assert.equal(daily('2026-12-01',[event('1/12/2026','06:00','Overnight Out')]).status,'Missing In','orphan closing record remains visible');
 assert.equal(context('2026-12-01','09:00',legacy).missingIn,true,'closed previous shift is not a new open shift');
 console.log('Invalid historical time duplicate and orphan guards PASS');
+
+assert.equal(context('2026-12-01','09:00',legacy).overnightInPresent,true,'existing overnight In remains identifiable after closing');
+assert.equal(context('2026-12-01','09:00',[]).overnightInPresent,false);

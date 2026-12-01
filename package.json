@@ -5,7 +5,7 @@
   "description": "VPS2 HR operations web app using Google Sheets as the primary database",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/attendance.test.js && node tests/frontend.test.js && node tests/report-date.test.js && node tests/dynamic-shift.test.js"
+    "test": "node tests/attendance.test.js && node tests/frontend.test.js && node tests/report-date.test.js && node tests/dynamic-shift.test.js && node tests/clock-context.test.js"
   },
   "engines": {
     "node": ">=20"

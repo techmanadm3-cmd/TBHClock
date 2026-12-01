@@ -205,7 +205,9 @@ function buildClockContext({dateYmd,time,staff,clockRows,dateDimRows=[],assignme
   return {date,contextTime:t,staffCode:staff.Key,staffName:staff['Staff Name']||'',department:staff.Department1||'',joinDate:normalizeJoinDate(staff['Join Date']),
     beforeJoinDate:isBeforeJoinDate(staff,date),previousWorkDate,previousIn:previous?.in.time||'',previousOut,missingOut,
     missingIn:!target||!!(target.date!==date&&target.out&&target.out.at<=at),currentIn:target?.in.time||'',shiftDate:target?.date||'',shiftVariant:target?.night?'NIGHT':target?'NORMAL':'',
-    usedTypes,typeErrors,overnightSourceDate:shiftYmd(date,-1),overnightOutAllowed:!typeErrors['Overnight Out'].error};
+    usedTypes,typeErrors,overnightSourceDate:shiftYmd(date,-1),
+    overnightInPresent:paired.shifts.some(s=>s.date===shiftYmd(date,-1)&&s.night&&s.in.at<=at),
+    overnightOutAllowed:!typeErrors['Overnight Out'].error};
 }
 function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[],scheduleRules=[],dateDimRows=[]}){
   dateYmd=normalizeDate(dateYmd);
@@ -243,7 +245,7 @@ function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[
     else if(firstIn)status='Missing Out';
     else if(owned.length)status='Missing In';
     else if(isExplicitNonWorkingDay(dateDim))status=String(dateDim?.Day||'').toUpperCase()==='PH'||dateDim?.PH?'Public Holiday':'Rest Day';
-    else if(weekday(dateYmd)===0||weekday(dateYmd)===6&&!resolveAssignedSchedule(staff,dateYmd,scheduleAssignments,scheduleRules))status='Rest Day';
+    else if([0,6].includes(weekday(dateYmd))&&!resolveAssignedSchedule(staff,dateYmd,scheduleAssignments,scheduleRules))status='Rest Day';
     return {
       staffCode:staff.Key,name:staff['Staff Name'],department:staff.Department1||'',position:staff['Job Title']||staff.Department||'',
       schedule:schedule?.rule?.['Schedule Name']||'',scheduleSource:schedule?.source||'Unassigned',
