@@ -6,15 +6,31 @@ function hasDirectReports(user,rows){
   const id=key(user?.staffCode);
   return !!id&&rows.some(s=>active(s)&&key(s.Key)!==id&&reportingTo(s)===id);
 }
+// Column I alone controls the web role; a blank/unknown role never grants privilege.
+function webRole(staff){
+  const value=role(staff?.Permission1);
+  return ['TOP','HOD','STAFF'].includes(value)?value:'STAFF';
+}
+// Column H alone controls approval authority, from the current Staff Master.
+function approvalRole(user,rows){
+  const id=key(user?.staffCode);
+  if(!id)return 'STAFF';
+  const matches=rows.filter(s=>key(s.Key)===id&&active(s));
+  if(matches.length!==1)return 'STAFF';
+  const value=role(matches[0].Permission);
+  return ['TOP','HOD'].includes(value)?value:'STAFF';
+}
 function canOpenApproval(user,rows){
-  return !!user&&(role(user.permission)==='TOP'||(['HOD','STAFF'].includes(role(user.permission))&&hasDirectReports(user,rows)));
+  return ['TOP','HOD'].includes(approvalRole(user,rows));
 }
 function canApproveStaff(user,staffCode,rows){
   const actor=key(user?.staffCode),target=key(staffCode);
   if(!actor||!target||actor===target)return false;
-  const staff=rows.find(s=>key(s.Key)===target);
-  if(role(user.permission)==='TOP')return true;
-  return ['HOD','STAFF'].includes(role(user.permission))&&!!staff&&reportingTo(staff)===actor;
+  const authority=approvalRole(user,rows);
+  if(authority==='TOP')return true;
+  if(authority!=='HOD')return false;
+  const matches=rows.filter(s=>key(s.Key)===target);
+  return matches.length===1&&reportingTo(matches[0])===actor;
 }
 function validateReportingTo(staffCode,superior,rows){
   const id=key(staffCode),parent=key(superior);
@@ -33,4 +49,4 @@ function validateReportingTo(staffCode,superior,rows){
   }
   return '';
 }
-module.exports={reportingTo,hasDirectReports,canOpenApproval,canApproveStaff,validateReportingTo};
+module.exports={reportingTo,hasDirectReports,webRole,approvalRole,canOpenApproval,canApproveStaff,validateReportingTo};

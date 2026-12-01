@@ -220,19 +220,19 @@ assert(!app.includes("permission==='HOD'"), 'HOD must not retain Staff edit perm
 assert(server.includes("url.pathname === '/api/staff-list/update'"), 'Staff update API endpoint missing');
 assert(server.includes("url.pathname === '/api/staff-list/create'"), 'Staff create API endpoint missing');
 assert(server.includes('function canEditStaffRecord(user,editorStaff,targetStaff)'), 'Staff server edit permission guard missing');
-assert(server.includes("return approvalPermission(editorStaff?.Permission||user?.permission)==='TOP'"), 'Staff server edit permission must be TOP-only');
+assert(server.includes("webRole(editorStaff)==='TOP'"), 'Staff server edit permission must use column I TOP');
 assert(server.includes("Only TOP staff can add a new staff record."), 'Staff create TOP-only permission guard missing');
 assert(server.includes("return json(res,403,{error:'You are not allowed to edit this staff record.'})"), 'Staff edit server permission rejection missing');
-assert(server.includes("const requiredHeaders=['Staff Name','Department1','Permission','Status','Join Date','Job Title','Reporting To']"), 'Staff update safe editable columns including Permission missing');
-assert(server.includes("['Permission',permission]"), 'Staff update Permission write missing');
+assert(server.includes("const requiredHeaders=['Staff Name','Department1','Permission1','Status','Join Date','Job Title','Reporting To']"), 'Staff update safe editable columns including Permission missing');
+assert(server.includes("['Permission1',permission]"), 'Staff update Permission write missing');
 assert(server.includes("await sheets.update(`Staff!${column}${sheetRow}`,[value])"), 'Staff update must write to the original Staff row');
 assert(server.includes("await sheets.append('Staff!A:AJ',row)"), 'Add Staff must append a new Staff row');
-assert(server.includes("Permission1:permission"), 'Add Staff must keep Permission1 aligned');
+assert(server.includes("Permission1:permission")&&server.includes("Permission:'STAFF'"), 'New Staff web role must not implicitly grant approval authority');
 assert(server.includes("cache.delete('staff')"), 'Staff cache must refresh after add/edit');
 assert(server.includes("url.pathname === '/api/staff-list'"), 'Standalone Staff API endpoint missing');
 assert(server.includes('const staffList=staffRows'), 'Staff List must be sourced from Staff sheet data');
 assert(server.includes("position:String(s['Job Title']||s.Department||'').trim()"), 'Staff List Position mapping missing');
-assert(server.includes("permission:String(s.Permission||'').trim()"), 'Staff List Permission mapping missing');
+assert(server.includes("permission:webRole(s)"), 'Staff List Permission must read column I');
 assert(server.includes("status:String(s.Status||'').trim()"), 'Staff List Status mapping missing');
 assert(server.includes("joinDate:String(s['Join Date']||'').trim()"), 'Staff List Join Date mapping missing');
 const staffApiStart=server.indexOf("url.pathname === '/api/staff-list'");
@@ -399,3 +399,9 @@ assert(server.includes("['Reporting To',manager]")&&server.includes("validateRep
 assert(server.includes("withClockSaveLock('staff-hierarchy-write'"),'Hierarchy changes serialized');
 assert(app.includes('return !!currentUser?.canOpenApproval'),'Approval menu follows effective hierarchy');
 console.log('Reporting To UI and API guards PASS');
+
+assert(server.includes('permission:webRole(staff)'), 'SSO and preview must use column I for web role');
+assert(server.includes('user.approvalPermission=approvalRole(user,staffRows)'), 'Approval role must use column H');
+assert(server.includes('return canApproveStaff(user,item.staffCode,staffRows)'), 'Approval record checks must use current Staff Master rather than web role');
+assert(!server.includes("['Permission',permission]"), 'Web Staff editor must not overwrite approval column H');
+console.log('Separate approval H and web I role guards PASS');
