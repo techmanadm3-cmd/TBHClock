@@ -494,3 +494,13 @@ body{background:#f3f6fb}
 .login-panel>.public-links{margin-top:20px;padding-top:16px;border-top:1px solid #dce5ed}
 .workspace-info-footer{margin-top:20px;padding:12px 0}
 .public-no-js{max-width:600px;margin:32px auto;padding:24px;background:white}
+
+/* Account identity and mobile clock confirmation */
+.header-user-email{margin-left:auto;min-width:0;max-width:48%;text-align:right;overflow-wrap:anywhere;color:#2f68d8;font-size:14px;font-weight:700;line-height:1.25}
+.topbar-left{min-width:0}
+.clock-success-dialog{border:0;border-radius:18px;padding:24px;width:min(360px,calc(100% - 32px));max-width:calc(100% - 32px);box-sizing:border-box;text-align:center;color:#0b1f42;box-shadow:0 20px 70px #08284f40}
+.clock-success-dialog::backdrop{background:#08284f80}
+.clock-success-dialog h2{font-size:20px;margin:12px 0 24px;overflow-wrap:anywhere}
+.clock-success-icon{margin:auto;display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:#e4f7ea;color:#16803c;font-size:32px;font-weight:800}
+.clock-success-dialog .btn{width:100%}
+@media(max-width:760px){.header-user-email{max-width:48%;font-size:11px}.header-copy .header-eyebrow{display:none}.topbar-left{gap:8px}.header-copy .app-title{font-size:19px}}

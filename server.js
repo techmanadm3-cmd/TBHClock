@@ -338,6 +338,8 @@ function approvalByText(action,actor,now=new Date()){
   return `${prefix} ${actor} ${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}:${parts.second} ${String(parts.dayPeriod||'').toUpperCase()}`;
 }
 
+const {canViewStaff,canUseApproval,canApproveDepartment}=require('./src/access');
+
 function approvalPermission(value){
   return String(value||'').trim().toUpperCase();
 }
@@ -360,6 +362,7 @@ function normalizeApprovalItem(r,staffByKey,sheetRow=null){
     staffCode,
     name:r.Name||s['Staff Name']||staffCode,
     department:r.Department||s.Department1||s.Department||'',
+    approvalDepartment:s.Department1||r.Department||'',
     type:r.Type||'',
     remarks:r.Remarks||'',
     adjustment:r.Adjustment||'',
@@ -388,28 +391,18 @@ function isAdjustmentApprovalCandidate(item){
   const approval=String(item.approval||'').trim().toUpperCase();
   return adjustment==='YES' && (!approval || approval==='PENDING');
 }
+function approvalActorScope(user,approverStaff){
+  return {...user,permission:approverStaff?.Permission||user?.permission,department:approverStaff?.Department1??user?.department};
+}
 function canAccessAdjustmentApproval(user,approverStaff,item){
-  const approverPermission=approvalPermission(approverStaff?.Permission||user?.permission);
-  if(approverPermission==='TOP' || approverPermission==='HOD') return true;
-  if(approverPermission==='STAFF') return String(item.staffCode||'')===String(user?.staffCode||'');
-  return false;
+  return canApproveDepartment(approvalActorScope(user,approverStaff),item.approvalDepartment);
 }
 function canAccessLateApproval(user,approverStaff,item){
-  const approverPermission=approvalPermission(approverStaff?.Permission||user?.permission);
-  const approverDepartment=String(approverStaff?.Department1||user?.department||'').trim();
-  const targetDepartment=String(item.department||'').trim();
+  const actor=approvalActorScope(user,approverStaff);
+  if(!canApproveDepartment(actor,item.approvalDepartment))return false;
+  if(approvalPermission(actor.permission)==='TOP')return true;
   const targetPermission=approvalPermission(item.permission);
-
-  if(approverPermission==='TOP') return true;
-  if(approverPermission==='HOD'){
-    return approverDepartment===targetDepartment &&
-      (targetPermission.includes('HOD')||targetPermission.includes('STAFF'));
-  }
-  if(approverPermission==='STAFF'){
-    return approverDepartment===targetDepartment &&
-      targetPermission.includes('STAFF');
-  }
-  return false;
+  return targetPermission.includes('HOD')||targetPermission.includes('STAFF');
 }
 
 function saveClockImage(image,staffCode,dateYmd,time){
@@ -578,6 +571,7 @@ async function routeApi(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/api/staff-list') {
     const staffRows=await loadStaff();
     const staffList=staffRows
+      .filter(s=>canViewStaff(user,s))
       .filter(s=>String(s.Key||'').trim()||String(s['Staff Name']||'').trim())
       .map(s=>({
         staffCode:String(s.Key||'').trim(),
@@ -730,8 +724,7 @@ async function routeApi(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/api/attendance/daily') {
     const date = url.searchParams.get('date') || new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     const [staffRows, clockRows, dateDimRows, scheduleRules, scheduleAssignments] = await Promise.all([loadStaff(),loadClock(),loadDateDim(),loadScheduleRules(),loadStaffSchedule()]);
-    let result = buildDailyAttendance({ dateYmd:date, staffRows, clockRows, dateDimRows, scheduleRules, scheduleAssignments });
-    if (String(user.permission).toUpperCase() === 'STAFF') result.items = result.items.filter(x => x.staffCode === user.staffCode);
+    const result = buildDailyAttendance({ dateYmd:date, staffRows:staffRows.filter(s=>canViewStaff(user,s)), clockRows, dateDimRows, scheduleRules, scheduleAssignments });
     return json(res, 200, result);
   }
 
@@ -743,11 +736,10 @@ async function routeApi(req, res, url) {
     ]);
     const staffByKey=new Map(staffRows.map(x=>[String(x.Key||''),x]));
     const dayDim=dateDimRows.find(x=>String(x.Date||'')===dateDmy)||{};
-    let daily=buildDailyAttendance({dateYmd:date,staffRows,clockRows,dateDimRows,scheduleRules,scheduleAssignments});
-    if(String(user.permission||'').toUpperCase()==='STAFF') daily.items=daily.items.filter(x=>x.staffCode===user.staffCode);
-
-    let dayOt=otRows.filter(x=>String(x.Date||'')===dateDmy);
-    if(String(user.permission||'').toUpperCase()==='STAFF') dayOt=dayOt.filter(x=>String(x['Staff Name']||'')===String(user.staffCode||''));
+    const visibleStaff=staffRows.filter(s=>canViewStaff(user,s));
+    const daily=buildDailyAttendance({dateYmd:date,staffRows:visibleStaff,clockRows,dateDimRows,scheduleRules,scheduleAssignments});
+    const visibleKeys=new Set(visibleStaff.map(s=>String(s.Key||'').trim()));
+    const dayOt=otRows.filter(x=>String(x.Date||'')===dateDmy&&visibleKeys.has(String(x['Staff Name']||'').trim()));
 
     const workingHours=daily.items
       .filter(x=>x.eventCount>0)
@@ -810,6 +802,7 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/approval-center') {
+    if(!canUseApproval(user)) return json(res,403,{error:'Approval Center is restricted to TOP and HOD.'});
     const [rawClockRows, staffRows] = await Promise.all([sheets.get('Clock!A:T'), loadStaff()]);
     const staffByKey = new Map(staffRows.map(s => [String(s.Key || ''), s]));
     const approverStaff = staffByKey.get(String(user.staffCode || '')) || {};
@@ -825,20 +818,20 @@ async function routeApi(req, res, url) {
       .filter(x => canAccessLateApproval(user,approverStaff,x))
       .slice(0,500);
 
-    let adjustmentItems = allItems;
-    if (approverPermission === 'STAFF') adjustmentItems = adjustmentItems.filter(x => x.staffCode === user.staffCode);
-    const adjustments = adjustmentItems
+    const adjustments = allItems
       .filter(isAdjustmentApprovalCandidate)
+      .filter(x=>canAccessAdjustmentApproval(user,approverStaff,x))
       .slice(0,500);
 
     return json(res,200,{
       late,
       adjustments,
-      canApprove:['TOP','HOD','STAFF'].includes(approverPermission)
+      canApprove:['TOP','HOD'].includes(approverPermission)
     });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/approval-center/late-action') {
+    if(!canUseApproval(user)) return json(res,403,{error:'Approval Center is restricted to TOP and HOD.'});
     const body=await readJson(req);
     const key=String(body.key||'').trim();
     const requestedRow=Number(body.row||0);
@@ -911,6 +904,7 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/approval-center/adjustment-action') {
+    if(!canUseApproval(user)) return json(res,403,{error:'Approval Center is restricted to TOP and HOD.'});
     const body=await readJson(req);
     const key=String(body.key||'').trim();
     const requestedRow=Number(body.row||0);

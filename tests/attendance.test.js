@@ -166,3 +166,23 @@ assert.equal(joinDaily('2026-12-01').items[0].status,'Absent','join day has norm
 assert.equal(joinDaily('2026-12-01',[{Date:'01/12/2026',Time:'08:00:00','Staff Name':'TBH1',Type:'In'}]).items[0].status,'Missing Out');
 assert.equal(joinDaily('2026-12-01',[{Date:'01/12/2026',Time:'20:00:00','Staff Name':'TBH1',Type:'In'},{Date:'02/12/2026',Time:'06:00:00','Staff Name':'TBH1',Type:'Overnight Out'}]).items[0].status,'Complete');
 console.log('Join Date attendance regression tests PASS');
+
+const {canViewStaff,canUseApproval,canApproveDepartment}=require('../src/access');
+const topUser={permission:'TOP',staffCode:'T',department:'Admin'};
+const hodUser={permission:'HOD',staffCode:'H',department:'Production'};
+const staffUserScope={permission:'STAFF',staffCode:'S',department:'Production'};
+const staffScopeRows=[{Key:'T',Department1:'Admin'},{Key:'H',Department1:'Production'},{Key:'S',Department1:' production '},{Key:'X',Department1:'Sales'},{Key:'B',Department1:''}];
+assert.equal(staffScopeRows.filter(s=>canViewStaff(topUser,s)).length,5);
+assert.deepEqual(staffScopeRows.filter(s=>canViewStaff(hodUser,s)).map(s=>s.Key),['H','S']);
+assert.deepEqual(staffScopeRows.filter(s=>canViewStaff(staffUserScope,s)).map(s=>s.Key),['S']);
+assert.equal(canViewStaff({...hodUser,department:''},staffScopeRows[4]),false);
+assert.equal(canViewStaff({permission:'UNKNOWN'},staffScopeRows[0]),false);
+assert.equal(canUseApproval(topUser),true);
+assert.equal(canUseApproval(hodUser),true);
+assert.equal(canUseApproval(staffUserScope),false);
+assert.equal(canApproveDepartment(hodUser,'Production'),true);
+assert.equal(canApproveDepartment(hodUser,'Sales'),false);
+assert.equal(canApproveDepartment(staffUserScope,'Production'),false);
+assert.equal(canApproveDepartment(topUser,'Sales'),true);
+assert.equal(canApproveDepartment({...hodUser,department:''},''),false);
+console.log('Department and staff permission tests PASS');

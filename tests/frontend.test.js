@@ -24,7 +24,7 @@ assert(app.includes("let authMode='public'"), 'Auth mode client state missing');
 assert(app.includes("const config=await api('/api/auth/config')"), 'Auth config bootstrap missing');
 assert(app.includes("if(authMode==='sso')"), 'SSO client bootstrap missing');
 assert(app.includes("const me=await api('/api/auth/me')"), 'Trusted device auto-login check missing');
-assert(app.includes("$('#headerEyebrow').textContent=currentUser?.email||'TBH INDUSTRIES · HUMAN RESOURCES'"), 'Logged-in user email must show top-left');
+assert(app.includes("$('#headerUserEmail').textContent=currentUser?.email||''"), 'Logged-in user email must show top-right');
 assert(app.includes("if(authMode==='sso'&&!currentUser?.public)"), 'Authenticated Clock identity lock missing');
 assert(app.includes("select.disabled=true"), 'Authenticated Clock Staff selector must be locked');
 assert(!app.includes('requestOtp')&&!app.includes('verifyOtp')&&!app.includes('/api/auth/request-otp'), 'OTP client flow must be removed');
@@ -325,7 +325,7 @@ assert(server.includes('.filter(isAdjustmentApprovalCandidate)'), 'Completed adj
 assert(server.includes('function canAccessAdjustmentApproval(user,approverStaff,item)'), 'Clock Adjustment Approval permission guard missing');
 
 assert(server.includes("function canAccessLateApproval(user,approverStaff,item)"), 'Late approval permission scope helper missing');
-assert(server.includes("if(approverPermission==='STAFF')"), 'Staff approval scope branch missing');
+assert(server.split('if(!canUseApproval(user)) return json(res,403').length===4, 'All three approval endpoints must deny STAFF');
 assert(server.includes("Clock!I${resolvedSheetRow}:J${resolvedSheetRow}"), 'Approval actions must update Google Sheet columns I and J');
 assert(server.includes("const status=action==='approve'?'Approved':'Rejected'"), 'Approval status values missing');
 assert(server.includes("const prefix=action==='approve'?'Approve by':'Reject by'"), 'Approval audit text missing');
@@ -350,3 +350,13 @@ assert(server.includes("code:'BEFORE_JOIN_DATE'"), 'Clock save must reject pre-j
 assert(server.includes("!isBeforeJoinDate(staff,overnightSourceDate)"), 'Overnight context must exclude pre-join shift');
 assert(app.includes("clockContext?.date===date && clockContext.beforeJoinDate"), 'Client pre-join clock guard missing');
 console.log('Join Date clock guards PASS');
+
+assert(html.includes('id="headerUserEmail" class="header-user-email"'),'Right header email missing');
+assert(html.includes('id="clockSuccessDialog"')&&html.includes('id="clockSuccessOk"'),'Clock success dialog missing');
+assert(app.includes('showClockSuccess(j,payload)')&&app.includes("$('#clockSuccessOk').onclick=confirmClockSuccess"),'Successful save must display confirmation');
+assert(app.includes("syncReportDate(date);\n  setView('report');"),'Confirmation must open refreshed report');
+assert(app.includes("if(view==='approval'&&!canUseApprovalClient())view='report'"),'Staff navigation guard missing');
+assert(server.includes('staffRows:staffRows.filter(s=>canViewStaff(user,s))'),'Daily report must scope before KPI calculation');
+assert(server.includes('const visibleStaff=staffRows.filter(s=>canViewStaff(user,s))'),'Working Hours role scope missing');
+assert(server.includes('.filter(x=>canAccessAdjustmentApproval(user,approverStaff,x))'),'Adjustment list role scope missing');
+console.log('Role and clock confirmation regression guards PASS');

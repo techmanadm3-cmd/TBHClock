@@ -195,7 +195,7 @@ function applyClockDevicePolicy(){
   $('#openCameraBtn').disabled=desktopBlocked;
   $('#capturePhotoBtn').disabled=desktopBlocked;
   $('#retakePhotoBtn').disabled=desktopBlocked;
-  $('#saveClockBtn').disabled=desktopBlocked;
+  $('#saveClockBtn').disabled=desktopBlocked||clockSaveInFlight||$('#clockSuccessDialog').open;
   $('#saveClockBtn').classList.toggle('desktop-disabled',desktopBlocked);
   if(desktopBlocked){
     stopClockCamera();
@@ -297,6 +297,8 @@ async function init(){
 }
 async function showApp(user){
   currentUser=user||PUBLIC_USER;
+  $('[data-view="approval"]').classList.toggle('hidden',!canUseApprovalClient());
+  $('#headerUserEmail').textContent=currentUser.email||'';
   $('#authGate').classList.add('hidden');
   $('#app').classList.remove('hidden');
   $('#clockDate').value=todayMY();
@@ -424,7 +426,29 @@ function applyClockMode(){
   $('#remarksRequiredMark').classList.toggle('hidden',!yes);
   if(!yes){$('#clockDate').value=today;$('#clockTime').value=timeMY();$('#clockRemarks').value=''}
 }
+let clockSaveInFlight=false,clockSuccessDate='';
+function showClockSuccess(result,payload){
+  const type=result.type||payload.type;
+  const label=type==='In'?'Clocked In':type==='Out'?'Clocked Out':type;
+  const savedTime=String(result.time||'');
+  const match=savedTime.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  const display=match?`${Number(match[1])%12||12}:${match[2]}:${match[3]||'00'} ${Number(match[1])>=12?'PM':'AM'}`:savedTime;
+  clockSuccessDate=payload.date||todayMY();
+  $('#clockSuccessTitle').textContent=label+' ('+display+')';
+  $('#clockSuccessDialog').showModal();
+  $('#clockSuccessOk').focus();
+}
+function confirmClockSuccess(){
+  $('#clockSuccessDialog').close();
+  const date=clockSuccessDate||todayMY();
+  clockSuccessDate='';
+  resetClock({refreshLocation:false});
+  syncReportDate(date);
+  setView('report');
+}
 async function saveClock(){
+  if(clockSaveInFlight||$('#clockSuccessDialog').open)return;
+  clockSaveInFlight=true;
   const btn=$('#saveClockBtn');
   try{
     if(isDesktopClockBlocked()) throw new Error('Clock In/Out is only available on mobile. Please use your phone.');
@@ -443,20 +467,19 @@ async function saveClock(){
     if(!staffCode) throw new Error('Please select Staff Name.');
     const payload={staffCode,type:selectedType,date:$('#clockDate').value,time:$('#clockTime').value,adjustment,remarks:$('#clockRemarks').value.trim(),captureSource:'camera',image:capturedClockImage,location:clockLocation};
     const j=await api('/api/clock',{method:'POST',body:JSON.stringify(payload)});
-    toast(selectedType+' saved at '+j.time);
     clearClockPhoto();
     clockLocation=null;
     renderClockLocation();
-    if(adjustment==='Yes')$('#clockRemarks').value='';
-    await loadClockContext();
-    captureClockLocation({silent:true});
+    showClockSuccess(j,payload);
   }catch(e){toast(e.message,'error')}
-  finally{btn.classList.remove('loading');applyClockDevicePolicy()}
+  finally{clockSaveInFlight=false;btn.classList.remove('loading');applyClockDevicePolicy()}
 }
 function resetClock({refreshLocation=true}={}){setType('In');setAdjustment('No');$('#clockDate').value=todayMY();$('#clockTime').value=timeMY();$('#clockRemarks').value='';clearClockPhoto();clockLocation=null;renderClockLocation();loadClockContext();if(refreshLocation&&!isDesktopClockBlocked())captureClockLocation({silent:true})}
 function cancelClock(){resetClock({refreshLocation:false});setView('report')}
 
+function canUseApprovalClient(){return ['TOP','HOD'].includes(String(currentUser?.permission||'').trim().toUpperCase())}
 function setView(view){
+  if(view==='approval'&&!canUseApprovalClient())view='report';
   if(view!=='clock')stopClockCamera();
   $('#clockView').classList.toggle('hidden',view!=='clock');
   $('#reportView').classList.toggle('hidden',view!=='report');
@@ -465,7 +488,7 @@ function setView(view){
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
   const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
-  $('#headerEyebrow').textContent=currentUser?.email||'TBH INDUSTRIES · HUMAN RESOURCES';
+  $('#headerUserEmail').textContent=currentUser?.email||'';
   closeMenu();
   if(view==='clock'&&!isDesktopClockBlocked()&&!clockLocation)captureClockLocation({silent:true});
   if(view==='report'){showReportMenu();loadReport()}
@@ -975,6 +998,8 @@ $('#clockDate').onchange=async()=>{if($('#clockDate').value>todayMY()){$('#clock
 $('#clockStaffName').onchange=loadClockContext;
 
 $('#saveClockBtn').onclick=saveClock;
+$('#clockSuccessOk').onclick=confirmClockSuccess;
+$('#clockSuccessDialog').addEventListener('cancel',e=>e.preventDefault());
 $('#cancelClockBtn').onclick=cancelClock;
 $('#openCameraBtn').onclick=openClockCamera;
 $('#capturePhotoBtn').onclick=captureClockPhoto;
