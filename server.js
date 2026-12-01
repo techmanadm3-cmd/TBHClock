@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { GoogleSheetsClient } = require('./src/googleSheets');
-const { rowsToObjects, buildDailyAttendance, findPreviousScheduledWorkDate, isMissingOutFromPrevious, isAutoNightShift } = require('./src/attendance');
+const { rowsToObjects, buildDailyAttendance, findPreviousScheduledWorkDate, isMissingOutFromPrevious, isAutoNightShift, normalizeJoinDate, isBeforeJoinDate } = require('./src/attendance');
 
 const PORT = Number(process.env.PORT || 8080);
 const APP_SECRET = process.env.APP_SECRET || 'dev-secret-change-me';
@@ -555,12 +555,14 @@ async function routeApi(req, res, url) {
     const overnightSourceDate=shiftYmdLocal(date,-1);
     const overnightSourceRows=staffClockRowsForDate(clockRows,overnightSourceDate,staff.Key);
     const overnightSourceIn=firstTypeRow(overnightSourceRows,'In');
-    const overnightOutAllowed=!!overnightSourceIn && isAutoNightShift(overnightSourceDate,overnightSourceIn.Time);
+    const overnightOutAllowed=!isBeforeJoinDate(staff,overnightSourceDate) && !!overnightSourceIn && isAutoNightShift(overnightSourceDate,overnightSourceIn.Time);
     return json(res,200,{
       date,
       staffCode:staff.Key,
       staffName:staff['Staff Name'] || '',
       department:staff.Department1 || '',
+      joinDate:normalizeJoinDate(staff['Join Date']),
+      beforeJoinDate:isBeforeJoinDate(staff,date),
       previousWorkDate,
       missingOut,
       missingIn:!current.clockIn,
@@ -1013,6 +1015,9 @@ async function routeApi(req, res, url) {
     }else if(selected&&selected!==todayYmd){
       return json(res,400,{error:'Past date is Adjustment only'});
     }
+
+    if(isBeforeJoinDate(staff,dateYmd)) return json(res,400,{error:'Clock date cannot be before your Join Date.',code:'BEFORE_JOIN_DATE'});
+    if(body.type==='Overnight Out'&&isBeforeJoinDate(staff,shiftYmdLocal(dateYmd,-1))) return json(res,409,{error:'No eligible Night Shift before your Join Date.',code:'INVALID_CLOCK_SEQUENCE'});
 
     let locationValue='';
     try{locationValue=serializeClockLocation(body.location,now.getTime())}

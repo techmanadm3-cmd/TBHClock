@@ -344,3 +344,9 @@ const privacyPage=fs.readFileSync('public/privacy.html','utf8');
 for (const word of ['openid','email','profile','180 days','location','photos','Google API Services User Data Policy']) assert(privacyPage.includes(word),'Privacy disclosure missing: '+word);
 
 console.log('FRONTEND_SELECTOR_TESTS=PASS');
+
+assert(server.includes("beforeJoinDate:isBeforeJoinDate(staff,date)"), 'Clock context must expose pre-join status');
+assert(server.includes("code:'BEFORE_JOIN_DATE'"), 'Clock save must reject pre-join dates server-side');
+assert(server.includes("!isBeforeJoinDate(staff,overnightSourceDate)"), 'Overnight context must exclude pre-join shift');
+assert(app.includes("clockContext?.date===date && clockContext.beforeJoinDate"), 'Client pre-join clock guard missing');
+console.log('Join Date clock guards PASS');

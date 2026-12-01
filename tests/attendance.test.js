@@ -1,5 +1,5 @@
 const assert=require('assert');
-const {buildDailyAttendance,findPreviousScheduledWorkDate,isAutoNightShift,isMissingOutFromPrevious}=require('../src/attendance');
+const {buildDailyAttendance,findPreviousScheduledWorkDate,isAutoNightShift,isMissingOutFromPrevious,normalizeJoinDate,isBeforeJoinDate}=require('../src/attendance');
 const out=buildDailyAttendance({
  dateYmd:'2026-11-24',
  staffRows:[{Key:'TBH1','Staff Name':'Test','Department1':'PROD',Department:'OPERATOR',Status:'Active'}],
@@ -140,3 +140,29 @@ assert.equal(findPreviousScheduledWorkDate({
   ]
 }),'2026-11-28','explicit Saturday schedule must override Mon-Fri fallback');
 console.log('schedule-driven previous workday tests PASS');
+
+ 
+// Join Date regression: previous scheduled day can never precede employment.
+const joinStaff={...staff,'Join Date':'1/12/2026'};
+const previousForJoin=(dateYmd,s=joinStaff,dateDimRows=[])=>findPreviousScheduledWorkDate({dateYmd,staff:s,assignments,rules,dateDimRows});
+assert.equal(normalizeJoinDate('1/12/2026'),'2026-12-01');
+assert.equal(normalizeJoinDate('01/12/2026'),'2026-12-01');
+assert.equal(normalizeJoinDate('2026-12-01'),'2026-12-01');
+assert.equal(normalizeJoinDate('31/02/2026'),'');
+assert.equal(normalizeJoinDate(''),'');
+assert.equal(isBeforeJoinDate(joinStaff,'2026-11-30'),true);
+assert.equal(isBeforeJoinDate(joinStaff,'2026-12-01'),false);
+assert.equal(previousForJoin('2026-12-01'),'','first day must not have a previous workday');
+assert.equal(previousForJoin('2026-12-02'),'2026-12-01','second day restores previous workday check');
+assert.equal(previousForJoin('2026-11-30'),'','future join date must not have previous workday');
+assert.equal(previousForJoin('2026-11-30',{...staff,'Join Date':'29/11/2026'}),'','weekend join must not look back to pre-employment Friday');
+assert.equal(previousForJoin('2026-12-02',joinStaff,[{Date:'01/12/2026',Day:'PH'}]),'','holiday join must not look back before employment');
+assert.equal(previousForJoin('2026-12-01',{...staff,'Join Date':''}),'2026-11-30','missing join date preserves legacy rule');
+assert.equal(previousForJoin('2026-12-01',{...staff,'Join Date':'invalid'}),'2026-11-30','invalid join date preserves legacy rule');
+const joinDaily=(dateYmd,clockRows=[])=>buildDailyAttendance({dateYmd,staffRows:[joinStaff],clockRows,scheduleAssignments:assignments,scheduleRules:rules,dateDimRows:[]});
+assert.equal(joinDaily('2026-11-30').items.length,0,'pre-join staff excluded from historical attendance');
+assert.equal(joinDaily('2026-11-30').kpi.absent,0);
+assert.equal(joinDaily('2026-12-01').items[0].status,'Absent','join day has normal attendance rules');
+assert.equal(joinDaily('2026-12-01',[{Date:'01/12/2026',Time:'08:00:00','Staff Name':'TBH1',Type:'In'}]).items[0].status,'Missing Out');
+assert.equal(joinDaily('2026-12-01',[{Date:'01/12/2026',Time:'20:00:00','Staff Name':'TBH1',Type:'In'},{Date:'02/12/2026',Time:'06:00:00','Staff Name':'TBH1',Type:'Overnight Out'}]).items[0].status,'Complete');
+console.log('Join Date attendance regression tests PASS');

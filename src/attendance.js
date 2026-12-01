@@ -96,9 +96,28 @@ function isDefaultNormalWorkDate(dateYmd, dim) {
   return day >= 1 && day <= 5;
 }
 
+// Staff Join Date is a calendar date (Malaysia), not a UTC timestamp.
+// Sheets returns formatted values; accept D/M/YYYY and ISO YYYY-MM-DD.
+function normalizeJoinDate(value) {
+  const raw = String(value ?? '').trim();
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const dmy = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!iso && !dmy) return '';
+  const [year, month, day] = iso ? iso.slice(1) : [dmy[3], dmy[2], dmy[1]];
+  const ymd = year + '-' + month.padStart(2,'0') + '-' + day.padStart(2,'0');
+  const check = new Date(ymd + 'T00:00:00Z');
+  return Number.isFinite(check.getTime()) && check.toISOString().slice(0,10) === ymd ? ymd : '';
+}
+
+function isBeforeJoinDate(staff, dateYmd) {
+  const joinDate = normalizeJoinDate(staff?.['Join Date']);
+  return !!joinDate && dateYmd < joinDate;
+}
+
 function findPreviousScheduledWorkDate({dateYmd, staff, assignments, rules, dateDimRows, maxDays=21}) {
   for (let i=1; i<=maxDays; i++) {
     const candidate = shiftYmd(dateYmd, -i);
+    if (isBeforeJoinDate(staff, candidate)) break;
     const candidateDmy = ymdToDmy(candidate);
     const dim = dateDimRows.find(r => String(r.Date) === candidateDmy);
 
@@ -135,7 +154,7 @@ function buildDailyAttendance({dateYmd, staffRows, clockRows, scheduleAssignment
   const dateDmy = ymdToDmy(dateYmd);
   const nextDateYmd = shiftYmd(dateYmd, 1);
   const nextDateDmy = ymdToDmy(nextDateYmd);
-  const activeStaff = staffRows.filter(s => String(s.Status).toLowerCase() === 'active');
+  const activeStaff = staffRows.filter(s => String(s.Status).toLowerCase() === 'active' && !isBeforeJoinDate(s, dateYmd));
   const dayClock = clockRows.filter(r => r.Date === dateDmy);
   const nextDayClock = clockRows.filter(r => r.Date === nextDateDmy);
   const dateDim = dateDimRows.find(r => r.Date === dateDmy) || null;
@@ -232,4 +251,4 @@ function buildDailyAttendance({dateYmd, staffRows, clockRows, scheduleAssignment
   return { date: dateYmd, dayType: dateDim?.Day || '', holiday: dateDim?.PH || '', kpi, items };
 }
 
-module.exports = { rowsToObjects, buildDailyAttendance, parseTime, ymdToDmy, findPreviousScheduledWorkDate, isAutoNightShift, isMissingOutFromPrevious };
+module.exports = { rowsToObjects, buildDailyAttendance, parseTime, ymdToDmy, findPreviousScheduledWorkDate, isAutoNightShift, isMissingOutFromPrevious, normalizeJoinDate, isBeforeJoinDate };

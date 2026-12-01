@@ -398,6 +398,7 @@ function clientClockSequenceError(type){
   const date=$('#clockDate').value||todayMY();
   const used=new Set((clockContext?.usedTypes||[]).map(x=>String(x)));
 
+  if(clockContext?.date===date && clockContext.beforeJoinDate)return 'Clock date cannot be before your Join Date.';
   if(type==='In')return '';
   if(type==='Overnight Out'){
     return clockContext?.overnightOutAllowed
