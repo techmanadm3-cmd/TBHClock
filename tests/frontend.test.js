@@ -387,3 +387,8 @@ assert(app.includes("$('#saveStaffEditBtn').disabled=!!currentUser?.preview"),'P
 assert(app.includes('if(!canWriteStaffClient())'),'Preview staff mutation must be blocked');
 assert(app.includes("currentUser?.preview?' disabled title="),'Preview approval actions must remain visible but disabled');
 console.log('Preview integration guards PASS');
+
+assert(html.includes('id="refreshPageBtn"')&&html.includes('aria-label="Refresh page"'),'Header refresh button missing');
+assert(html.indexOf('id="headerUserEmail"')<html.indexOf('id="refreshPageBtn"'),'Refresh must follow user email');
+assert(app.includes("$('#refreshPageBtn').onclick=")&&app.includes('clockSaveInFlight||activeWriteRequests||previewSwitching'),'Refresh must protect active mutations and preview switch');
+console.log('Header refresh guards PASS');

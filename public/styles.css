@@ -511,3 +511,10 @@ body{background:#f3f6fb}
 .header-user-email.preview-editable{border-color:#ccd9e8;cursor:text}
 .header-user-email.preview-editable:focus{border-color:#2f68d8;box-shadow:0 0 0 2px #d9e7fb}
 .header-user-email.preview-active{border-color:#c98a24;color:#936019;background:#fff8e7}
+
+/* Keep refresh directly beside the existing email on all screen sizes. */
+.header-account-actions{margin-left:auto;display:flex;align-items:center;justify-content:flex-end;gap:7px;min-width:0;max-width:60%;width:350px;flex-shrink:1}
+.header-account-actions .header-user-email{margin-left:0;max-width:none;width:100%;flex:1;min-width:0}
+.header-refresh-btn{display:grid;place-items:center;width:34px;height:34px;flex:0 0 34px;border:1px solid #d8e2ef;border-radius:8px;background:#fff;color:#2f68d8;cursor:pointer;padding:7px}
+.header-refresh-btn svg{width:18px;height:18px}.header-refresh-btn:hover{background:#edf5ff}.header-refresh-btn:focus-visible{outline:2px solid #2f68d8;outline-offset:2px}
+@media(max-width:760px){.header-account-actions{width:auto;max-width:62%;gap:5px}.header-refresh-btn{width:34px;height:34px;flex-basis:34px}}

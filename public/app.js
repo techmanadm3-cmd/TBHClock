@@ -276,17 +276,21 @@ function captureClockPhoto(){
   $('#uploadTitle').textContent='Photo captured';
   $('#uploadHint').textContent=Math.max(1,Math.round(size/1024))+' KB · live camera';
 }
-let previewEmail='',realUser=null,previewSwitching=false;
+let previewEmail='',realUser=null,previewSwitching=false,activeWriteRequests=0;
 const PREVIEW_STORAGE='tbhhr-preview-email';
 async function api(url,opts={}){
   const headers={'content-type':'application/json',...(opts.headers||{})};
   const target=opts.previewTarget===undefined?previewEmail:opts.previewTarget;
   if(target)headers['x-tbh-preview-email']=target;
   const {previewTarget,...fetchOpts}=opts;
-  const r=await fetch(url,{...fetchOpts,headers,cache:'no-store'});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok){const e=new Error(j.error||`HTTP ${r.status}`);e.status=r.status;throw e}
-  return j;
+  const writing=!['GET','HEAD'].includes(String(fetchOpts.method||'GET').toUpperCase());
+  if(writing)activeWriteRequests++;
+  try{
+    const r=await fetch(url,{...fetchOpts,headers,cache:'no-store'});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok){const e=new Error(j.error||`HTTP ${r.status}`);e.status=r.status;throw e}
+    return j;
+  }finally{if(writing)activeWriteRequests--}
 }
 function renderHeaderEmail(){
   const input=$('#headerUserEmail');
@@ -1134,6 +1138,11 @@ $('#headerUserEmail').addEventListener('keydown',e=>{
   if(e.key==='Escape'){renderHeaderEmail();$('#headerUserEmail').blur()}
 });
 $('#headerUserEmail').addEventListener('blur',()=>{if(!previewSwitching)renderHeaderEmail()});
+$('#refreshPageBtn').onclick=()=>{
+  if(clockSaveInFlight||activeWriteRequests||previewSwitching){toast('Please finish the current operation before refreshing.','info');return}
+  stopClockCamera();
+  window.location.reload();
+};
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;
 $$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
