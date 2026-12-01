@@ -194,8 +194,14 @@ function buildClockContext({dateYmd,time,staff,clockRows,dateDimRows=[],assignme
   const scheduled=findPreviousScheduledWorkDate({dateYmd:date,staff,assignments,rules,dateDimRows});
   const actual=paired.shifts.findLast(s=>s.date<date);
   // An actual weekend/PH shift takes precedence over an older scheduled day.
-  const previousWorkDate=actual&&actual.date>scheduled?actual.date:scheduled;
-  const previous=paired.shifts.findLast(s=>s.date===previousWorkDate);
+  let previousWorkDate=actual&&actual.date>scheduled?actual.date:scheduled;
+  let previous=paired.shifts.findLast(s=>s.date===previousWorkDate);
+  // A night shift closing on a scheduled date is attendance on that date,
+  // not a requirement for another In/Out on the same calendar date.
+  if(!previous&&actual?.night&&actual.out?.date===previousWorkDate&&actual.out.at<=at){
+    previous=actual;
+    previousWorkDate=actual.date;
+  }
   const orphanOut=paired.orphans.find(e=>e.date===previousWorkDate&&e.type==='Out'&&e.at<=at);
   const previousOut=previous?(previous.out&&previous.out.at<=at?previous.out.time:''):(orphanOut?.time||'');
   const missingOut=!!previousWorkDate&&!previousOut;
@@ -209,7 +215,7 @@ function buildClockContext({dateYmd,time,staff,clockRows,dateDimRows=[],assignme
     overnightInPresent:paired.shifts.some(s=>s.date===shiftYmd(date,-1)&&s.night&&s.in.at<=at),
     overnightOutAllowed:!typeErrors['Overnight Out'].error};
 }
-function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[],scheduleRules=[],dateDimRows=[]}){
+function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[],scheduleRules=[],dateDimRows=[],asOfTime=null}){
   dateYmd=normalizeDate(dateYmd);
   const dateDim=dateDimRows.find(r=>normalizeDate(r.Date)===dateYmd)||null;
   const activeStaff=staffRows.filter(s=>String(s.Status).trim().toLowerCase()==='active'&&!isBeforeJoinDate(s,dateYmd));
@@ -222,11 +228,23 @@ function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[
     if(!byStaff.has(e.staffCode))byStaff.set(e.staffCode,[]);
     byStaff.get(e.staffCode).push(e);
   }
+  const currentWorkingItems=[],asOfAt=asOfTime?stamp(dateYmd,asOfTime):NaN;
   const items=activeStaff.map(staff=>{
     const staffKey=String(staff.Key).trim();
     const events=(byStaff.get(staffKey)||[]).filter(e=>!isBeforeJoinDate(staff,e.date)).sort((a,b)=>a.at-b.at||a.index-b.index);
     const paired=pairShifts(events);
+    if(Number.isFinite(asOfAt)){
+      const live=shiftAt(paired.shifts,dateYmd,asOfTime);
+      if(live&&(!live.out||live.out.at>asOfAt)){
+        const lastLunch=live.events.findLast(e=>e.at<=asOfAt&&['Lunch Out','Lunch In'].includes(e.type));
+        currentWorkingItems.push({staffCode:staff.Key,name:staff['Staff Name'],department:staff.Department1||'',
+          shiftDate:live.date,shiftVariant:live.night?'NIGHT':'NORMAL',
+          currentStatus:lastLunch?(lastLunch.type==='Lunch In'?'Back from Lunch':'Lunch Time'):'In Time',
+          currentStatusTime:lastLunch?.time||live.in.time});
+      }
+    }
     const shift=paired.shifts.find(s=>s.date===dateYmd);
+    const continuation=paired.shifts.find(s=>s.night&&s.date===shiftYmd(dateYmd,-1)&&s.events.some(e=>e.date===dateYmd));
     const orphan=paired.orphans.filter(e=>e.date===dateYmd);
     const owned=shift?shift.events:orphan;
     const firstIn=shift?.in||null;
@@ -244,6 +262,7 @@ function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[
     if(firstIn&&selectedOut)status=lateMinutes>0?'Late':'Complete';
     else if(firstIn)status='Missing Out';
     else if(owned.length)status='Missing In';
+    else if(continuation)status='Overnight Continuation';
     else if(isExplicitNonWorkingDay(dateDim))status=String(dateDim?.Day||'').toUpperCase()==='PH'||dateDim?.PH?'Public Holiday':'Rest Day';
     else if([0,6].includes(weekday(dateYmd))&&!resolveAssignedSchedule(staff,dateYmd,scheduleAssignments,scheduleRules))status='Rest Day';
     return {
@@ -263,7 +282,7 @@ function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[
   const kpi={total:items.length,present:items.filter(x=>['Complete','Late','Missing Out'].includes(x.status)).length,
     late:items.filter(x=>x.status==='Late').length,missing:items.filter(x=>['Missing In','Missing Out'].includes(x.status)).length,
     absent:items.filter(x=>x.status==='Absent').length,unassignedSchedule:items.filter(x=>x.scheduleSource==='Unassigned').length};
-  return {date:dateYmd,dayType:dateDim?.Day||'',holiday:dateDim?.PH||'',kpi,items};
+  return {date:dateYmd,dayType:dateDim?.Day||'',holiday:dateDim?.PH||'',kpi,items,...(Number.isFinite(asOfAt)?{currentWorkingItems}:{})};
 }
 module.exports={CLOCK_TYPES,rowsToObjects,normalizeDate,normalizeTime,parseTime,ymdToDmy,shiftYmd,malaysiaNow,normalizeJoinDate,isBeforeJoinDate,
   findPreviousScheduledWorkDate,isMissingOutFromPrevious,isAutoNightShift,lateForIn,eventsForStaff,pairShifts,validateClockEvent,buildClockContext,buildDailyAttendance};

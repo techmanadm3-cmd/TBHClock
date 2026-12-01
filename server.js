@@ -634,10 +634,10 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/attendance/daily') {
-    const date=normalizeDate(url.searchParams.get('date')||malaysiaNow().date);
+    const current=malaysiaNow(),date=normalizeDate(url.searchParams.get('date')||current.date);
     if(!date)return json(res,400,{error:'Invalid date'});
     const [staffRows, clockRows, dateDimRows, scheduleRules, scheduleAssignments] = await Promise.all([loadStaff(),loadClock(),loadDateDim(),loadScheduleRules(),loadStaffSchedule()]);
-    const result = buildDailyAttendance({ dateYmd:date, staffRows:staffRows.filter(s=>canViewStaff(user,s)), clockRows, dateDimRows, scheduleRules, scheduleAssignments });
+    const result = buildDailyAttendance({ dateYmd:date, staffRows:staffRows.filter(s=>canViewStaff(user,s)), clockRows, dateDimRows, scheduleRules, scheduleAssignments, asOfTime:date===current.date?current.time:null });
     return json(res, 200, result);
   }
 

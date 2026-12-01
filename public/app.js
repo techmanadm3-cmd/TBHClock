@@ -922,8 +922,9 @@ function renderReport(){
   $('#reportTableBlock').classList.toggle('hidden',reportPanel==='today');
 
   if(reportPanel==='today'){
-    const cards=(data.items||[])
+    const cards=(data.currentWorkingItems||data.items||[])
       .map(x=>{
+        if(x.currentStatus)return x;
         if(x.clockOut)return null;
         if(x.lunchIn)return {...x,currentStatus:'Back from Lunch',currentStatusTime:x.lunchIn};
         if(x.lunchOut)return {...x,currentStatus:'Lunch Time',currentStatusTime:x.lunchOut};

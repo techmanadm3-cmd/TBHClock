@@ -102,3 +102,27 @@ console.log('Invalid historical time duplicate and orphan guards PASS');
 
 assert.equal(context('2026-12-01','09:00',legacy).overnightInPresent,true,'existing overnight In remains identifiable after closing');
 assert.equal(context('2026-12-01','09:00',[]).overnightInPresent,false);
+
+
+// Default shift transition: finish the previous night on Friday, rest Saturday,
+// resume a new independently classified shift on Sunday (no same-day overlap).
+const restGap=[event('26/11/2026','19:45','In'),event('27/11/2026','06:00','Overnight Out')];
+assert.equal(context('2026-11-29','08:00',restGap).missingOut,false,'27 Nov closing satisfies previous scheduled attendance; 29 Nov In may proceed');
+assert.equal(context('2026-11-29','08:00',restGap).previousWorkDate,'2026-11-26');
+assert.equal(verdict('In','2026-11-29','08:00',restGap).error,'');
+assert.equal(daily('2026-11-27',restGap).status,'Overnight Continuation');
+assert.equal(daily('2026-11-27',restGap).eventCount,0,'closing remains grouped under original In date');
+assert.equal(daily('2026-11-26',restGap).clockOut,'06:00:00');
+assert.equal(context('2026-11-29','08:00',[restGap[0]]).missingOut,true,'missing actual closure is not excused by rest day');
+const resumed=[...restGap,event('29/11/2026','08:00','In'),event('29/11/2026','18:00','Out')];
+assert.equal(daily('2026-11-29',resumed).shiftVariant,'NORMAL');
+assert.equal(daily('2026-11-29',resumed).durationMinutes,600);
+assert.equal(context('2026-11-30','08:00',resumed).missingOut,false);
+const liveRows=[event('26/11/2026','19:45','In'),event('27/11/2026','01:00','Lunch Out'),event('27/11/2026','01:30','Lunch In'),event('27/11/2026','06:00','Overnight Out')];
+const liveAt=asOfTime=>buildDailyAttendance({dateYmd:'2026-11-27',staffRows:[staff],clockRows:liveRows,scheduleAssignments:assignments,scheduleRules:rules,dateDimRows:dims,asOfTime});
+assert.equal(liveAt('00:59').currentWorkingItems[0].currentStatus,'In Time');
+assert.equal(liveAt('01:10').currentWorkingItems[0].currentStatus,'Lunch Time');
+assert.equal(liveAt('01:40').currentWorkingItems[0].currentStatus,'Back from Lunch');
+assert.equal(liveAt('01:40').currentWorkingItems[0].shiftDate,'2026-11-26');
+assert.equal(liveAt('06:01').currentWorkingItems.length,0);
+console.log('27 Nov Overnight Out -> 29 Nov In and overnight live attendance PASS');
