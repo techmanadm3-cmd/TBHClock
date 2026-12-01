@@ -354,7 +354,7 @@ console.log('Join Date clock guards PASS');
 assert(html.includes('id="headerUserEmail" class="header-user-email"'),'Right header email missing');
 assert(html.includes('id="clockSuccessDialog"')&&html.includes('id="clockSuccessOk"'),'Clock success dialog missing');
 assert(app.includes('showClockSuccess(j,payload)')&&app.includes("$('#clockSuccessOk').onclick=confirmClockSuccess"),'Successful save must display confirmation');
-assert(app.includes("syncReportDate(date);\n  setView('report');"),'Confirmation must open refreshed report');
+assert(appLf.includes("syncReportDate(date);\n  setView('report');"),'Confirmation must open refreshed report');
 assert(app.includes("if(view==='approval'&&!canUseApprovalClient())view='report'"),'Staff navigation guard missing');
 assert(server.includes('staffRows:staffRows.filter(s=>canViewStaff(user,s))'),'Daily report must scope before KPI calculation');
 assert(server.includes('const visibleStaff=staffRows.filter(s=>canViewStaff(user,s))'),'Working Hours role scope missing');
