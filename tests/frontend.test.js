@@ -360,3 +360,9 @@ assert(server.includes('staffRows:staffRows.filter(s=>canViewStaff(user,s))'),'D
 assert(server.includes('const visibleStaff=staffRows.filter(s=>canViewStaff(user,s))'),'Working Hours role scope missing');
 assert(server.includes('.filter(x=>canAccessAdjustmentApproval(user,approverStaff,x))'),'Adjustment list role scope missing');
 console.log('Role and clock confirmation regression guards PASS');
+
+assert(/id="todayModuleDay"[^>]*><\/span>/.test(html),'Today icon must not have a hardcoded initial day');
+assert(appLf.indexOf("const today=refreshTodayDate();")<appLf.indexOf("$('#app').classList.remove('hidden');"),'Date must initialize before the application is visible');
+assert(app.split("$('#todayModuleDay').textContent=").length===2,'Only the independent Today date helper can write the icon');
+assert(app.includes("window.addEventListener('pageshow',()=>refreshTodayDate())")&&app.includes("document.addEventListener('visibilitychange'"),'Date must refresh on page restore');
+console.log('Today icon initialization guards PASS');

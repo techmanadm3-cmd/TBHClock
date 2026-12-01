@@ -4,7 +4,22 @@ const reportTableState={
   staff:{sortKey:'name',sortDir:'asc',filters:{}}
 };
 const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s));
-function todayMY(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())}
+function todayMY(now=new Date()){
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(x=>[x.type,x.value]));
+  return parts.year+'-'+parts.month+'-'+parts.day;
+}
+let todayIconDate='',todayRolloverTimer=null,reportRequestSeq=0;
+function refreshTodayDate(now=new Date()){
+  const date=todayMY(now);
+  const changed=!!todayIconDate&&todayIconDate!==date;
+  todayIconDate=date;
+  $('#todayModuleDay').textContent=String(Number(date.slice(8,10)));
+  clearTimeout(todayRolloverTimer);
+  const nextMidnight=Date.parse(date+'T00:00:00+08:00')+86400000;
+  todayRolloverTimer=setTimeout(()=>refreshTodayDate(),Math.max(50,nextMidnight-now.getTime()+50));
+  if(changed&&reportPanel==='today'&&!$('#reportView').classList.contains('hidden'))loadReport(date);
+  return date;
+}
 function timeMY(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${p.hour}:${p.minute}`}
 function shiftYmd(ymd,days){const d=new Date(`${ymd}T12:00:00+08:00`);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)}
 function isDesktopClockDevice(){
@@ -299,12 +314,12 @@ async function showApp(user){
   currentUser=user||PUBLIC_USER;
   $('[data-view="approval"]').classList.toggle('hidden',!canUseApprovalClient());
   $('#headerUserEmail').textContent=currentUser.email||'';
+  const today=refreshTodayDate();
+  $('#clockDate').value=today;
+  $('#clockTime').value=timeMY();
+  syncReportDate(today);
   $('#authGate').classList.add('hidden');
   $('#app').classList.remove('hidden');
-  $('#clockDate').value=todayMY();
-  $('#clockTime').value=timeMY();
-  $('#dateInput').value=todayMY();
-  $('#detailDateInput').value=todayMY();
   applyClockMode();
   applyClockDevicePolicy();
   applySavedSidebarState();
@@ -481,6 +496,7 @@ function cancelClock(){resetClock({refreshLocation:false});setView('report')}
 function canUseApprovalClient(){return ['TOP','HOD'].includes(String(currentUser?.permission||'').trim().toUpperCase())}
 function setView(view){
   if(view==='approval'&&!canUseApprovalClient())view='report';
+  if(view!=='report'){reportRequestSeq++;reportPanel='';}
   if(view!=='clock')stopClockCamera();
   $('#clockView').classList.toggle('hidden',view!=='clock');
   $('#reportView').classList.toggle('hidden',view!=='report');
@@ -520,24 +536,53 @@ function syncReportDate(date){
   $('#detailDateInput').value=value;
   return value;
 }
+function showReportLoading(panel){
+  $('#todayCards').classList.toggle('hidden',panel!=='today');
+  $('#reportTableBlock').classList.toggle('hidden',panel==='today');
+  $('#reportPanelTitle').textContent=panel==='today'?'Today':'Working Hours';
+  $('#resultMeta').textContent='Loading...';
+  $('#todayCards').innerHTML='<div class="empty-card-state">Loading...</div>';
+  $('#reportRows').innerHTML='<tr><td colspan="13" class="empty-cell">Loading...</td></tr>';
+  workingDetailRows=[];
+}
 async function loadReport(sourceDate){
+  const request=++reportRequestSeq;
+  const panel=reportPanel;
+  const detailOpen=!$('#reportDataLayer').classList.contains('hidden');
+  const requested=typeof sourceDate==='string'?sourceDate:(detailOpen?$('#detailDateInput').value:$('#dateInput').value);
+  // Today is always Malaysia today. Working Hours retains its independent selected date.
+  const date=panel==='today'?todayMY():syncReportDate(requested||todayMY());
+  if(data?.date!==date){
+    data=null;
+    reportData={workingHours:[]};
+    if(panel==='today'||panel==='working')showReportLoading(panel);
+  }else if(panel==='today'||panel==='working'){
+    renderReport();
+  }
   try{
-    const detailOpen=!$('#reportDataLayer').classList.contains('hidden');
-    const requested=typeof sourceDate==='string'?sourceDate:(detailOpen?$('#detailDateInput').value:$('#dateInput').value);
-    const date=syncReportDate(requested||todayMY());
     const [daily,detail]=await Promise.all([
       api(`/api/attendance/daily?date=${encodeURIComponent(date)}`),
       api(`/api/report/day?date=${encodeURIComponent(date)}`)
     ]);
+    if(request!==reportRequestSeq)return;
+    if(panel==='today'&&date!==todayMY()){refreshTodayDate();return;}
     data=daily;
     reportData=detail;
-    const day=String(date||'').slice(8,10).replace(/^0/,'');
-    if(day)$('#todayModuleDay').textContent=day;
     renderReport();
-  }catch(e){toast(e.message,'error')}
+  }catch(e){
+    if(request!==reportRequestSeq)return;
+    if(!data&&(panel==='today'||panel==='working')){
+      $('#resultMeta').textContent='Unable to load report';
+      $('#todayCards').innerHTML='<div class="empty-card-state">Unable to load report.</div>';
+      $('#reportRows').innerHTML='<tr><td colspan="13" class="empty-cell">Unable to load report.</td></tr>';
+    }
+    toast(e.message,'error');
+  }
 }
 function showReportMenu(){
+  reportRequestSeq++;
   reportPanel='';
+  refreshTodayDate();
   closeReportFilter();
   document.querySelectorAll('[data-report-panel]').forEach(b=>b.classList.remove('active'));
   $('#reportDataLayer').classList.add('hidden');
@@ -557,13 +602,11 @@ function setReportPanel(panel){
   $('#reportDetailActions').classList.toggle('hidden',panel==='today');
   $('#search').placeholder='Search staff / department';
   if(panel==='today'){
-    const date=todayMY();
-    syncReportDate(date);
+    const date=refreshTodayDate();
     loadReport(date);
     return;
   }
-  syncReportDate($('#dateInput').value||todayMY());
-  renderReport();
+  loadReport($('#dateInput').value||todayMY());
 }
 function reportPanelState(){
   return reportTableState[reportPanel]||{sortKey:'',sortDir:'',filters:{}};
@@ -842,7 +885,9 @@ async function saveStaffEditor(){
 }
 
 function renderReport(){
-  if(!data||!reportPanel)return;
+  if(!data||!['today','working'].includes(reportPanel))return;
+  const expectedDate=reportPanel==='today'?todayMY():$('#detailDateInput').value;
+  if(data.date!==expectedDate)return;
   const q=$('#search').value.trim().toLowerCase();
   const meta=[data.date,data.dayType,data.holiday].filter(Boolean).join(' · ');
   $('#todayCards').classList.toggle('hidden',reportPanel!=='today');
@@ -1080,5 +1125,9 @@ document.addEventListener('click',e=>{
 });
 window.addEventListener('resize',()=>{if(!isMobile()){$('#sidebar').classList.remove('open');$('#scrim').classList.add('hidden');applySavedSidebarState()}else{document.body.classList.remove('sidebar-collapsed')}applyClockDevicePolicy()});
 window.addEventListener('pagehide',stopClockCamera);
+window.addEventListener('pageshow',()=>refreshTodayDate());
+window.addEventListener('focus',()=>refreshTodayDate());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshTodayDate()});
+refreshTodayDate();
 setType('In');
 init();
