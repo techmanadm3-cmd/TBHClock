@@ -18,7 +18,10 @@ const ctx=vm.createContext({
   todayMY:()=>date,timeMY:()=>time,applyUsedTypes:o=>used.push(o),updateClockStatus:()=>shown.push(ctx.clockContext),
   toast:()=>{},api:url=>new Promise((resolve,reject)=>requests.push({url,resolve,reject}))
 });
-vm.runInContext(src.slice(start,end),ctx);
+const helperStart=src.indexOf('function clockServerNow()'),helperEnd=src.indexOf('function clearClockFormEvidence()',helperStart);
+assert(helperStart>=0&&helperEnd>helperStart);
+ctx.clockFormActive=()=>false;
+vm.runInContext(src.slice(helperStart,helperEnd)+src.slice(start,end),ctx);
 const run=s=>vm.runInContext(s,ctx);
 const drain=()=>new Promise(r=>setImmediate(r));
 (async()=>{
