@@ -1,0 +1,10 @@
+const assert=require('assert/strict');
+const {canOpenApproval,canApproveStaff,validateReportingTo}=require('../src/hierarchy');
+const staff=(Key,Permission,parent='',Status='Active')=>({Key,Permission,Status,'Reporting To':parent,Department1:'ADM'});
+const rows=[staff('CEO','TOP'),staff('WEE','STAFF','CEO'),staff('QING','STAFF','WEE'),staff('JEN','STAFF','WEE'),staff('NURUL','STAFF','JEN'),staff('OTHER','HOD'),staff('INACTIVE','STAFF','','Inactive')];
+const user=id=>({staffCode:id,permission:rows.find(x=>x.Key===id).Permission});
+assert(canOpenApproval(user('WEE'),rows));assert(canOpenApproval(user('JEN'),rows));assert(!canOpenApproval(user('NURUL'),rows));assert(!canOpenApproval(user('OTHER'),rows));assert(canOpenApproval(user('CEO'),rows));
+assert(canApproveStaff(user('WEE'),'QING',rows));assert(canApproveStaff(user('WEE'),'JEN',rows));assert(!canApproveStaff(user('WEE'),'NURUL',rows));assert(canApproveStaff(user('JEN'),'NURUL',rows));assert(!canApproveStaff(user('JEN'),'QING',rows));assert(!canApproveStaff(user('OTHER'),'QING',rows));
+assert(canApproveStaff(user('CEO'),'NURUL',rows));assert(canApproveStaff(user('CEO'),'OTHER',rows));assert(!canApproveStaff(user('CEO'),'CEO',rows));assert(!canApproveStaff(user('WEE'),'WEE',rows));
+assert.equal(validateReportingTo('WEE','CEO',rows),'');assert.equal(validateReportingTo('JEN','',rows),'');assert.match(validateReportingTo('WEE','WEE',rows),/themself/);assert.match(validateReportingTo('WEE','NURUL',rows),/circular/);assert.match(validateReportingTo('WEE','INACTIVE',rows),/active/);assert.match(validateReportingTo('WEE','MISSING',rows),/active/);
+console.log('Direct approval hierarchy, TOP override, no self-approval, active supervisor and cycle guards PASS');

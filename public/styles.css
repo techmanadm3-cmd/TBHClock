@@ -518,3 +518,6 @@ body{background:#f3f6fb}
 .header-refresh-btn{display:grid;place-items:center;width:34px;height:34px;flex:0 0 34px;border:1px solid #d8e2ef;border-radius:8px;background:#fff;color:#2f68d8;cursor:pointer;padding:7px}
 .header-refresh-btn svg{width:18px;height:18px}.header-refresh-btn:hover{background:#edf5ff}.header-refresh-btn:focus-visible{outline:2px solid #2f68d8;outline-offset:2px}
 @media(max-width:760px){.header-account-actions{width:auto;max-width:62%;gap:5px}.header-refresh-btn{width:34px;height:34px;flex-basis:34px}}
+
+.staff-table{min-width:960px}
+@media(max-width:760px){.staff-table{min-width:850px}}

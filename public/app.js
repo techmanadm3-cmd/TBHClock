@@ -580,7 +580,7 @@ function resetClock({refreshLocation=true}={}){
 }
 function cancelClock(){resetClock({refreshLocation:false});setView('report')}
 
-function canUseApprovalClient(){return ['TOP','HOD'].includes(String(currentUser?.permission||'').trim().toUpperCase())}
+function canUseApprovalClient(){return !!currentUser?.canOpenApproval}
 function setView(view){
   if(view==='approval'&&!canUseApprovalClient())view='report';
   if(view!=='report'){reportRequestSeq++;reportPanel='';}
@@ -777,7 +777,7 @@ function reportFilterSourceRows(panel){
     return (reportData.workingHours||[]).filter(x=>!q||`${x.staffCode} ${x.name} ${x.department} ${x.otApproval}`.toLowerCase().includes(q));
   }
   if(panel==='staff'){
-    return (staffData||[]).filter(x=>!q||`${x.staffCode} ${x.name} ${x.department} ${x.position} ${x.permission} ${x.status} ${x.joinDate}`.toLowerCase().includes(q));
+    return (staffData||[]).filter(x=>!q||`${x.staffCode} ${x.name} ${x.department} ${x.position} ${x.reportingToName||''} ${x.permission} ${x.status} ${x.joinDate}`.toLowerCase().includes(q));
   }
   return [];
 }
@@ -843,10 +843,12 @@ function applyReportFilterSelection(){
   closeReportFilter();
   renderActiveTable();
 }
+let reportingOptions=[];
 async function loadStaffList(){
   try{
     const result=await api('/api/staff-list');
     staffData=Array.isArray(result.items)?result.items:[];
+    reportingOptions=Array.isArray(result.reportingOptions)?result.reportingOptions:[];
     reportPanel='staff';
     $('#addStaffBtn').classList.toggle('hidden',!canEditStaffClient());
     renderStaff();
@@ -860,16 +862,17 @@ function renderStaff(){
     {key:'name',label:'Staff Name'},
     {key:'department',label:'Department'},
     {key:'position',label:'Position'},
+    {key:'reportingToName',label:'Reporting To'},
     {key:'permission',label:'Permission'},
     {key:'status',label:'Status'},
     {key:'joinDate',label:'Join Date'}
   ];
-  let rows=(staffData||[]).filter(x=>!q||`${x.staffCode} ${x.name} ${x.department} ${x.position} ${x.permission} ${x.status} ${x.joinDate}`.toLowerCase().includes(q));
+  let rows=(staffData||[]).filter(x=>!q||`${x.staffCode} ${x.name} ${x.department} ${x.position} ${x.reportingToName||''} ${x.permission} ${x.status} ${x.joinDate}`.toLowerCase().includes(q));
   rows=applyReportTableState(rows);
   $('#staffMeta').textContent=`${rows.length} staff records`;
   $('#staffHead').innerHTML=reportHeader(columns);
-  $('#staffRows').innerHTML=rows.map(x=>`<tr class="staff-edit-row" data-staff-edit="${esc(x.staffCode)}" tabindex="0" title="Open staff details"><td>${esc(x.staffCode||'—')}</td><td><strong>${esc(x.name||'—')}</strong></td><td>${esc(x.department||'—')}</td><td>${esc(x.position||'—')}</td><td>${esc(x.permission||'—')}</td><td><span class="staff-status ${esc(String(x.status||'').toLowerCase())}">${esc(x.status||'—')}</span></td><td>${esc(x.joinDate||'—')}</td></tr>`).join('');
-  if(!$('#staffRows').innerHTML)$('#staffRows').innerHTML='<tr><td colspan="7" class="empty-cell">No staff records</td></tr>';
+  $('#staffRows').innerHTML=rows.map(x=>`<tr class="staff-edit-row" data-staff-edit="${esc(x.staffCode)}" tabindex="0" title="Open staff details"><td>${esc(x.staffCode||'—')}</td><td><strong>${esc(x.name||'—')}</strong></td><td>${esc(x.department||'—')}</td><td>${esc(x.position||'—')}</td><td>${esc(x.reportingToName||'—')}</td><td>${esc(x.permission||'—')}</td><td><span class="staff-status ${esc(String(x.status||'').toLowerCase())}">${esc(x.status||'—')}</span></td><td>${esc(x.joinDate||'—')}</td></tr>`).join('');
+  if(!$('#staffRows').innerHTML)$('#staffRows').innerHTML='<tr><td colspan="8" class="empty-cell">No staff records</td></tr>';
 }
 function canEditStaffClient(item){
   // UI visibility follows the selected staff role, not the preview safety lock.
@@ -879,7 +882,7 @@ function canWriteStaffClient(){
   return canEditStaffClient()&&!currentUser?.preview;
 }
 function setStaffEditorEnabled(enabled){
-  ['staffEditName','staffEditDepartment','staffEditPosition','staffEditPermission','staffEditStatus','staffEditJoinDate'].forEach(id=>{
+  ['staffEditName','staffEditDepartment','staffEditPosition','staffEditReportingTo','staffEditPermission','staffEditStatus','staffEditJoinDate'].forEach(id=>{
     const el=$('#'+id);
     el.disabled=!enabled;
     el.classList.toggle('readonly',!enabled);
@@ -889,6 +892,14 @@ function setStaffEditorEnabled(enabled){
   $('#saveStaffEditBtn').title=currentUser?.preview?'Preview is read-only.':'';
   $('#staffEditReadonlyNote').textContent=currentUser?.preview&&enabled?'Preview only — changes cannot be saved.':'You can view this staff record, but your role cannot edit it.';
   $('#staffEditReadonlyNote').classList.toggle('hidden',enabled&&!currentUser?.preview);
+}
+function setReportingOptions(item={}){
+  const select=$('#staffEditReportingTo'),selected=String(item.reportingTo||'');
+  const options=reportingOptions.filter(x=>String(x.staffCode)!==String(item.staffCode||''));
+  if(selected&&!options.some(x=>String(x.staffCode)===selected))options.push({staffCode:selected,name:item.reportingToName||selected});
+  options.sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  select.innerHTML='<option value="">Not Assigned</option>'+options.map(x=>`<option value="${esc(x.staffCode)}">${esc(x.name)} (${esc(x.staffCode)})</option>`).join('');
+  select.value=selected;
 }
 function openStaffEditor(staffCode){
   const item=(staffData||[]).find(x=>String(x.staffCode||'')===String(staffCode||''));
@@ -902,6 +913,7 @@ function openStaffEditor(staffCode){
   $('#staffEditName').value=item.name||'';
   $('#staffEditDepartment').value=item.department||'';
   $('#staffEditPosition').value=item.position||'';
+  setReportingOptions(item);
   $('#staffEditPermission').value=String(item.permission||'STAFF').toUpperCase();
   const status=$('#staffEditStatus');
   const currentStatus=String(item.status||'Active').trim()||'Active';
@@ -929,6 +941,7 @@ function openAddStaff(){
   $('#staffEditName').value='';
   $('#staffEditDepartment').value='';
   $('#staffEditPosition').value='';
+  setReportingOptions();
   $('#staffEditPermission').value='STAFF';
   $('#staffEditStatus').value='Active';
   $('#staffEditJoinDate').value='';
@@ -948,6 +961,7 @@ async function saveStaffEditor(){
     name:$('#staffEditName').value.trim(),
     department:$('#staffEditDepartment').value.trim(),
     position:$('#staffEditPosition').value.trim(),
+    reportingTo:$('#staffEditReportingTo').value,
     permission:$('#staffEditPermission').value,
     status:$('#staffEditStatus').value,
     joinDate:$('#staffEditJoinDate').value.trim()

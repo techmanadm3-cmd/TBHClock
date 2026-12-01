@@ -223,10 +223,10 @@ assert(server.includes('function canEditStaffRecord(user,editorStaff,targetStaff
 assert(server.includes("return approvalPermission(editorStaff?.Permission||user?.permission)==='TOP'"), 'Staff server edit permission must be TOP-only');
 assert(server.includes("Only TOP staff can add a new staff record."), 'Staff create TOP-only permission guard missing');
 assert(server.includes("return json(res,403,{error:'You are not allowed to edit this staff record.'})"), 'Staff edit server permission rejection missing');
-assert(server.includes("const requiredHeaders=['Staff Name','Department1','Permission','Status','Join Date','Job Title']"), 'Staff update safe editable columns including Permission missing');
+assert(server.includes("const requiredHeaders=['Staff Name','Department1','Permission','Status','Join Date','Job Title','Reporting To']"), 'Staff update safe editable columns including Permission missing');
 assert(server.includes("['Permission',permission]"), 'Staff update Permission write missing');
 assert(server.includes("await sheets.update(`Staff!${column}${sheetRow}`,[value])"), 'Staff update must write to the original Staff row');
-assert(server.includes("await sheets.append('Staff!A:AI',row)"), 'Add Staff must append a new Staff row');
+assert(server.includes("await sheets.append('Staff!A:AJ',row)"), 'Add Staff must append a new Staff row');
 assert(server.includes("Permission1:permission"), 'Add Staff must keep Permission1 aligned');
 assert(server.includes("cache.delete('staff')"), 'Staff cache must refresh after add/edit');
 assert(server.includes("url.pathname === '/api/staff-list'"), 'Standalone Staff API endpoint missing');
@@ -323,10 +323,10 @@ assert(app.includes("'/api/approval-center/adjustment-action'"), 'Clock Adjustme
 assert(server.includes("url.pathname === '/api/approval-center/adjustment-action'"), 'Clock Adjustment Approval action endpoint missing');
 assert(server.includes('function isAdjustmentApprovalCandidate(item)'), 'Clock Adjustment Approval candidate guard missing');
 assert(server.includes('.filter(isAdjustmentApprovalCandidate)'), 'Completed adjustment approvals must be excluded from Approval Center');
-assert(server.includes('function canAccessAdjustmentApproval(user,approverStaff,item)'), 'Clock Adjustment Approval permission guard missing');
+assert(server.includes('function canAccessAdjustmentApproval(user,approverStaff,item,staffRows)'), 'Clock Adjustment Approval permission guard missing');
 
-assert(server.includes("function canAccessLateApproval(user,approverStaff,item)"), 'Late approval permission scope helper missing');
-assert(server.split('if(!canUseApproval(user)) return json(res,403').length===4, 'All three approval endpoints must deny STAFF');
+assert(server.includes("function canAccessLateApproval(user,approverStaff,item,staffRows)"), 'Late approval permission scope helper missing');
+assert(server.split('if(!user.canOpenApproval) return json(res,403').length===4, 'All three approval endpoints must deny users without hierarchy authority');
 assert(server.includes("Clock!I${resolvedSheetRow}:J${resolvedSheetRow}"), 'Approval actions must update Google Sheet columns I and J');
 assert(server.includes("const status=action==='approve'?'Approved':'Rejected'"), 'Approval status values missing');
 assert(server.includes("const prefix=action==='approve'?'Approve by':'Reject by'"), 'Approval audit text missing');
@@ -359,7 +359,7 @@ assert(appLf.includes("syncReportDate(date);\n  setView('report');"),'Confirmati
 assert(app.includes("if(view==='approval'&&!canUseApprovalClient())view='report'"),'Staff navigation guard missing');
 assert(server.includes('staffRows:staffRows.filter(s=>canViewStaff(user,s))'),'Daily report must scope before KPI calculation');
 assert(server.includes('const visibleStaff=staffRows.filter(s=>canViewStaff(user,s))'),'Working Hours role scope missing');
-assert(server.includes('.filter(x=>canAccessAdjustmentApproval(user,approverStaff,x))'),'Adjustment list role scope missing');
+assert(server.includes('.filter(x=>canAccessAdjustmentApproval(user,approverStaff,x,staffRows))'),'Adjustment list role scope missing');
 console.log('Role and clock confirmation regression guards PASS');
 
 assert(/id="todayModuleDay"[^>]*><\/span>/.test(html),'Today icon must not have a hardcoded initial day');
@@ -382,7 +382,7 @@ assert(server.includes("req.headers[PREVIEW_HEADER]!==undefined&&req.method!=='G
 assert(server.includes('const user=preview.user'),'Every scoped route must receive effective user');
 assert(app.includes("headers['x-tbh-preview-email']=target"),'Preview target must be attached to API calls');
 assert(app.includes('window.location.reload()'),'Role switching must clear previous-role DOM and in-flight requests');
-assert(server.includes("canApprove:['TOP','HOD'].includes(approverPermission)")&&server.includes('readOnly:!!user.preview'),'Preview must preserve approval role visibility');
+assert(server.includes("canApprove:canOpenApproval(user,staffRows)")&&server.includes('readOnly:!!user.preview'),'Preview must preserve approval role visibility');
 assert(app.includes("$('#saveStaffEditBtn').disabled=!!currentUser?.preview"),'Preview Save must remain visible but disabled');
 assert(app.includes('if(!canWriteStaffClient())'),'Preview staff mutation must be blocked');
 assert(app.includes("currentUser?.preview?' disabled title="),'Preview approval actions must remain visible but disabled');
@@ -392,3 +392,10 @@ assert(html.includes('id="refreshPageBtn"')&&html.includes('aria-label="Refresh 
 assert(html.indexOf('id="headerUserEmail"')<html.indexOf('id="refreshPageBtn"'),'Refresh must follow user email');
 assert(app.includes("$('#refreshPageBtn').onclick=")&&app.includes('clockSaveInFlight||activeWriteRequests||previewSwitching'),'Refresh must protect active mutations and preview switch');
 console.log('Header refresh guards PASS');
+
+assert(html.indexOf('id="staffEditPosition"')<html.indexOf('id="staffEditReportingTo"'),'Reporting To follows Position');
+assert(app.includes("{key:'reportingToName',label:'Reporting To'}"),'Reporting To column with filter/sort');
+assert(server.includes("['Reporting To',manager]")&&server.includes("validateReportingTo(staffCode,manager"),'Validated hierarchy persistence');
+assert(server.includes("withClockSaveLock('staff-hierarchy-write'"),'Hierarchy changes serialized');
+assert(app.includes('return !!currentUser?.canOpenApproval'),'Approval menu follows effective hierarchy');
+console.log('Reporting To UI and API guards PASS');

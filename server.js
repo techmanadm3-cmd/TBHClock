@@ -210,7 +210,7 @@ async function resolveUser(req){
   return staffUser(staff,session.email);
 }
 
-async function loadStaff() { return rowsToObjects(await cached('staff', 60, () => sheets.get('Staff!A:AI'))); }
+async function loadStaff() { return rowsToObjects(await cached('staff', 60, () => sheets.get('Staff!A:AJ'))); }
 async function loadClock() { return rowsToObjects(await cached('clock', CACHE_SECONDS, () => sheets.get('Clock!A:T'))); }
 async function loadOT() { return rowsToObjects(await cached('ot', CACHE_SECONDS, () => sheets.get('OT!A:Y'))); }
 async function loadDateDim() { return rowsToObjects(await cached('datedim', 3600, () => sheets.get('DateDim!A1:D1281'))); }
@@ -287,7 +287,8 @@ function approvalByText(action,actor,now=new Date()){
   return `${prefix} ${actor} ${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}:${parts.second} ${String(parts.dayPeriod||'').toUpperCase()}`;
 }
 
-const {canViewStaff,canUseApproval,canApproveDepartment}=require('./src/access');
+const {canViewStaff}=require('./src/access');
+const {reportingTo,canOpenApproval,canApproveStaff,validateReportingTo}=require('./src/hierarchy');
 const {PREVIEW_HEADER,resolvePreview}=require('./src/preview');
 
 function approvalPermission(value){
@@ -343,18 +344,11 @@ function isAdjustmentApprovalCandidate(item){
   const approval=String(item.approval||'').trim().toUpperCase();
   return adjustment==='YES' && (!approval || approval==='PENDING');
 }
-function approvalActorScope(user,approverStaff){
-  return {...user,permission:approverStaff?.Permission||user?.permission,department:approverStaff?.Department1??user?.department};
+function canAccessAdjustmentApproval(user,approverStaff,item,staffRows){
+  return canApproveStaff({...user,permission:approverStaff?.Permission||user.permission},item.staffCode,staffRows);
 }
-function canAccessAdjustmentApproval(user,approverStaff,item){
-  return canApproveDepartment(approvalActorScope(user,approverStaff),item.approvalDepartment);
-}
-function canAccessLateApproval(user,approverStaff,item){
-  const actor=approvalActorScope(user,approverStaff);
-  if(!canApproveDepartment(actor,item.approvalDepartment))return false;
-  if(approvalPermission(actor.permission)==='TOP')return true;
-  const targetPermission=approvalPermission(item.permission);
-  return targetPermission.includes('HOD')||targetPermission.includes('STAFF');
+function canAccessLateApproval(user,approverStaff,item,staffRows){
+  return canAccessAdjustmentApproval(user,approverStaff,item,staffRows);
 }
 
 function saveClockImage(image,staffCode,dateYmd,time){
@@ -452,6 +446,7 @@ async function routeApi(req, res, url) {
     loadMatches:async email=>findActiveStaffByEmail(await loadStaff(),email),makeUser:staffUser});
   if(preview.error)return json(res,preview.status,{error:preview.error},{'cache-control':'no-store'});
   const user=preview.user;
+  if(user)user.canOpenApproval=canOpenApproval(user,await loadStaff());
   if(req.method==='GET'&&url.pathname==='/api/auth/me'){
     if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
     return json(res,200,{user},{'cache-control':'no-store'});
@@ -490,6 +485,7 @@ async function routeApi(req, res, url) {
 
   if (req.method === 'GET' && url.pathname === '/api/staff-list') {
     const staffRows=await loadStaff();
+    const managerNames=new Map(staffRows.map(s=>[String(s.Key||'').trim(),String(s['Staff Name']||'').trim()]));
     const staffList=staffRows
       .filter(s=>canViewStaff(user,s))
       .filter(s=>String(s.Key||'').trim()||String(s['Staff Name']||'').trim())
@@ -498,16 +494,20 @@ async function routeApi(req, res, url) {
         name:String(s['Staff Name']||s.Key||'').trim(),
         department:String(s.Department1||'').trim(),
         position:String(s['Job Title']||s.Department||'').trim(),
+        reportingTo:reportingTo(s),
+        reportingToName:managerNames.get(reportingTo(s))||reportingTo(s),
         permission:String(s.Permission||'').trim(),
         status:String(s.Status||'').trim(),
         joinDate:String(s['Join Date']||'').trim()
       }))
       .sort((a,b)=>(a.name||'').localeCompare(b.name||'',undefined,{numeric:true,sensitivity:'base'}));
-    return json(res,200,{items:staffList});
+    const reportingOptions=String(user.permission||'').trim().toUpperCase()==='TOP'?staffRows.filter(s=>String(s.Status||'').trim().toUpperCase()==='ACTIVE'&&String(s.Key||'').trim()).map(s=>({staffCode:String(s.Key).trim(),name:String(s['Staff Name']||s.Key).trim()})):[];
+    return json(res,200,{items:staffList,reportingOptions});
   }
 
   if (req.method === 'POST' && url.pathname === '/api/staff-list/update') {
     const body=await readJson(req);
+    return await withClockSaveLock('staff-hierarchy-write',async()=>{
     const staffCode=String(body.staffCode||'').trim();
     const name=String(body.name||'').trim();
     const department=String(body.department||'').trim();
@@ -529,23 +529,26 @@ async function routeApi(req, res, url) {
       return json(res,400,{error:'Join Date must use DD/MM/YYYY or YYYY-MM-DD.'});
     }
 
-    const rawRows=await sheets.get('Staff!A:AI');
+    const rawRows=await sheets.get('Staff!A:AJ');
     const headers=rawRows[0]||[];
     const keyIndex=headers.indexOf('Key');
     const rowIndex=rawRows.findIndex((row,index)=>index>0&&String(row[keyIndex]||'').trim()===staffCode);
     if(keyIndex<0||rowIndex<1) return json(res,404,{error:'Staff record not found.'});
 
     const record=Object.fromEntries(headers.map((header,index)=>[String(header||''),rawRows[rowIndex]?.[index]||'']));
-    const editorRows=await loadStaff();
+    const editorRows=rowsToObjects(rawRows);
     const editorStaff=editorRows.find(s=>String(s.Key||'').trim()===String(user.staffCode||'').trim())||{};
     if(!canEditStaffRecord(user,editorStaff,record)){
       return json(res,403,{error:'You are not allowed to edit this staff record.'});
     }
 
-    const requiredHeaders=['Staff Name','Department1','Permission','Status','Join Date','Job Title'];
+    const requiredHeaders=['Staff Name','Department1','Permission','Status','Join Date','Job Title','Reporting To'];
     const missing=requiredHeaders.filter(header=>headers.indexOf(header)<0);
     if(missing.length) return json(res,500,{error:'Staff sheet is missing required column(s): '+missing.join(', ')});
 
+    const manager=body.reportingTo===undefined?reportingTo(record):String(body.reportingTo||'').trim();
+    const hierarchyError=validateReportingTo(staffCode,manager,editorRows);
+    if(hierarchyError)return json(res,400,{error:hierarchyError});
     const sheetRow=rowIndex+1;
     const updates=[
       ['Staff Name',name],
@@ -553,7 +556,8 @@ async function routeApi(req, res, url) {
       ['Permission',permission],
       ['Status',status[0].toUpperCase()+status.slice(1).toLowerCase()],
       ['Join Date',joinDate],
-      ['Job Title',position]
+      ['Job Title',position],
+      ['Reporting To',manager]
     ];
     for(const [header,value] of updates){
       const column=sheetColumnLetter(headers.indexOf(header));
@@ -570,13 +574,15 @@ async function routeApi(req, res, url) {
         position,
         permission,
         status:status[0].toUpperCase()+status.slice(1).toLowerCase(),
-        joinDate
+        joinDate,reportingTo:manager,reportingToName:editorRows.find(s=>String(s.Key||'').trim()===manager)?.['Staff Name']||manager
       }
+    });
     });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/staff-list/create') {
     const body=await readJson(req);
+    return await withClockSaveLock('staff-hierarchy-write',async()=>{
     const staffCode=String(body.staffCode||'').trim();
     const name=String(body.name||'').trim();
     const department=String(body.department||'').trim();
@@ -585,7 +591,8 @@ async function routeApi(req, res, url) {
     const status=String(body.status||'Active').trim();
     const joinDate=String(body.joinDate||'').trim();
 
-    const staffRows=await loadStaff();
+    const rawRows=await sheets.get('Staff!A:AJ');
+    const staffRows=rowsToObjects(rawRows);
     const editorStaff=staffRows.find(s=>String(s.Key||'').trim()===String(user.staffCode||'').trim())||{};
     if(approvalPermission(editorStaff.Permission||user.permission)!=='TOP'){
       return json(res,403,{error:'Only TOP staff can add a new staff record.'});
@@ -603,15 +610,17 @@ async function routeApi(req, res, url) {
       return json(res,400,{error:'Join Date must use DD/MM/YYYY or YYYY-MM-DD.'});
     }
 
-    const rawRows=await sheets.get('Staff!A:AI');
     const headers=rawRows[0]||[];
-    const requiredHeaders=['Key','Staff Name','Department1','Permission','Status','Join Date','Job Title'];
+    const requiredHeaders=['Key','Staff Name','Department1','Permission','Status','Join Date','Job Title','Reporting To'];
     const missing=requiredHeaders.filter(header=>headers.indexOf(header)<0);
     if(missing.length) return json(res,500,{error:'Staff sheet is missing required column(s): '+missing.join(', ')});
     const keyIndex=headers.indexOf('Key');
     const duplicate=rawRows.slice(1).some(row=>String(row[keyIndex]||'').trim().toLowerCase()===staffCode.toLowerCase());
     if(duplicate) return json(res,409,{error:'Staff ID already exists.'});
 
+    const manager=String(body.reportingTo||'').trim();
+    const hierarchyError=validateReportingTo(staffCode,manager,staffRows);
+    if(hierarchyError)return json(res,400,{error:hierarchyError});
     const valuesByHeader={
       Key:staffCode,
       'Staff Name':name,
@@ -621,10 +630,11 @@ async function routeApi(req, res, url) {
       Permission1:permission,
       Status:status[0].toUpperCase()+status.slice(1).toLowerCase(),
       'Join Date':joinDate,
-      'Job Title':position
+      'Job Title':position,
+      'Reporting To':manager
     };
     const row=headers.map(header=>Object.prototype.hasOwnProperty.call(valuesByHeader,header)?valuesByHeader[header]:'');
-    await sheets.append('Staff!A:AI',row);
+    await sheets.append('Staff!A:AJ',row);
     cache.delete('staff');
 
     return json(res,200,{
@@ -636,8 +646,9 @@ async function routeApi(req, res, url) {
         position,
         permission,
         status:status[0].toUpperCase()+status.slice(1).toLowerCase(),
-        joinDate
+        joinDate,reportingTo:manager,reportingToName:staffRows.find(s=>String(s.Key||'').trim()===manager)?.['Staff Name']||manager
       }
+    });
     });
   }
 
@@ -700,7 +711,7 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/approval-center') {
-    if(!canUseApproval(user)) return json(res,403,{error:'Approval Center is restricted to TOP and HOD.'});
+    if(!user.canOpenApproval) return json(res,403,{error:'Approval Center is restricted to direct approvers and TOP.'});
     const [rawClockRows,staffRows,scheduleAssignments,scheduleRules]=await Promise.all([sheets.get('Clock!A:T'),loadStaff(),loadStaffSchedule(),loadScheduleRules()]);
     const staffByKey = new Map(staffRows.map(s => [String(s.Key || ''), s]));
     const approverStaff = staffByKey.get(String(user.staffCode || '')) || {};
@@ -713,24 +724,24 @@ async function routeApi(req, res, url) {
 
     const late = allItems
       .filter(isLateApprovalCandidate)
-      .filter(x => canAccessLateApproval(user,approverStaff,x))
+      .filter(x => canAccessLateApproval(user,approverStaff,x,staffRows))
       .slice(0,500);
 
     const adjustments = allItems
       .filter(isAdjustmentApprovalCandidate)
-      .filter(x=>canAccessAdjustmentApproval(user,approverStaff,x))
+      .filter(x=>canAccessAdjustmentApproval(user,approverStaff,x,staffRows))
       .slice(0,500);
 
     return json(res,200,{
       late,
       adjustments,
-      canApprove:['TOP','HOD'].includes(approverPermission),
+      canApprove:canOpenApproval(user,staffRows),
       readOnly:!!user.preview
     });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/approval-center/late-action') {
-    if(!canUseApproval(user)) return json(res,403,{error:'Approval Center is restricted to TOP and HOD.'});
+    if(!user.canOpenApproval) return json(res,403,{error:'Approval Center is restricted to direct approvers and TOP.'});
     const body=await readJson(req);
     const key=String(body.key||'').trim();
     const requestedRow=Number(body.row||0);
@@ -756,7 +767,7 @@ async function routeApi(req, res, url) {
       const sheetRow=rowIndex+1;
       const headers=rawRows[0]||[];
       const rawRecord=Object.fromEntries(headers.map((header,index)=>[String(header||''),rawRows[rowIndex]?.[index]||'']));
-      const staffRows=await loadStaff();
+      const staffRows=rowsToObjects(await sheets.get('Staff!A:AJ'));
       const staffByKey=new Map(staffRows.map(s=>[String(s.Key||''),s]));
       const [scheduleAssignments,scheduleRules]=await Promise.all([loadStaffSchedule(),loadScheduleRules()]);
       const approverStaff=staffByKey.get(String(user.staffCode||''))||{};
@@ -790,7 +801,7 @@ async function routeApi(req, res, url) {
         if(currentApproval) return json(res,409,{error:'This Clock Late record is already '+currentApproval+'.'});
         return json(res,409,{error:'This record is not eligible for Clock Late Approval.'});
       }
-      if(!canAccessLateApproval(user,approverStaff,resolvedItem)){
+      if(!canAccessLateApproval(user,approverStaff,resolvedItem,staffRows)){
         return json(res,403,{error:'You are not allowed to approve or reject this Clock Late record.'});
       }
 
@@ -803,7 +814,7 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/approval-center/adjustment-action') {
-    if(!canUseApproval(user)) return json(res,403,{error:'Approval Center is restricted to TOP and HOD.'});
+    if(!user.canOpenApproval) return json(res,403,{error:'Approval Center is restricted to direct approvers and TOP.'});
     const body=await readJson(req);
     const key=String(body.key||'').trim();
     const requestedRow=Number(body.row||0);
@@ -828,7 +839,7 @@ async function routeApi(req, res, url) {
 
       const headers=rawRows[0]||[];
       const rawRecord=Object.fromEntries(headers.map((header,index)=>[String(header||''),rawRows[rowIndex]?.[index]||'']));
-      const staffRows=await loadStaff();
+      const staffRows=rowsToObjects(await sheets.get('Staff!A:AJ'));
       const staffByKey=new Map(staffRows.map(s=>[String(s.Key||''),s]));
       const approverStaff=staffByKey.get(String(user.staffCode||''))||{};
 
@@ -863,7 +874,7 @@ async function routeApi(req, res, url) {
         }
         return json(res,409,{error:'This record is not eligible for Clock Adjustment Approval.'});
       }
-      if(!canAccessAdjustmentApproval(user,approverStaff,resolvedItem)){
+      if(!canAccessAdjustmentApproval(user,approverStaff,resolvedItem,staffRows)){
         return json(res,403,{error:'You are not allowed to approve or reject this Clock Adjustment record.'});
       }
 
