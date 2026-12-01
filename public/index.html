@@ -73,6 +73,11 @@
 
       <section class="clock-card">
         <div id="clockFormBody">
+        <div id="clockFormExpiry" class="clock-form-expiry hidden">
+          <div><strong id="clockFormExpiryTitle">Clock Form Validity</strong><div id="clockFormExpiryHint" class="clock-form-expiry-hint">Save within 5 minutes.</div></div>
+          <strong id="clockFormCountdown" class="clock-form-countdown">05:00</strong>
+          <button id="refreshClockFormBtn" type="button" class="btn outline hidden">Refresh Clock</button>
+        </div>
         <div class="form-grid">
           <label>Date <b>*</b></label>
           <div class="input-icon-wrap clock-native-shell"><input id="clockDate" class="control" type="date"></div>

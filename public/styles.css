@@ -530,3 +530,5 @@ body{background:#f3f6fb}
 .location-map-zoom button+button{border-top:1px solid #d7e1ec}
 .location-map-zoom button:disabled{color:#a6afb9;cursor:default}
 .location-map-attribution{position:absolute;bottom:0;right:0;background:#fffffff2;padding:3px 5px;color:#31577a;font-size:10px;z-index:1}
+
+.clock-form-expiry{display:flex;align-items:center;flex-wrap:wrap;gap:10px;justify-content:space-between;padding:10px 12px;margin-bottom:16px;border:1px solid #b9dbca;border-radius:10px;background:#f2fbf6;color:#166534;font-size:13px}.clock-form-expiry-hint{font-size:11px;margin-top:3px}.clock-form-countdown{font-variant-numeric:tabular-nums;font-size:20px}.clock-form-expiry.warning,.clock-form-expiry.expired{border-color:#efc4c4;background:#fff5f5;color:#b42318}.clock-form-expiry .btn{min-height:36px;padding:8px 12px}#saveClockBtn:disabled{opacity:.55;cursor:not-allowed}

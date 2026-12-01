@@ -97,7 +97,7 @@ assert(!html.includes('id="mapModal"'), 'Clock Master map modal must be removed'
 assert(app.includes('navigator.geolocation.watchPosition'), 'Multi-sample browser GPS capture missing');
 assert(app.includes('enableHighAccuracy:true'), 'High accuracy GPS mode missing');
 assert(app.includes('async function ensureFreshClockLocation()'), 'Fresh GPS requirement missing');
-assert(app.includes('location:verifiedLocation'), 'Clock save must send fresh validated GPS');
+assert(app.includes('location:verifiedLocation,formToken:form.token'), 'Clock save must send fresh validated GPS and form token');
 assert(server.includes('function serializeClockLocation'), 'Canonical Clock Location serializer missing');
 assert(server.includes("code:e.code||'LOCATION_REQUIRED'"), 'Server Location-required fallback guard missing');
 assert(!server.includes('function parseClockLocation'), 'Unused Clock Master GPS parser must be removed');
@@ -415,3 +415,8 @@ assert(app.includes('clockLocationPermissionDenied()'),'Explicit denied permissi
 assert(app.includes('if(document.hidden)suspendClockLocation();else resumeClockLocation()'),'GPS must invalidate on background and refresh on return');
 assert(server.includes('nowMs - capturedMs > 2*60*1000'),'API must reject stale location within a shorter freshness window');
 console.log('Uncached GPS and permission revocation guards PASS');
+
+assert(html.includes('id="clockFormCountdown"')&&html.includes('id="refreshClockFormBtn"'),'5 minute countdown and explicit refresh required');
+assert(app.includes('function expireClockForm()')&&app.includes('function clearClockFormEvidence()')&&app.includes('capturedClockImage.formToken!==form.token'),'Expired form must invalidate image and GPS');
+assert(server.includes('verifyClockForm(body.formToken,user,APP_SECRET,submittedAt)')&&server.includes('clockFormEvidenceValid(form,body.image,body.location,submittedAt)'),'Server must independently reject expired forms and stale evidence');
+console.log('Clock Form expiration UI and server gate PASS');

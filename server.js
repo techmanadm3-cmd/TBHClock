@@ -2,6 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const {issueClockForm,verifyClockForm,clockFormEvidenceValid}=require('./src/clockForm');
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const { CLOCK_TYPES, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate } = require('./src/attendance');
 
@@ -472,6 +473,11 @@ async function routeApi(req, res, url) {
     return fs.createReadStream(file).pipe(res);
   }
 
+  if(req.method==='GET'&&url.pathname==='/api/clock/form'){
+    if(user.preview||isDesktopClockRequest(req))return json(res,403,{error:'Clock Form is only available on your mobile device.'});
+    return json(res,200,issueClockForm(user,APP_SECRET));
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/clock/context') {
     const now=malaysiaNow();
     const requested=url.searchParams.get('date');
@@ -895,10 +901,14 @@ async function routeApi(req, res, url) {
 
   if (req.method === 'POST' && url.pathname === '/api/clock') {
     const body=await readJson(req);
+    const submittedAt=Date.now();
     const allowed=new Set(CLOCK_TYPES);
     if(!allowed.has(body.type)) return json(res,400,{error:'Invalid clock type'});
     if(isDesktopClockRequest(req)) return json(res,403,{error:'Clock In/Out is only available on a mobile device. Please use your phone.'});
     if(body.captureSource!=='camera') return json(res,400,{error:'Clock Image must be taken with the live camera.'});
+    const form=verifyClockForm(body.formToken,user,APP_SECRET,submittedAt);
+    if(!form)return json(res,409,{error:'Clock Form expired. Refresh Clock and retake the photo and location.',code:'CLOCK_FORM_EXPIRED'});
+    if(!clockFormEvidenceValid(form,body.image,body.location,submittedAt))return json(res,400,{error:'Please refresh Clock and retake the photo and location.',code:'CLOCK_FORM_EXPIRED'});
 
     const staffCode=AUTH_MODE==='sso'?String(user.staffCode||'').trim():String(body.staffCode||'').trim();
     if(!staffCode) return json(res,400,{error:'Please select Staff Name.'});
@@ -906,7 +916,7 @@ async function routeApi(req, res, url) {
     const staff=staffRows.find(s=>String(s.Key||'').trim()===staffCode && String(s.Status||'').trim().toLowerCase()==='active');
     if(!staff) return json(res,404,{error:'Active staff record not found'});
 
-    const now=new Date();
+    const now=new Date(submittedAt);
     const current=malaysiaNow(now);
     const todayYmd=current.date,nowTime=current.time;
     const adjustment=body.adjustment==='Yes'?'Yes':'No';

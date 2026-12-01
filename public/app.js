@@ -21,7 +21,7 @@ function refreshTodayDate(now=new Date()){
   if(changed&&typeof refreshClockOnResume==='function')refreshClockOnResume();
   return date;
 }
-function timeMY(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${p.hour}:${p.minute}`}
+function timeMY(now=new Date()){const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(now).map(x=>[x.type,x.value]));return `${p.hour}:${p.minute}`}
 function shiftYmd(ymd,days){const d=new Date(`${ymd}T12:00:00+08:00`);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)}
 function isDesktopClockDevice(){
   const ua=String(navigator.userAgent||'');
@@ -151,6 +151,7 @@ function collectAccuratePosition({force=false,onProgress}={}){
 }
 async function captureClockLocation({silent=false,force=false}={}){
   if(isDesktopClockBlocked()){clockLocation=null;renderClockLocation();return null}
+  if(!clockFormActive()){if(clockForm)expireClockForm();return null}
   const input=$('#clockLocation'),meta=$('#clockLocationMeta'),actionRow=$('#locationActionRow'),helpBtn=$('#locationPermissionHelpBtn'),help=$('#locationPermissionHelp'),frame=$('#clockLocationMap');
   const requestId=++clockLocationRequestSeq;
   clockLocation=null;
@@ -176,7 +177,7 @@ async function captureClockLocation({silent=false,force=false}={}){
     const position=await collectAccuratePosition({
       force,
       onProgress:(best)=>{
-        if(requestId!==clockLocationRequestSeq)return;
+        if(requestId!==clockLocationRequestSeq||!clockFormActive())return;
         const bestLocation=positionToClockLocation(best);
         if(bestLocation){
           clockLocation=bestLocation;
@@ -189,7 +190,7 @@ async function captureClockLocation({silent=false,force=false}={}){
       }
     });
     if(await clockLocationPermissionDenied())throw {code:1};
-    if(requestId!==clockLocationRequestSeq)return null;
+    if(requestId!==clockLocationRequestSeq||!clockFormActive())return null;
     clockLocation=positionToClockLocation(position);
     if(!clockLocation)throw new Error('Invalid location received from device.');
     renderClockLocation();
@@ -243,6 +244,82 @@ function clearClockPhoto(){
 function isDesktopClockBlocked(){
   return !!currentUser?.preview||isDesktopClockDevice();
 }
+let clockForm=null,clockFormEpoch=0,clockFormTimer=null,clockFormLoading=false,clockFormError='';
+function clockFormRemaining(){
+  if(!clockForm)return 0;
+  return Math.max(0,Math.min(clockForm.deadlinePerf-performance.now(),clockForm.deadlineWall-Date.now()));
+}
+function clockFormActive(){return !!clockForm&&clockFormRemaining()>0&&!clockFormLoading}
+function clearClockFormEvidence(){
+  clearClockPhoto();
+  clockLocationRequestSeq++;
+  clockLocation=null;
+  clockLocationNeedsRefresh=false;
+  hideClockMap();
+  $('#clockLocation').value='Location needs refresh';
+  $('#clockLocationMeta').textContent='Refresh Clock to capture a new location.';
+  setLocationPermissionHelp(false);
+}
+function discardClockForm(){
+  clockFormEpoch++;
+  clearInterval(clockFormTimer);clockFormTimer=null;
+  clockForm=null;clockFormLoading=false;clockFormError='';
+  clearClockFormEvidence();
+}
+function expireClockForm(){
+  discardClockForm();
+  clockFormError='Your Clock Form has expired. Refresh Clock, retake your photo and capture a new location.';
+  updateClockFormExpiry();
+}
+function updateClockFormExpiry(){
+  const blocked=isDesktopClockBlocked(),panel=$('#clockFormExpiry');
+  panel.classList.toggle('hidden',blocked);
+  if(blocked)return;
+  if(clockForm&&clockFormRemaining()<=0){expireClockForm();return}
+  const active=clockFormActive(),seconds=Math.ceil(clockFormRemaining()/1000);
+  panel.classList.toggle('warning',active&&seconds<=60);
+  panel.classList.toggle('expired',!active&&!clockFormLoading);
+  $('#clockFormExpiryTitle').textContent=clockFormLoading?'Getting Server Time...':active?'Remaining Time':'Clock Form Expired / Unavailable';
+  $('#clockFormExpiryHint').textContent=clockFormLoading?'Please wait for a new Clock Form.':active?'Save within 5 minutes.':clockFormError||'Refresh Clock to start a new session.';
+  $('#clockFormCountdown').textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+  $('#refreshClockFormBtn').classList.toggle('hidden',active||clockFormLoading);
+  $('#refreshClockFormBtn').disabled=clockSaveInFlight;
+  $('#saveClockBtn').disabled=clockSaveInFlight||!active||$('#clockSuccessDialog').open;
+  $('#openCameraBtn').disabled=!active;
+  $('#capturePhotoBtn').disabled=!active;
+  $('#retakePhotoBtn').disabled=!active;
+}
+async function refreshClockForm(){
+  if(isDesktopClockBlocked()||clockSaveInFlight||clockFormLoading)return;
+  discardClockForm();
+  const epoch=clockFormEpoch,startedPerf=performance.now(),startedWall=Date.now();
+  clockFormLoading=true;updateClockFormExpiry();
+  try{
+    const form=await api('/api/clock/form');
+    if(epoch!==clockFormEpoch)return;
+    const ttl=form.expiresAt-form.issuedAt;
+    if(typeof form.token!=='string'||ttl!==300000)throw new Error('Invalid Clock Form response.');
+    clockForm={...form,deadlinePerf:startedPerf+ttl,deadlineWall:startedWall+ttl};
+    clockFormLoading=false;
+    if(!clockFormActive()){expireClockForm();return}
+    if(adjustment==='No'){
+      const issued=new Date(form.issuedAt);
+      $('#clockDate').value=todayMY(issued);$('#clockTime').value=timeMY(issued);
+    }
+    clockFormTimer=setInterval(updateClockFormExpiry,250);
+    updateClockFormExpiry();
+    refreshClockOnResume();
+    captureClockLocation({silent:true,force:true});
+  }catch(e){
+    if(epoch!==clockFormEpoch)return;
+    clockFormLoading=false;clockForm=null;clockFormError=e.message;updateClockFormExpiry();
+  }
+}
+function requireClockForm(){
+  if(clockFormActive())return clockForm;
+  if(clockForm)expireClockForm();
+  throw Object.assign(new Error('Clock Form expired. Refresh Clock and retake your photo and location.'),{code:'CLOCK_FORM_EXPIRED'});
+}
 function applyClockDevicePolicy(){
   const desktopBlocked=isDesktopClockBlocked();
   $('#clockFormBody').classList.remove('hidden');
@@ -250,7 +327,7 @@ function applyClockDevicePolicy(){
   $('#openCameraBtn').disabled=desktopBlocked;
   $('#capturePhotoBtn').disabled=desktopBlocked;
   $('#retakePhotoBtn').disabled=desktopBlocked;
-  $('#saveClockBtn').disabled=desktopBlocked||clockSaveInFlight||$('#clockSuccessDialog').open;
+  $('#saveClockBtn').disabled=desktopBlocked||clockSaveInFlight||!clockFormActive()||$('#clockSuccessDialog').open;
   $('#saveClockBtn').classList.toggle('desktop-disabled',desktopBlocked);
   if(desktopBlocked){
     stopClockCamera();
@@ -266,12 +343,15 @@ function applyClockDevicePolicy(){
     $('#uploadHint').textContent='Live camera only · required before Save';
   }
   renderClockLocation();
+  updateClockFormExpiry();
   return !desktopBlocked;
 }
 async function openClockCamera(){
   if(currentUser?.preview){toast('Preview is read-only.','error');return}
   if(isDesktopClockBlocked()){toast('Clock In/Out is only available on mobile. Please use your phone.','error');return}
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Live camera is not available in this browser. Please use your phone camera.','error');return}
+  let form;
+  try{form=requireClockForm()}catch(e){toast(e.message,'error');return}
   try{
     stopClockCamera();
     capturedClockImage=null;
@@ -281,11 +361,15 @@ async function openClockCamera(){
     // This is more reliable on iPhone Safari than relying only on page-load geolocation.
     const locationPromise=captureClockLocation({silent:true,force:true});
     const mediaPromise=navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
-    cameraStream=await mediaPromise;
+    const stream=await mediaPromise;
+    if(form!==clockForm||!clockFormActive()){stream.getTracks().forEach(track=>track.stop());return}
+    cameraStream=stream;
     await locationPromise;
+    if(form!==clockForm||!clockFormActive()||cameraStream!==stream){stream.getTracks().forEach(track=>track.stop());return}
     const video=$('#clockCamera');
     video.srcObject=cameraStream;
     await video.play();
+    if(form!==clockForm||!clockFormActive()||cameraStream!==stream){stream.getTracks().forEach(track=>track.stop());return}
     $('#cameraIdle').classList.add('hidden');
     $('#cameraLive').classList.remove('hidden');
   }catch(e){
@@ -295,6 +379,8 @@ async function openClockCamera(){
   }
 }
 function captureClockPhoto(){
+  let form;
+  try{form=requireClockForm()}catch(e){toast(e.message,'error');return}
   const video=$('#clockCamera');
   if(!video||!video.videoWidth||!video.videoHeight){toast('Camera is not ready yet.','error');return}
   const canvas=$('#clockPhotoCanvas');
@@ -307,7 +393,8 @@ function captureClockPhoto(){
   const dataUrl=canvas.toDataURL('image/jpeg',0.85);
   const size=dataUrlBytes(dataUrl);
   if(size>8*1024*1024){toast('Clock Image must be 8 MB or smaller','error');return}
-  capturedClockImage={name:'clock-'+Date.now()+'.jpg',type:'image/jpeg',size,dataUrl};
+  if(form!==clockForm||!clockFormActive()){expireClockForm();return}
+  capturedClockImage={name:'clock-'+Date.now()+'.jpg',type:'image/jpeg',size,dataUrl,capturedAt:Math.min(form.expiresAt-1,form.issuedAt+300000-clockFormRemaining()),formToken:form.token};
   $('#clockPhotoPreview').src=dataUrl;
   stopClockCamera();
   $('#cameraIdle').classList.add('hidden');
@@ -327,7 +414,7 @@ async function api(url,opts={}){
   try{
     const r=await fetch(url,{...fetchOpts,headers,cache:'no-store'});
     const j=await r.json().catch(()=>({}));
-    if(!r.ok){const e=new Error(j.error||`HTTP ${r.status}`);e.status=r.status;throw e}
+    if(!r.ok){const e=new Error(j.error||`HTTP ${r.status}`);e.status=r.status;e.code=j.code;throw e}
     return j;
   }finally{if(writing)activeWriteRequests--}
 }
@@ -584,6 +671,7 @@ async function saveClock(){
   const btn=$('#saveClockBtn');
   try{
     if(isDesktopClockBlocked()) throw new Error('Clock In/Out is only available on mobile. Please use your phone.');
+    const form=requireClockForm();
     const today=todayMY();
     if(adjustment==='No'){$('#clockDate').value=today;$('#clockTime').value=timeMY()}
     if($('#clockDate').value>today) throw new Error('Future date is not allowed');
@@ -591,7 +679,7 @@ async function saveClock(){
     if(adjustment==='No'&&$('#clockDate').value!==today) throw new Error('Past date is Adjustment only');
     const intendedType=selectedType;
     const intendedMode=adjustment;
-    if(!capturedClockImage) throw new Error('Clock Image is required. Please take a live photo.');
+    if(!capturedClockImage||capturedClockImage.formToken!==form.token) throw new Error('Clock Image is required. Please take a new live photo.');
     if(capturedClockImage.size>8*1024*1024) throw new Error('Clock Image must be 8 MB or smaller');
     btn.disabled=true;btn.classList.add('loading');
     const verifiedLocation=await ensureFreshClockLocation();
@@ -602,22 +690,23 @@ async function saveClock(){
     await loadClockContext({preserveSelection:true,quiet:true});
     if(selectedType!==intendedType||adjustment!==intendedMode)throw new Error('Clock Type or Adjustment changed. Please review and save again.');
     if(await clockLocationPermissionDenied()){invalidateClockLocation();throw new Error('Location permission was denied. Please enable Location and retry.');}
+    if(requireClockForm()!==form)throw Object.assign(new Error('Clock Form changed. Please retake your photo and location.'),{code:'CLOCK_FORM_EXPIRED'});
     if(verifiedLocation!==clockLocation||!hasAcceptedGPS(verifiedLocation))throw new Error('Location changed. Please retry Save.');
-    const payload={staffCode,type:intendedType,date:$('#clockDate').value,time:$('#clockTime').value,adjustment,remarks:$('#clockRemarks').value.trim(),captureSource:'camera',image:capturedClockImage,location:verifiedLocation};
+    const payload={staffCode,type:intendedType,date:$('#clockDate').value,time:$('#clockTime').value,adjustment,remarks:$('#clockRemarks').value.trim(),captureSource:'camera',image:capturedClockImage,location:verifiedLocation,formToken:form.token};
     const j=await api('/api/clock',{method:'POST',body:JSON.stringify(payload)});
-    clearClockPhoto();
-    clockLocation=null;
+    discardClockForm();
     renderClockLocation();
     showClockSuccess(j,payload);
     loadClockContext({preserveSelection:true,quiet:true});
-  }catch(e){toast(e.message,'error')}
+  }catch(e){if(e.code==='CLOCK_FORM_EXPIRED')expireClockForm();toast(e.message,'error')}
   finally{clockSaveInFlight=false;btn.classList.remove('loading');applyClockDevicePolicy()}
 }
 function resetClock({refreshLocation=true}={}){
   clockContextRequestSeq++;clockResumeRequest=null;clockContext=null;
   applyUsedTypes({preserveSelection:true});setType('In');setAdjustment('No',{refresh:false});
   $('#clockDate').value=todayMY();$('#clockTime').value=timeMY();$('#clockRemarks').value='';clearClockPhoto();clockLocation=null;renderClockLocation();
-  if(refreshLocation){loadClockContext();if(!isDesktopClockBlocked())captureClockLocation({silent:true})}
+  discardClockForm();
+  if(refreshLocation){loadClockContext();if(!isDesktopClockBlocked())refreshClockForm()}
 }
 function cancelClock(){resetClock({refreshLocation:false});setView('report')}
 
@@ -638,6 +727,7 @@ function suspendClockLocation(){
   invalidateClockLocation();
 }
 function resumeClockLocation(){
+  if(!clockFormActive()){if(clockForm)expireClockForm();return}
   if(!clockLocationNeedsRefresh||document.hidden||!currentUser||$('#clockView').classList.contains('hidden')||isDesktopClockBlocked()||clockSaveInFlight||$('#clockSuccessDialog').open)return;
   clockLocationNeedsRefresh=false;
   captureClockLocation({silent:true,force:true});
@@ -647,7 +737,7 @@ function canUseApprovalClient(){return !!currentUser?.canOpenApproval}
 function setView(view){
   if(view==='approval'&&!canUseApprovalClient())view='report';
   if(view!=='report'){reportRequestSeq++;reportPanel='';}
-  if(view!=='clock'){stopClockCamera();clockLocationRequestSeq++;clockLocation=null;clockLocationNeedsRefresh=false;hideClockMap();}
+  if(view!=='clock')discardClockForm();
   $('#clockView').classList.toggle('hidden',view!=='clock');
   $('#reportView').classList.toggle('hidden',view!=='report');
   $('#staffView').classList.toggle('hidden',view!=='staff');
@@ -659,10 +749,7 @@ function setView(view){
   closeMenu();
   if(view==='clock'){
     refreshClockOnResume({preserveSelection:false});
-    if(!isDesktopClockBlocked()){
-      clockLocationNeedsRefresh=false;
-      captureClockLocation({silent:true,force:true});
-    }
+    if(!isDesktopClockBlocked()&&!clockForm&&!clockFormLoading)refreshClockForm();
   }
   if(view==='report'){showReportMenu();loadReport()}
   if(view==='staff'){reportPanel='staff';loadStaffList()}
@@ -1235,6 +1322,7 @@ $('#clockStaffName').onchange=()=>loadClockContext();
 $('#clockTime').onchange=()=>{if(adjustment==='Yes')loadClockContext({preserveSelection:true})};
 
 $('#saveClockBtn').onclick=saveClock;
+$('#refreshClockFormBtn').onclick=refreshClockForm;
 $('#clockSuccessOk').onclick=confirmClockSuccess;
 $('#clockSuccessDialog').addEventListener('cancel',e=>e.preventDefault());
 $('#cancelClockBtn').onclick=cancelClock;
@@ -1320,6 +1408,7 @@ window.addEventListener('resize',()=>{if(!isMobile()){$('#sidebar').classList.re
 window.addEventListener('pagehide',stopClockCamera);
 window.addEventListener('pagehide',suspendClockLocation);
 window.addEventListener('pageshow',resumeClockLocation);
+window.addEventListener('focus',()=>{if(!$('#clockView').classList.contains('hidden'))updateClockFormExpiry()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendClockLocation();else resumeClockLocation()});
 window.addEventListener('pageshow',()=>{refreshTodayDate();refreshClockOnResume()});
 window.addEventListener('focus',()=>{refreshTodayDate();refreshClockOnResume()});
