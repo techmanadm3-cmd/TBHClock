@@ -32,7 +32,7 @@ console.log('previous scheduled work date tests PASS');
 
 assert.equal(isAutoNightShift('2026-11-23','18:00:00'),false);
 assert.equal(isAutoNightShift('2026-11-23','18:01:00'),true);
-assert.equal(isAutoNightShift('2026-11-28','19:00:00'),false);
+assert.equal(isAutoNightShift('2026-11-28','19:00:00'),true);
 
 const nightBase={
   dateYmd:'2026-11-23',

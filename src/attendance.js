@@ -1,254 +1,262 @@
-function indexByHeader(rows) {
-  const headers = rows[0] || [];
-  return Object.fromEntries(headers.map((h, i) => [String(h).trim(), i]));
-}
-
+// Dynamic attendance engine. All event timestamps use Malaysia calendar dates.
+// The sheet's existing calendar Date + Staff Code + Type identity is unchanged.
+const CLOCK_TYPES=['In','Out','Lunch Out','Lunch In','Extra Out','Extra In','Outstation Out','Outstation In','Overnight Out'];
+const PAIRS={'Lunch In':'Lunch Out','Extra In':'Extra Out','Outstation In':'Outstation Out'};
+const TYPE_MAP=new Map(CLOCK_TYPES.map(t=>[t.toLowerCase(),t]));
 function rowsToObjects(rows) {
   if (!rows.length) return [];
-  const headers = rows[0].map(v => String(v || '').trim());
-  return rows.slice(1).filter(r => r.some(v => String(v || '').trim() !== '')).map(r => {
-    const o = {};
-    headers.forEach((h, i) => { if (h) o[h] = r[i] ?? ''; });
-    return o;
+  const headers=rows[0].map(v=>String(v||'').trim());
+  return rows.slice(1).filter(r=>r.some(v=>String(v||'').trim()!=='')).map(r=>{
+    const o={};headers.forEach((h,i)=>{if(h)o[h]=r[i]??''});return o;
   });
 }
-
-function ymdToDmy(ymd) {
-  const [y, m, d] = ymd.split('-');
-  return `${d}/${m}/${y}`;
+function normalizeDate(value){
+  const raw=String(value??'').trim();
+  const iso=raw.match(/^(\d{4})-(\d{2})-(\d{2})$/),dmy=raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if(!iso&&!dmy)return '';
+  const [year,month,day]=iso?iso.slice(1):[dmy[3],dmy[2],dmy[1]];
+  const ymd=year+'-'+month.padStart(2,'0')+'-'+day.padStart(2,'0');
+  const check=new Date(ymd+'T00:00:00Z');
+  return Number.isFinite(check.getTime())&&check.toISOString().slice(0,10)===ymd?ymd:'';
 }
-
-function parseTime(t) {
-  if (!t) return null;
-  const m = String(t).trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-  if (!m) return null;
-  return Number(m[1]) * 60 + Number(m[2]) + Number(m[3] || 0) / 60;
+const normalizeJoinDate=normalizeDate;
+function ymdToDmy(value){const ymd=normalizeDate(value);return ymd?ymd.slice(8,10)+'/'+ymd.slice(5,7)+'/'+ymd.slice(0,4):''}
+function parseTime(value){
+  const m=String(value??'').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+  if(!m)return null;
+  let h=Number(m[1]);const min=Number(m[2]),sec=Number(m[3]||0),period=m[4]?.toUpperCase();
+  if(min>59||sec>59||(period?(h<1||h>12):h>23))return null;
+  if(period)h=h%12+(period==='PM'?12:0);
+  return h*60+min+sec/60;
 }
-
-function minutesLabel(mins) {
-  if (mins == null || !Number.isFinite(mins)) return '';
-  const sign = mins < 0 ? '-' : '';
-  const abs = Math.round(Math.abs(mins));
-  const h = Math.floor(abs / 60);
-  const m = abs % 60;
-  return h ? `${sign}${h}h ${m}m` : `${sign}${m}m`;
+function normalizeTime(value){
+  const mins=parseTime(value);if(mins==null)return '';
+  const seconds=Math.round(mins*60);
+  return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(v=>String(v).padStart(2,'0')).join(':');
 }
-
-function matchesDayRule(rule, date) {
-  const day = date.getDay(); // 0 Sun .. 6 Sat
-  if (rule === 'MON-FRI') return day >= 1 && day <= 5;
-  if (rule === 'TUE-FRI') return day >= 2 && day <= 5;
-  if (rule === 'MON_OR_FIRST') return day === 1;
-  if (rule === 'SAT') return day === 6;
-  if (rule === 'SUN') return day === 0;
+function shiftYmd(ymd,days){
+  const d=new Date(normalizeDate(ymd)+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);
+}
+function stamp(date,time){const ymd=normalizeDate(date),t=normalizeTime(time);return ymd&&t?Date.parse(ymd+'T'+t+'+08:00'):NaN}
+function malaysiaNow(now=new Date()){
+  const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(now).map(x=>[x.type,x.value]));
+  return {date:p.year+'-'+p.month+'-'+p.day,time:p.hour+':'+p.minute+':'+p.second};
+}
+function weekday(dateYmd){return new Date(dateYmd+'T00:00:00Z').getUTCDay()}
+function minutesLabel(mins){
+  if(mins==null||!Number.isFinite(mins))return '';
+  const n=Math.round(mins),h=Math.floor(n/60),m=n%60;
+  return h?h+'h '+m+'m':m+'m';
+}
+function matchesDayRule(rule,dateYmd){
+  const day=weekday(dateYmd);
+  if(rule==='MON-FRI')return day>=1&&day<=5;
+  if(rule==='TUE-FRI')return day>=2&&day<=5;
+  if(rule==='MON_OR_FIRST')return day===1;
+  if(rule==='SAT')return day===6;
+  if(rule==='SUN')return day===0;
   return true;
 }
-
-function resolveAssignedSchedule(staff, dateYmd, assignments, rules) {
-  const date = new Date(`${dateYmd}T12:00:00+08:00`);
-  const applicable = assignments
-    .filter(a => String(a['Staff Code']).trim() === String(staff.Key).trim())
-    .filter(a => String(a.Active).toUpperCase() !== 'FALSE')
-    .filter(a => !a['Effective From'] || a['Effective From'] <= dateYmd)
-    .filter(a => !a['Effective To'] || a['Effective To'] >= dateYmd)
-    .sort((a,b) => Number(b.Priority || 0) - Number(a.Priority || 0));
-
-  for (const a of applicable) {
-    const rule = rules.find(r => r['Schedule ID'] === a['Schedule ID'] &&
-      (r['Shift Variant'] || 'NORMAL') === (a['Shift Variant'] || 'NORMAL') &&
-      String(r.Active).toUpperCase() !== 'FALSE' && matchesDayRule(r['Day Rule'], date));
-    if (rule) return { source: 'HR_StaffSchedule', assignment: a, rule };
+function activeAssignments(staff,dateYmd,assignments){
+  return assignments.filter(a=>String(a['Staff Code']).trim()===String(staff.Key).trim()&&String(a.Active).toUpperCase()!=='FALSE'&&
+    (!a['Effective From']||normalizeDate(a['Effective From'])<=dateYmd)&&(!a['Effective To']||normalizeDate(a['Effective To'])>=dateYmd))
+    .sort((a,b)=>Number(b.Priority||0)-Number(a.Priority||0));
+}
+function resolveAssignedSchedule(staff,dateYmd,assignments,rules,actualVariant){
+  for(const a of activeAssignments(staff,dateYmd,assignments)){
+    const variant=actualVariant||(a['Shift Variant']||'NORMAL');
+    const rule=rules.find(r=>r['Schedule ID']===a['Schedule ID']&&(r['Shift Variant']||'NORMAL')===variant&&String(r.Active).toUpperCase()!=='FALSE'&&
+      (!r['Effective From']||normalizeDate(r['Effective From'])<=dateYmd)&&matchesDayRule(r['Day Rule'],dateYmd));
+    if(rule)return {source:'HR_StaffSchedule',assignment:a,rule};
   }
   return null;
 }
-
-function resolveSchedule(staff, dateYmd, assignments, rules, clockRows) {
-  const assigned = resolveAssignedSchedule(staff, dateYmd, assignments, rules);
-  if (assigned) return assigned;
-  const inRow = clockRows.find(r => r.Type === 'In' && r['Late Time']);
-  if (inRow) return { source: 'Clock Late Time', assignment: null, rule: { 'Start Time': inRow['Late Time'], 'End Time': '', 'Schedule Name': 'Legacy Clock Rule' } };
+function isAutoNightShift(dateYmd,inTime){const mins=parseTime(inTime);return mins!=null&&mins>18*60}
+function shiftSchedule(staff,dateYmd,inRow,assignments=[],rules=[]){
+  if(inRow&&isAutoNightShift(dateYmd,inRow.Time))return {source:'Auto Night Shift',assignment:null,rule:{
+    'Schedule Name':'Working Hour Night Shift','Shift Variant':'NIGHT','Day Rule':'ALL','Start Time':'20:00','End Time':'06:00','Ends Next Day':'TRUE'
+  }};
+  const assigned=resolveAssignedSchedule(staff,dateYmd,assignments,rules,inRow?'NORMAL':undefined);
+  if(assigned)return assigned;
+  // Legacy normal-shift start is a fallback only, not a replacement for an actual night shift.
+  if(inRow&&parseTime(inRow['Late Time'])!=null)return {source:'Clock Late Time',assignment:null,rule:{'Start Time':inRow['Late Time'],'End Time':'','Schedule Name':'Legacy Clock Rule','Shift Variant':'NORMAL'}};
   return null;
 }
-
-function shiftYmd(ymd, days) {
-  const d = new Date(`${ymd}T12:00:00+08:00`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0,10);
+function lateForIn(staff,inRow,assignments=[],rules=[]){
+  const dateYmd=normalizeDate(inRow?.Date);
+  if(!dateYmd)return {schedule:null,lateMinutes:null};
+  const schedule=shiftSchedule(staff,dateYmd,inRow,assignments,rules);
+  const actual=parseTime(inRow.Time),start=parseTime(schedule?.rule?.['Start Time']);
+  return {schedule,lateMinutes:actual!=null&&start!=null?Math.max(0,Math.ceil(actual-start-1e-9)):null};
 }
-
-function isExplicitNonWorkingDay(dim) {
-  const day = String(dim?.Day || '').trim().toUpperCase();
-  return ['PH','PUBLIC HOLIDAY','REST DAY','OFF','OFF DAY'].includes(day);
+function isBeforeJoinDate(staff,dateYmd){const join=normalizeJoinDate(staff?.['Join Date']);return !!join&&normalizeDate(dateYmd)<join}
+function isExplicitNonWorkingDay(dim){
+  const day=String(dim?.Day||'').trim().toUpperCase(),holiday=String(dim?.PH||'').trim().toUpperCase();
+  return ['PH','PUBLIC HOLIDAY','REST DAY','OFF','OFF DAY'].includes(day)||!!holiday&&!['FALSE','NO','0'].includes(holiday);
 }
-
-function hasApplicableAssignment(staff, dateYmd, assignments) {
-  return assignments.some(a =>
-    String(a['Staff Code']).trim() === String(staff.Key).trim() &&
-    String(a.Active).toUpperCase() !== 'FALSE' &&
-    (!a['Effective From'] || a['Effective From'] <= dateYmd) &&
-    (!a['Effective To'] || a['Effective To'] >= dateYmd)
-  );
-}
-
-function isDefaultNormalWorkDate(dateYmd, dim) {
-  if (isExplicitNonWorkingDay(dim)) return false;
-  const day = new Date(`${dateYmd}T12:00:00+08:00`).getDay();
-  return day >= 1 && day <= 5;
-}
-
-// Staff Join Date is a calendar date (Malaysia), not a UTC timestamp.
-// Sheets returns formatted values; accept D/M/YYYY and ISO YYYY-MM-DD.
-function normalizeJoinDate(value) {
-  const raw = String(value ?? '').trim();
-  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  const dmy = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (!iso && !dmy) return '';
-  const [year, month, day] = iso ? iso.slice(1) : [dmy[3], dmy[2], dmy[1]];
-  const ymd = year + '-' + month.padStart(2,'0') + '-' + day.padStart(2,'0');
-  const check = new Date(ymd + 'T00:00:00Z');
-  return Number.isFinite(check.getTime()) && check.toISOString().slice(0,10) === ymd ? ymd : '';
-}
-
-function isBeforeJoinDate(staff, dateYmd) {
-  const joinDate = normalizeJoinDate(staff?.['Join Date']);
-  return !!joinDate && dateYmd < joinDate;
-}
-
-function findPreviousScheduledWorkDate({dateYmd, staff, assignments, rules, dateDimRows, maxDays=21}) {
-  for (let i=1; i<=maxDays; i++) {
-    const candidate = shiftYmd(dateYmd, -i);
-    if (isBeforeJoinDate(staff, candidate)) break;
-    const candidateDmy = ymdToDmy(candidate);
-    const dim = dateDimRows.find(r => String(r.Date) === candidateDmy);
-
-    // A normal working day is schedule-driven. Public holiday / explicit off
-    // days are excluded before checking the staff schedule.
-    if (isExplicitNonWorkingDay(dim)) continue;
-
-    if (hasApplicableAssignment(staff, candidate, assignments)) {
-      if (resolveAssignedSchedule(staff, candidate, assignments, rules)) return candidate;
-      continue;
-    }
-
-    // Active staff without an explicit schedule assignment follow the normal
-    // office fallback: Monday-Friday.
-    if (isDefaultNormalWorkDate(candidate, dim)) return candidate;
+function findPreviousScheduledWorkDate({dateYmd,staff,assignments=[],rules=[],dateDimRows=[],maxDays=21}){
+  const dims=new Map(dateDimRows.map(r=>[normalizeDate(r.Date),r]));
+  for(let i=1;i<=maxDays;i++){
+    const candidate=shiftYmd(dateYmd,-i);
+    if(isBeforeJoinDate(staff,candidate))break;
+    if(isExplicitNonWorkingDay(dims.get(candidate)))continue;
+    if(activeAssignments(staff,candidate,assignments).length){
+      if(resolveAssignedSchedule(staff,candidate,assignments,rules))return candidate;
+    }else if(weekday(candidate)>=1&&weekday(candidate)<=5)return candidate;
   }
   return '';
 }
-
-function isMissingOutFromPrevious(item) {
-  // previousWorkDate is already confirmed as a normal working day.
-  // Therefore an Out is required even when the In record is also missing.
-  return !item?.clockOut;
+function isMissingOutFromPrevious(item){return !item?.clockOut}
+function normalizeEvent(row,index=0){
+  const date=normalizeDate(row.Date),time=normalizeTime(row.Time),type=TYPE_MAP.get(String(row.Type||'').trim().toLowerCase());
+  const staffCode=String(row['Staff Name']||'').trim();
+  if(!date||!time||!type||!staffCode)return null;
+  return {date,time,type,staffCode,at:stamp(date,time),index,row};
 }
-
-function isAutoNightShift(dateYmd, inTime) {
-  const inMin = parseTime(inTime);
-  if (inMin == null || inMin <= 18 * 60) return false;
-  const day = new Date(`${dateYmd}T12:00:00+08:00`).getDay();
-  return day >= 1 && day <= 5;
+function eventsForStaff(clockRows,staff){
+  const key=String(staff.Key||'').trim();
+  return clockRows.map((r,i)=>String(r['Staff Name']||'').trim()===key?normalizeEvent(r,i):null)
+    .filter(e=>e&&!isBeforeJoinDate(staff,e.date)).sort((a,b)=>a.at-b.at||a.index-b.index);
 }
-
-function buildDailyAttendance({dateYmd, staffRows, clockRows, scheduleAssignments, scheduleRules, dateDimRows}) {
-  const dateDmy = ymdToDmy(dateYmd);
-  const nextDateYmd = shiftYmd(dateYmd, 1);
-  const nextDateDmy = ymdToDmy(nextDateYmd);
-  const activeStaff = staffRows.filter(s => String(s.Status).toLowerCase() === 'active' && !isBeforeJoinDate(s, dateYmd));
-  const dayClock = clockRows.filter(r => r.Date === dateDmy);
-  const nextDayClock = clockRows.filter(r => r.Date === nextDateDmy);
-  const dateDim = dateDimRows.find(r => r.Date === dateDmy) || null;
-
-  const items = activeStaff.map(staff => {
-    const staffKey = String(staff.Key).trim();
-    const events = dayClock.filter(r => String(r['Staff Name']).trim() === staffKey);
-    const nextEvents = nextDayClock.filter(r => String(r['Staff Name']).trim() === staffKey);
-    const firstIn = events.filter(r => r.Type === 'In').sort((a,b) => String(a.Time).localeCompare(String(b.Time)))[0] || null;
-    const normalOut = events.filter(r => r.Type === 'Out').sort((a,b) => String(b.Time).localeCompare(String(a.Time)))[0] || null;
-    const dayLunchOut = events.filter(r => r.Type === 'Lunch Out').sort((a,b) => String(a.Time).localeCompare(String(b.Time)))[0] || null;
-    const dayLunchIn = events.filter(r => r.Type === 'Lunch In').sort((a,b) => String(b.Time).localeCompare(String(a.Time)))[0] || null;
-
-    const autoNightShift = !!firstIn && isAutoNightShift(dateYmd, firstIn.Time);
-    const nightContinuation = autoNightShift
-      ? nextEvents.filter(r => {
-          const mins = parseTime(r.Time);
-          return ['Lunch Out','Lunch In','Out','Overnight Out'].includes(r.Type) &&
-            mins != null && mins <= 12 * 60;
-        })
-      : [];
-    const nightLunchOut = nightContinuation.filter(r => r.Type === 'Lunch Out').sort((a,b) => String(a.Time).localeCompare(String(b.Time)))[0] || null;
-    const nightLunchIn = nightContinuation.filter(r => r.Type === 'Lunch In').sort((a,b) => String(b.Time).localeCompare(String(a.Time)))[0] || null;
-    const nightOut = nightContinuation
-      .filter(r => r.Type === 'Out' || r.Type === 'Overnight Out')
-      .sort((a,b) => String(a.Time).localeCompare(String(b.Time)))[0] || null;
-    const overnightOut = nightContinuation.filter(r => r.Type === 'Overnight Out').sort((a,b) => String(a.Time).localeCompare(String(b.Time)))[0] || null;
-    const lunchOut = autoNightShift ? nightLunchOut : dayLunchOut;
-    const lunchIn = autoNightShift ? nightLunchIn : dayLunchIn;
-    const schedule = autoNightShift
-      ? {
-          source: 'Auto Night Shift',
-          assignment: null,
-          rule: {
-            'Schedule Name': 'Working Hour Night Shift',
-            'Shift Variant': 'NIGHT',
-            'Day Rule': 'MON-FRI',
-            'Start Time': '20:00',
-            'End Time': '06:00',
-            'Ends Next Day': 'TRUE'
-          }
-        }
-      : resolveSchedule(staff, dateYmd, scheduleAssignments, scheduleRules, events);
-
-    const selectedOut = autoNightShift ? nightOut : normalOut;
-    const scheduledStart = schedule?.rule?.['Start Time'] || '';
-    const inMin = parseTime(firstIn?.Time);
-    const startMin = parseTime(scheduledStart);
-    const lateMinutes = inMin != null && startMin != null ? Math.max(0, Math.round(inMin - startMin)) : null;
-
-    let status = 'Absent';
-    if (firstIn && selectedOut) status = lateMinutes > 0 ? 'Late' : 'Complete';
-    else if (firstIn && !selectedOut) status = 'Missing Out';
-    else if (!firstIn && selectedOut) status = 'Missing In';
-    else if (dateDim?.Day === 'PH') status = 'Public Holiday';
-    else if (dateDim?.Day === 'SUN') status = 'Rest Day';
-
+function isWithinShift(shift,event){
+  return event.at>=shift.in.at&&(event.date===shift.date||(shift.night&&event.date===shiftYmd(shift.date,1)));
+}
+function canClose(shift,event){
+  return shift.night?event.date===shiftYmd(shift.date,1)&&['Out','Overnight Out'].includes(event.type):
+    event.date===shift.date&&event.type==='Out';
+}
+function pairShifts(events){
+  const shifts=[],orphans=[],duplicateClosings=[];
+  let active=null;
+  for(const e of events){
+    if(e.type==='In'){
+      // A real new In is a hard pairing boundary, never an artificial closing record.
+      active={date:e.date,night:isAutoNightShift(e.date,e.time),in:e,out:null,events:[e],nextInAt:null};
+      if(shifts.length)shifts[shifts.length-1].nextInAt=e.at;
+      shifts.push(active);continue;
+    }
+    if(active&&isWithinShift(active,e)&&!active.out){
+      if(e.type==='Out'||e.type==='Overnight Out'){
+        if(canClose(active,e)){active.out=e;active.events.push(e)}
+        else orphans.push(e);
+      }else active.events.push(e);
+      continue;
+    }
+    if(e.type==='Overnight Out'||(active?.out&&active.night&&e.type==='Out'&&e.date===active.out.date&&parseTime(e.time)<=12*60)){
+      duplicateClosings.push(e);continue;
+    }
+    orphans.push(e);
+  }
+  return {shifts,orphans,duplicateClosings};
+}
+function shiftAt(shifts,date,time){
+  const at=stamp(date,time);
+  if(!Number.isFinite(at))return null;
+  const shift=shifts.findLast(s=>s.in.at<=at);
+  return shift&&isWithinShift(shift,{date,at})?shift:null;
+}
+function decision({type,date,time,events,paired,staff}){
+  const fail=(error,code='INVALID_CLOCK_SEQUENCE')=>({error,code});
+  if(!CLOCK_TYPES.includes(type)||!date||!time)return fail('Invalid attendance date, time or type.');
+  if(isBeforeJoinDate(staff,date))return fail('Clock date cannot be before your Join Date.','BEFORE_JOIN_DATE');
+  const same=events.find(e=>e.date===date&&e.type===type);
+  if(same)return fail('You have already recorded '+type+' for '+date+'. The existing calendar-date key permits only one of each Type.','DUPLICATE_CLOCK_TYPE');
+  if(type==='In')return {error:'',code:''}; // historical Missing Out remains advisory; never fabricate a close.
+  const target=shiftAt(paired.shifts,date,time);
+  const at=stamp(date,time);
+  if(!target)return fail(type==='Overnight Out'?'No valid Night Shift In found for the previous day. Overnight Out is not allowed.':'No eligible In record for this working shift. Please clock In first.');
+  if(type==='Overnight Out'&&(!target.night||date!==shiftYmd(target.date,1)))return fail('No valid Night Shift In found for the previous day. Overnight Out is not allowed.');
+  if(type==='Out'&&target.night)return fail('Night Shift must use Overnight Out on the next day.');
+  if(type==='Out'||type==='Overnight Out'){
+    if(target.out)return fail('This working shift has already been closed by '+target.out.type+'.');
+    if(!canClose(target,{date,type}))return fail('This closing type does not match the working shift.');
+    if(target.events.some(e=>e.at>at))return fail('Closing time is earlier than an existing attendance event in this shift.');
+    return {error:'',code:''};
+  }
+  if(target.out&&at>=target.out.at)return fail('This working shift is already closed. Please clock In first.');
+  if(PAIRS[type]&&!target.events.some(e=>e.type===PAIRS[type]&&e.at<=at))return fail('No '+PAIRS[type]+' record for this working shift. '+type+' is not allowed.');
+  // Preserve the existing paired-type rules, including across midnight. Do not
+  // require lunch/extra/outstation records as a prerequisite for the final Out.
+  return {error:'',code:''};
+}
+function validateClockEvent({type,dateYmd,time,staff,clockRows}){
+  const date=normalizeDate(dateYmd),t=normalizeTime(time),events=eventsForStaff(clockRows,staff);
+  return decision({type,date,time:t,events,paired:pairShifts(events),staff});
+}
+function buildClockContext({dateYmd,time,staff,clockRows,dateDimRows=[],assignments=[],rules=[]}){
+  const date=normalizeDate(dateYmd),t=normalizeTime(time)||'23:59:59',at=stamp(date,t);
+  const events=eventsForStaff(clockRows,staff),paired=pairShifts(events);
+  const target=shiftAt(paired.shifts,date,t);
+  const scheduled=findPreviousScheduledWorkDate({dateYmd:date,staff,assignments,rules,dateDimRows});
+  const actual=paired.shifts.findLast(s=>s.date<date);
+  // An actual weekend/PH shift takes precedence over an older scheduled day.
+  const previousWorkDate=actual&&actual.date>scheduled?actual.date:scheduled;
+  const previous=paired.shifts.findLast(s=>s.date===previousWorkDate);
+  const orphanOut=paired.orphans.find(e=>e.date===previousWorkDate&&e.type==='Out'&&e.at<=at);
+  const previousOut=previous?(previous.out&&previous.out.at<=at?previous.out.time:''):(orphanOut?.time||'');
+  const missingOut=!!previousWorkDate&&!previousOut;
+  const typeErrors=Object.fromEntries(CLOCK_TYPES.map(type=>[type,decision({type,date,time:t,events,paired,staff})]));
+  const usedTypes=[...new Set(events.filter(e=>e.date===date).map(e=>e.type))];
+  return {date,contextTime:t,staffCode:staff.Key,staffName:staff['Staff Name']||'',department:staff.Department1||'',joinDate:normalizeJoinDate(staff['Join Date']),
+    beforeJoinDate:isBeforeJoinDate(staff,date),previousWorkDate,previousIn:previous?.in.time||'',previousOut,missingOut,
+    missingIn:!target,currentIn:target?.in.time||'',shiftDate:target?.date||'',shiftVariant:target?.night?'NIGHT':target?'NORMAL':'',
+    usedTypes,typeErrors,overnightSourceDate:shiftYmd(date,-1),overnightOutAllowed:!typeErrors['Overnight Out'].error};
+}
+function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[],scheduleRules=[],dateDimRows=[]}){
+  dateYmd=normalizeDate(dateYmd);
+  const dateDim=dateDimRows.find(r=>normalizeDate(r.Date)===dateYmd)||null;
+  const activeStaff=staffRows.filter(s=>String(s.Status).trim().toLowerCase()==='active'&&!isBeforeJoinDate(s,dateYmd));
+  // Only three calendar days can affect one report day. Index once, not once per employee.
+  const relevant=new Set([shiftYmd(dateYmd,-1),dateYmd,shiftYmd(dateYmd,1)]);
+  const byStaff=new Map();
+  for(const [index,row] of clockRows.entries()){
+    if(!relevant.has(normalizeDate(row.Date)))continue;
+    const e=normalizeEvent(row,index);if(!e)continue;
+    if(!byStaff.has(e.staffCode))byStaff.set(e.staffCode,[]);
+    byStaff.get(e.staffCode).push(e);
+  }
+  const items=activeStaff.map(staff=>{
+    const staffKey=String(staff.Key).trim();
+    const events=(byStaff.get(staffKey)||[]).filter(e=>!isBeforeJoinDate(staff,e.date)).sort((a,b)=>a.at-b.at||a.index-b.index);
+    const paired=pairShifts(events);
+    const shift=paired.shifts.find(s=>s.date===dateYmd);
+    const orphan=paired.orphans.filter(e=>e.date===dateYmd);
+    const owned=shift?shift.events:orphan;
+    const firstIn=shift?.in||null;
+    const selectedOut=shift?shift.out:(orphan.find(e=>e.type==='Out')||null);
+    const find=t=>owned.find(e=>e.type===t)||null;
+    const lunchOut=find('Lunch Out'),lunchIn=owned.find(e=>e.type==='Lunch In'&&lunchOut&&e.at>=lunchOut.at)||null;
+    const night=!!shift?.night;
+    const {schedule,lateMinutes}=firstIn?lateForIn(staff,firstIn.row,scheduleAssignments,scheduleRules):{schedule:shiftSchedule(staff,dateYmd,null,scheduleAssignments,scheduleRules),lateMinutes:null};
+    const scheduledStart=schedule?.rule?.['Start Time']||'',scheduledEnd=schedule?.rule?.['End Time']||'';
+    const lunch=lunchOut&&lunchIn?(lunchIn.at-lunchOut.at)/60000:0;
+    const durationMinutes=firstIn&&selectedOut?Math.max(0,(selectedOut.at-firstIn.at)/60000-lunch):null;
+    const endAt=scheduledEnd?stamp(night?shiftYmd(dateYmd,1):dateYmd,scheduledEnd):NaN;
+    const actualOTMinutes=selectedOut&&Number.isFinite(endAt)?Math.max(0,(selectedOut.at-endAt)/60000):null;
+    let status='Absent';
+    if(firstIn&&selectedOut)status=lateMinutes>0?'Late':'Complete';
+    else if(firstIn)status='Missing Out';
+    else if(owned.length)status='Missing In';
+    else if(isExplicitNonWorkingDay(dateDim))status=String(dateDim?.Day||'').toUpperCase()==='PH'||dateDim?.PH?'Public Holiday':'Rest Day';
+    else if(weekday(dateYmd)===0||weekday(dateYmd)===6&&!resolveAssignedSchedule(staff,dateYmd,scheduleAssignments,scheduleRules))status='Rest Day';
     return {
-      staffCode: staff.Key,
-      name: staff['Staff Name'],
-      department: staff.Department1 || '',
-      position: staff['Job Title'] || staff.Department || '',
-      schedule: schedule?.rule?.['Schedule Name'] || '',
-      scheduleSource: schedule?.source || 'Unassigned',
-      shiftVariant: autoNightShift ? 'NIGHT' : (schedule?.rule?.['Shift Variant'] || 'NORMAL'),
-      isNightShift: autoNightShift,
-      scheduledStart,
-      scheduledEnd: schedule?.rule?.['End Time'] || '',
-      clockIn: firstIn?.Time || '',
-      clockInDate: firstIn ? dateDmy : '',
-      lunchOut: lunchOut?.Time || '',
-      lunchOutDate: lunchOut ? (autoNightShift ? nextDateDmy : dateDmy) : '',
-      lunchIn: lunchIn?.Time || '',
-      lunchInDate: lunchIn ? (autoNightShift ? nextDateDmy : dateDmy) : '',
-      clockOut: selectedOut?.Time || '',
-      clockOutType: selectedOut?.Type || '',
-      clockOutDate: selectedOut ? (autoNightShift ? nextDateDmy : dateDmy) : '',
-      overnightOut: overnightOut?.Time || '',
-      lateMinutes,
-      late: lateMinutes == null ? '' : minutesLabel(lateMinutes),
-      status,
-      eventCount: events.length + (autoNightShift ? nightContinuation.length : 0)
+      staffCode:staff.Key,name:staff['Staff Name'],department:staff.Department1||'',position:staff['Job Title']||staff.Department||'',
+      schedule:schedule?.rule?.['Schedule Name']||'',scheduleSource:schedule?.source||'Unassigned',
+      shiftVariant:night?'NIGHT':'NORMAL',isNightShift:night,scheduledStart,scheduledEnd,
+      clockIn:firstIn?.time||'',clockInDate:firstIn?ymdToDmy(firstIn.date):'',
+      lunchOut:lunchOut?.time||'',lunchOutDate:lunchOut?ymdToDmy(lunchOut.date):'',
+      lunchIn:lunchIn?.time||'',lunchInDate:lunchIn?ymdToDmy(lunchIn.date):'',
+      clockOut:selectedOut?.time||'',clockOutType:selectedOut?.type||'',clockOutDate:selectedOut?ymdToDmy(selectedOut.date):'',
+      overnightOut:selectedOut?.type==='Overnight Out'?selectedOut.time:'',
+      lateMinutes,late:lateMinutes==null?'':minutesLabel(lateMinutes),status,eventCount:owned.length,
+      durationMinutes,actualOTMinutes,unpairedEventCount:shift?orphan.length:0,
+      events:owned.map(e=>({date:ymdToDmy(e.date),type:e.type,time:e.time}))
     };
   });
-
-  const kpi = {
-    total: items.length,
-    present: items.filter(x => ['Complete','Late','Missing Out'].includes(x.status)).length,
-    late: items.filter(x => x.status === 'Late').length,
-    missing: items.filter(x => ['Missing In','Missing Out'].includes(x.status)).length,
-    absent: items.filter(x => x.status === 'Absent').length,
-    unassignedSchedule: items.filter(x => x.scheduleSource === 'Unassigned').length
-  };
-  return { date: dateYmd, dayType: dateDim?.Day || '', holiday: dateDim?.PH || '', kpi, items };
+  const kpi={total:items.length,present:items.filter(x=>['Complete','Late','Missing Out'].includes(x.status)).length,
+    late:items.filter(x=>x.status==='Late').length,missing:items.filter(x=>['Missing In','Missing Out'].includes(x.status)).length,
+    absent:items.filter(x=>x.status==='Absent').length,unassignedSchedule:items.filter(x=>x.scheduleSource==='Unassigned').length};
+  return {date:dateYmd,dayType:dateDim?.Day||'',holiday:dateDim?.PH||'',kpi,items};
 }
-
-module.exports = { rowsToObjects, buildDailyAttendance, parseTime, ymdToDmy, findPreviousScheduledWorkDate, isAutoNightShift, isMissingOutFromPrevious, normalizeJoinDate, isBeforeJoinDate };
+module.exports={CLOCK_TYPES,rowsToObjects,normalizeDate,normalizeTime,parseTime,ymdToDmy,shiftYmd,malaysiaNow,normalizeJoinDate,isBeforeJoinDate,
+  findPreviousScheduledWorkDate,isMissingOutFromPrevious,isAutoNightShift,lateForIn,eventsForStaff,pairShifts,validateClockEvent,buildClockContext,buildDailyAttendance};

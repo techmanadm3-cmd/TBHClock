@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { GoogleSheetsClient } = require('./src/googleSheets');
-const { rowsToObjects, buildDailyAttendance, findPreviousScheduledWorkDate, isMissingOutFromPrevious, isAutoNightShift, normalizeJoinDate, isBeforeJoinDate } = require('./src/attendance');
+const { CLOCK_TYPES, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate } = require('./src/attendance');
 
 const PORT = Number(process.env.PORT || 8080);
 const APP_SECRET = process.env.APP_SECRET || 'dev-secret-change-me';
@@ -217,58 +217,7 @@ async function loadDateDim() { return rowsToObjects(await cached('datedim', 3600
 async function loadScheduleRules() { return rowsToObjects(await cached('schedrules', 60, () => sheets.get('HR_ScheduleRules!A1:N500'))); }
 async function loadStaffSchedule() { return rowsToObjects(await cached('staffsched', 60, () => sheets.get('HR_StaffSchedule!A1:J1000'))); }
 
-function ymdToDmyLocal(ymd) {
-  const m=String(ymd||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
-}
-function shiftYmdLocal(ymd, days) {
-  const d=new Date(`${ymd}T12:00:00+08:00`);
-  d.setUTCDate(d.getUTCDate()+days);
-  return d.toISOString().slice(0,10);
-}
-function staffClockRowsForDate(clockRows,dateYmd,staffKey) {
-  const dmy=ymdToDmyLocal(dateYmd);
-  return clockRows.filter(r =>
-    String(r.Date||'')===dmy &&
-    String(r['Staff Name']||'').trim()===String(staffKey||'').trim()
-  );
-}
-function firstTypeRow(rows,type) {
-  return rows
-    .filter(r=>String(r.Type||'').trim()===type)
-    .sort((a,b)=>String(a.Time||'').localeCompare(String(b.Time||'')))[0] || null;
-}
-function validateClockSequence({type,dateYmd,staffKey,clockRows}) {
-  if(type==='In') return '';
-
-  if(type==='Overnight Out'){
-    const sourceDate=shiftYmdLocal(dateYmd,-1);
-    const sourceRows=staffClockRowsForDate(clockRows,sourceDate,staffKey);
-    const sourceIn=firstTypeRow(sourceRows,'In');
-    if(!sourceIn) return `No In record for ${sourceDate}. Overnight Out is not allowed.`;
-    if(!isAutoNightShift(sourceDate,sourceIn.Time)) return `The In record for ${sourceDate} is not a Night Shift. Overnight Out is not allowed.`;
-    return '';
-  }
-
-  const dayRows=staffClockRowsForDate(clockRows,dateYmd,staffKey);
-  const inRow=firstTypeRow(dayRows,'In');
-  if(!inRow) return `No In record for ${dateYmd}. Please clock In first.`;
-
-  if(type==='Out' && isAutoNightShift(dateYmd,inRow.Time)){
-    return 'Night Shift must use Overnight Out on the next day.';
-  }
-
-  const requiredPair={
-    'Lunch In':'Lunch Out',
-    'Extra In':'Extra Out',
-    'Outstation In':'Outstation Out'
-  }[type];
-  if(requiredPair && !firstTypeRow(dayRows,requiredPair)){
-    return `No ${requiredPair} record for ${dateYmd}. ${type} is not allowed.`;
-  }
-
-  return '';
-}
+function ymdToDmyLocal(ymd){return ymdToDmy(ymd)}
 function normalizeClockLocation(location, nowMs=Date.now()) {
   if(!location || typeof location!=='object') throw new Error('Location is required. Please enable Location permission.');
   const latitude=Number(location.latitude);
@@ -309,7 +258,7 @@ function sumOtMinutes(rows) {
   return rows.reduce((sum,r)=>sum+(clockMinutes(r['Estimated Hours of OT'])||0),0);
 }
 function time12(value) {
-  const mins=clockMinutes(value);
+  const mins=parseTime(value);
   if(mins==null) return String(value||'');
   let hour=Math.floor(mins/60)%24;
   const minute=Math.floor(mins%60);
@@ -351,9 +300,11 @@ function sheetColumnLetter(index){
 function canEditStaffRecord(user,editorStaff,targetStaff){
   return approvalPermission(editorStaff?.Permission||user?.permission)==='TOP';
 }
-function normalizeApprovalItem(r,staffByKey,sheetRow=null){
+function normalizeApprovalItem(r,staffByKey,sheetRow=null,assignments=[],rules=[]){
   const staffCode=String(r['Staff Name']||'');
   const s=staffByKey.get(staffCode)||{};
+  const computed=String(r.Type||'').trim().toUpperCase()==='IN'?lateForIn(s,r,assignments,rules):null;
+  const knownLate=computed?.lateMinutes!=null;
   return {
     key:r.Key||'',
     sheetRow,
@@ -370,9 +321,9 @@ function normalizeApprovalItem(r,staffByKey,sheetRow=null){
     approvalBy:r['Approvel By']||'',
     position:r.Position||s.Position||s['Job Title']||s.Department||'',
     permission:r.Permission||s.Permission||'',
-    lateTime:r['Late Time']||'',
-    lateResult:r['Late Result']||'',
-    totalLate:r['Total Late']||''
+    lateTime:knownLate?computed.schedule.rule['Start Time']:(r['Late Time']||''),
+    lateResult:knownLate?(computed.lateMinutes>0?'Late':''):(r['Late Result']||''),
+    totalLate:knownLate?computed.lateMinutes:(r['Total Late']||'')
   };
 }
 function isLateApprovalCandidate(item){
@@ -513,59 +464,20 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/clock/context') {
-    const date = url.searchParams.get('date') || new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const now=malaysiaNow();
+    const requested=url.searchParams.get('date');
+    const date=normalizeDate(requested||now.date);
+    const adjustment=url.searchParams.get('adjustment')==='Yes';
+    const time=adjustment?normalizeTime(url.searchParams.get('time')):now.time;
     const staffCode=AUTH_MODE==='sso'?String(user.staffCode||'').trim():String(url.searchParams.get('staffCode')||'').trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return json(res,400,{error:'Invalid date'});
-    if (!staffCode) return json(res,400,{error:'Please select Staff Name.'});
-    const [staffRows, clockRows, dateDimRows, scheduleRules, scheduleAssignments] = await Promise.all([
-      loadStaff(),loadClock(),loadDateDim(),loadScheduleRules(),loadStaffSchedule()
+    if(!date||!time||date>now.date)return json(res,400,{error:'Invalid date or time'});
+    if(!staffCode)return json(res,400,{error:'Please select Staff Name.'});
+    const [staffRows,rawClock,dateDimRows,scheduleRules,scheduleAssignments]=await Promise.all([
+      loadStaff(),sheets.get('Clock!A:T'),loadDateDim(),loadScheduleRules(),loadStaffSchedule()
     ]);
-    const staff = staffRows.find(s => String(s.Key) === staffCode && String(s.Status||'').trim().toLowerCase()==='active');
-    if (!staff) return json(res,404,{error:'Active staff record not found'});
-
-    const daily = buildDailyAttendance({dateYmd:date,staffRows:[staff],clockRows,dateDimRows,scheduleRules,scheduleAssignments});
-    const current = daily.items[0] || {};
-    const previousWorkDate = findPreviousScheduledWorkDate({
-      dateYmd:date,staff,assignments:scheduleAssignments,rules:scheduleRules,dateDimRows
-    });
-    let previousIn = '';
-    let previousOut = '';
-    let missingOut = false;
-    if (previousWorkDate) {
-      const previous = buildDailyAttendance({dateYmd:previousWorkDate,staffRows:[staff],clockRows,dateDimRows,scheduleRules,scheduleAssignments});
-      const previousItem = previous.items[0] || {};
-      previousIn = previousItem.clockIn || '';
-      previousOut = previousItem.clockOut || '';
-      missingOut = isMissingOutFromPrevious(previousItem);
-    }
-    const dateDmy = ymdToDmyLocal(date);
-    const usedTypes = [...new Set(
-      clockRows
-        .filter(r => String(r.Date || '') === dateDmy && String(r['Staff Name'] || '').trim() === String(staff.Key || '').trim())
-        .map(r => String(r.Type || '').trim())
-        .filter(Boolean)
-    )];
-    const overnightSourceDate=shiftYmdLocal(date,-1);
-    const overnightSourceRows=staffClockRowsForDate(clockRows,overnightSourceDate,staff.Key);
-    const overnightSourceIn=firstTypeRow(overnightSourceRows,'In');
-    const overnightOutAllowed=!isBeforeJoinDate(staff,overnightSourceDate) && !!overnightSourceIn && isAutoNightShift(overnightSourceDate,overnightSourceIn.Time);
-    return json(res,200,{
-      date,
-      staffCode:staff.Key,
-      staffName:staff['Staff Name'] || '',
-      department:staff.Department1 || '',
-      joinDate:normalizeJoinDate(staff['Join Date']),
-      beforeJoinDate:isBeforeJoinDate(staff,date),
-      previousWorkDate,
-      missingOut,
-      missingIn:!current.clockIn,
-      currentIn:current.clockIn || '',
-      previousIn,
-      previousOut,
-      usedTypes,
-      overnightSourceDate,
-      overnightOutAllowed
-    });
+    const staff=staffRows.find(s=>String(s.Key||'').trim()===staffCode&&String(s.Status||'').trim().toLowerCase()==='active');
+    if(!staff)return json(res,404,{error:'Active staff record not found'});
+    return json(res,200,buildClockContext({dateYmd:date,time,staff,clockRows:rowsToObjects(rawClock),dateDimRows,assignments:scheduleAssignments,rules:scheduleRules}));
   }
 
   if (req.method === 'GET' && url.pathname === '/api/staff-list') {
@@ -722,49 +634,32 @@ async function routeApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/attendance/daily') {
-    const date = url.searchParams.get('date') || new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const date=normalizeDate(url.searchParams.get('date')||malaysiaNow().date);
+    if(!date)return json(res,400,{error:'Invalid date'});
     const [staffRows, clockRows, dateDimRows, scheduleRules, scheduleAssignments] = await Promise.all([loadStaff(),loadClock(),loadDateDim(),loadScheduleRules(),loadStaffSchedule()]);
     const result = buildDailyAttendance({ dateYmd:date, staffRows:staffRows.filter(s=>canViewStaff(user,s)), clockRows, dateDimRows, scheduleRules, scheduleAssignments });
     return json(res, 200, result);
   }
 
   if (req.method === 'GET' && url.pathname === '/api/report/day') {
-    const date=url.searchParams.get('date') || new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const date=normalizeDate(url.searchParams.get('date')||malaysiaNow().date);
+    if(!date)return json(res,400,{error:'Invalid date'});
     const dateDmy=ymdToDmyLocal(date);
     const [staffRows,clockRows,dateDimRows,scheduleRules,scheduleAssignments,otRows]=await Promise.all([
       loadStaff(),loadClock(),loadDateDim(),loadScheduleRules(),loadStaffSchedule(),loadOT()
     ]);
     const staffByKey=new Map(staffRows.map(x=>[String(x.Key||''),x]));
-    const dayDim=dateDimRows.find(x=>String(x.Date||'')===dateDmy)||{};
+    const dayDim=dateDimRows.find(x=>normalizeDate(x.Date)===date)||{};
     const visibleStaff=staffRows.filter(s=>canViewStaff(user,s));
     const daily=buildDailyAttendance({dateYmd:date,staffRows:visibleStaff,clockRows,dateDimRows,scheduleRules,scheduleAssignments});
     const visibleKeys=new Set(visibleStaff.map(s=>String(s.Key||'').trim()));
-    const dayOt=otRows.filter(x=>String(x.Date||'')===dateDmy&&visibleKeys.has(String(x['Staff Name']||'').trim()));
+    const dayOt=otRows.filter(x=>normalizeDate(x.Date)===date&&visibleKeys.has(String(x['Staff Name']||'').trim()));
 
     const workingHours=daily.items
       .filter(x=>x.eventCount>0)
       .map(x=>{
-        const inMin=clockMinutes(x.clockIn);
-        let outMin=clockMinutes(x.clockOut);
-        const lunchOutMin=clockMinutes(x.lunchOut);
-        let lunchInMin=clockMinutes(x.lunchIn);
-        let duration=null;
-        if(inMin!=null && outMin!=null){
-          if(outMin<inMin) outMin+=1440;
-          let lunch=0;
-          if(lunchOutMin!=null && lunchInMin!=null){
-            if(lunchInMin<lunchOutMin) lunchInMin+=1440;
-            lunch=Math.max(0,lunchInMin-lunchOutMin);
-          }
-          duration=Math.max(0,outMin-inMin-lunch);
-        }
-        let actualOT=null;
-        const scheduleEnd=clockMinutes(x.scheduledEnd);
-        if(outMin!=null && scheduleEnd!=null){
-          let sched=scheduleEnd;
-          if(inMin!=null && sched<inMin) sched+=1440;
-          actualOT=Math.max(0,outMin-sched);
-        }
+        const duration=x.durationMinutes;
+        const actualOT=x.actualOTMinutes;
         const st=staffByKey.get(String(x.staffCode||''))||{};
         const otForStaff=dayOt.filter(o=>String(o['Staff Name']||'')===String(x.staffCode||''));
         const approvedRows=otForStaff.filter(o=>approvedValue(o.Approval));
@@ -788,12 +683,7 @@ async function routeApi(req, res, url) {
           shiftVariant:x.shiftVariant||'NORMAL',
           shift:String(x.shiftVariant||'NORMAL').toUpperCase()==='NIGHT'?'Night':'Normal',
           outType:x.clockOutType||'',
-          events:[
-            x.clockIn?{date:x.clockInDate||dateDmy,type:'In Time',time:time12(x.clockIn)}:null,
-            x.lunchOut?{date:x.lunchOutDate||dateDmy,type:'Lunch Out',time:time12(x.lunchOut)}:null,
-            x.lunchIn?{date:x.lunchInDate||dateDmy,type:'Lunch In',time:time12(x.lunchIn)}:null,
-            x.clockOut?{date:x.clockOutDate||dateDmy,type:x.clockOutType==='Overnight Out'?'Overnight Out':'Out',time:time12(x.clockOut)}:null
-          ].filter(Boolean)
+          events:(x.events||[]).map(event=>({date:event.date,type:event.type==='In'?'In Time':event.type,time:time12(event.time)}))
         };
       })
       .sort((a,b)=>(a.department||'').localeCompare(b.department||'') || (a.name||'').localeCompare(b.name||''));
@@ -803,14 +693,14 @@ async function routeApi(req, res, url) {
 
   if (req.method === 'GET' && url.pathname === '/api/approval-center') {
     if(!canUseApproval(user)) return json(res,403,{error:'Approval Center is restricted to TOP and HOD.'});
-    const [rawClockRows, staffRows] = await Promise.all([sheets.get('Clock!A:T'), loadStaff()]);
+    const [rawClockRows,staffRows,scheduleAssignments,scheduleRules]=await Promise.all([sheets.get('Clock!A:T'),loadStaff(),loadStaffSchedule(),loadScheduleRules()]);
     const staffByKey = new Map(staffRows.map(s => [String(s.Key || ''), s]));
     const approverStaff = staffByKey.get(String(user.staffCode || '')) || {};
     const approverPermission = approvalPermission(approverStaff.Permission || user.permission);
     const clockHeaders=rawClockRows[0]||[];
     const allItems=rawClockRows.slice(1).map((row,index)=>{
       const record=Object.fromEntries(clockHeaders.map((header,col)=>[String(header||''),row?.[col]||'']));
-      return normalizeApprovalItem(record,staffByKey,index+2);
+      return normalizeApprovalItem(record,staffByKey,index+2,scheduleAssignments,scheduleRules);
     }).filter(x=>Object.values(x).some(v=>String(v??'').trim()!=='')).reverse();
 
     const late = allItems
@@ -859,13 +749,13 @@ async function routeApi(req, res, url) {
       const rawRecord=Object.fromEntries(headers.map((header,index)=>[String(header||''),rawRows[rowIndex]?.[index]||'']));
       const staffRows=await loadStaff();
       const staffByKey=new Map(staffRows.map(s=>[String(s.Key||''),s]));
-      const item=normalizeApprovalItem(rawRecord,staffByKey,sheetRow);
+      const [scheduleAssignments,scheduleRules]=await Promise.all([loadStaffSchedule(),loadScheduleRules()]);
       const approverStaff=staffByKey.get(String(user.staffCode||''))||{};
 
       if(!key){
         const matchesIdentity=record=>
-          String(record.Date||'')===String(body.date||'') &&
-          String(record.Time||'')===String(body.time||'') &&
+          normalizeDate(record.Date)===normalizeDate(body.date) &&
+          normalizeTime(record.Time)===normalizeTime(body.time) &&
           String(record['Staff Name']||'')===String(body.staffCode||'') &&
           String(record.Type||'')===String(body.type||'');
 
@@ -884,7 +774,7 @@ async function routeApi(req, res, url) {
 
       const resolvedSheetRow=rowIndex+1;
       const resolvedRawRecord=Object.fromEntries(headers.map((header,index)=>[String(header||''),rawRows[rowIndex]?.[index]||'']));
-      const resolvedItem=normalizeApprovalItem(resolvedRawRecord,staffByKey,resolvedSheetRow);
+      const resolvedItem=normalizeApprovalItem(resolvedRawRecord,staffByKey,resolvedSheetRow,scheduleAssignments,scheduleRules);
 
       if(!isLateApprovalCandidate(resolvedItem)){
         const currentApproval=String(resolvedItem.approval||'').trim();
@@ -935,8 +825,8 @@ async function routeApi(req, res, url) {
 
       if(!key){
         const matchesIdentity=record=>
-          String(record.Date||'')===String(body.date||'') &&
-          String(record.Time||'')===String(body.time||'') &&
+          normalizeDate(record.Date)===normalizeDate(body.date) &&
+          normalizeTime(record.Time)===normalizeTime(body.time) &&
           String(record['Staff Name']||'')===String(body.staffCode||'') &&
           String(record.Type||'')===String(body.type||'');
 
@@ -978,7 +868,7 @@ async function routeApi(req, res, url) {
 
   if (req.method === 'POST' && url.pathname === '/api/clock') {
     const body=await readJson(req);
-    const allowed=new Set(['In','Out','Lunch Out','Lunch In','Extra Out','Extra In','Outstation Out','Outstation In','Overnight Out']);
+    const allowed=new Set(CLOCK_TYPES);
     if(!allowed.has(body.type)) return json(res,400,{error:'Invalid clock type'});
     if(isDesktopClockRequest(req)) return json(res,403,{error:'Clock In/Out is only available on a mobile device. Please use your phone.'});
     if(body.captureSource!=='camera') return json(res,400,{error:'Clock Image must be taken with the live camera.'});
@@ -990,28 +880,26 @@ async function routeApi(req, res, url) {
     if(!staff) return json(res,404,{error:'Active staff record not found'});
 
     const now=new Date();
-    const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).formatToParts(now);
-    const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
-    const todayYmd=`${p.year}-${p.month}-${p.day}`;
-    const nowTime=`${p.hour}:${p.minute}:${p.second}`;
+    const current=malaysiaNow(now);
+    const todayYmd=current.date,nowTime=current.time;
     const adjustment=body.adjustment==='Yes'?'Yes':'No';
-    const selected=/^\d{4}-\d{2}-\d{2}$/.test(String(body.date||''))?String(body.date):'';
+    const selected=normalizeDate(body.date);
+    if(body.date&&!selected)return json(res,400,{error:'Invalid date'});
 
     if(selected&&selected>todayYmd) return json(res,400,{error:'Future date is not allowed'});
     let dateYmd=todayYmd,time=nowTime,remarks=String(body.remarks||'').trim(),approval='';
     if(adjustment==='Yes'){
       if(!selected) return json(res,400,{error:'Adjustment date is required'});
-      if(!/^\d{2}:\d{2}(?::\d{2})?$/.test(String(body.time||''))) return json(res,400,{error:'Adjustment time is required'});
+      if(!normalizeTime(body.time)) return json(res,400,{error:'Adjustment time is required'});
       if(!remarks) return json(res,400,{error:'Remarks is required for Adjustment = Yes'});
       dateYmd=selected;
-      time=String(body.time).length===5?`${body.time}:00`:String(body.time);
+      time=normalizeTime(body.time);
       approval='Pending';
     }else if(selected&&selected!==todayYmd){
       return json(res,400,{error:'Past date is Adjustment only'});
     }
 
     if(isBeforeJoinDate(staff,dateYmd)) return json(res,400,{error:'Clock date cannot be before your Join Date.',code:'BEFORE_JOIN_DATE'});
-    if(body.type==='Overnight Out'&&isBeforeJoinDate(staff,shiftYmdLocal(dateYmd,-1))) return json(res,409,{error:'No eligible Night Shift before your Join Date.',code:'INVALID_CLOCK_SEQUENCE'});
 
     let locationValue='';
     try{locationValue=serializeClockLocation(body.location,now.getTime())}
@@ -1020,34 +908,17 @@ async function routeApi(req, res, url) {
     const date=`${dateYmd.slice(8,10)}/${dateYmd.slice(5,7)}/${dateYmd.slice(0,4)}`;
     const uniqueKey=buildClockKey(date,staff.Key,body.type);
 
-    return await withClockSaveLock(uniqueKey,async()=>{
+    // Serialize all event types for the same staff member, not just duplicate keys.
+    return await withClockSaveLock('clock-staff:'+staffCode,async()=>{
       const freshClockRows=rowsToObjects(await sheets.get('Clock!A:T'));
-      const duplicate=freshClockRows.find(r =>
-        String(r.Date||'')===date &&
-        String(r['Staff Name']||'').trim()===String(staff.Key||'').trim() &&
-        String(r.Type||'').trim()===String(body.type||'').trim()
-      );
-      if(duplicate) return json(res,409,{
-        error:'You have already recorded '+body.type+' for '+dateYmd+'.',
-        code:'DUPLICATE_CLOCK_TYPE'
-      });
-
-      const sequenceError=validateClockSequence({
-        type:body.type,
-        dateYmd,
-        staffKey:staff.Key,
-        clockRows:freshClockRows
-      });
-      if(sequenceError) return json(res,409,{
-        error:sequenceError,
-        code:'INVALID_CLOCK_SEQUENCE'
-      });
+      const verdict=validateClockEvent({type:body.type,dateYmd,time,staff,clockRows:freshClockRows});
+      if(verdict.error)return json(res,verdict.code==='BEFORE_JOIN_DATE'?400:409,{error:verdict.error,code:verdict.code});
 
       let imagePath='';
       try{imagePath=saveClockImage(body.image,staff.Key,dateYmd,time)}
       catch(e){return json(res,400,{error:e.message})}
 
-      const today=`${p.day}/${p.month}/${p.year}`;
+      const today=ymdToDmy(todayYmd);
       const stamp=`${today} ${nowTime}`;
       const row=[uniqueKey,date,time,staff.Key,body.type,locationValue,remarks,adjustment,approval,'',imagePath,stamp,staff.Department1||'',staff['Job Title']||staff.Department||'','','',staff['Staff Name']||'','',''];
       try{await sheets.append('Clock!A:T',row)}

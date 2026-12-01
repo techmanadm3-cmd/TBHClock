@@ -55,18 +55,18 @@ assert(lines.some(x=>x.includes("document.querySelectorAll('[data-report-panel]'
 assert(app.includes("$('#adjustment button').forEach"), 'Adjustment buttons must use NodeList helper');
 assert(!app.includes("$('#clockStaff').value"), 'Clock form must not submit a selectable staff value');
 assert(app.includes("label.textContent='Missing Out'"), 'Type In Missing Out label missing');
-assert(app.includes("field.value=missing?'Yes':'No'"), 'Missing flag Yes/No rendering missing');
+assert(app.includes("field.value=clockContext?(missing?'Yes':'No'):''"), 'Missing flag must distinguish loading from Yes/No');
 assert(app.includes("Please make adjustment for yesterday Out."), 'Missing Out adjustment note missing');
-assert(server.includes('missingOut = isMissingOutFromPrevious(previousItem)'), 'Missing Out must be based on previous normal workday Out');
-assert(server.includes('function validateClockSequence'), 'Clock sequence validation missing');
-assert(server.includes("if(!inRow) return \`No In record for \${dateYmd}. Please clock In first.\`;"), 'Out and paired clock types must require In');
-assert(server.includes("type==='Overnight Out'"), 'Overnight Out sequence rule missing');
-assert(server.includes("Night Shift must use Overnight Out on the next day."), 'Night Shift Out restriction missing');
-assert(server.includes("code:'INVALID_CLOCK_SEQUENCE'"), 'Invalid sequence API guard missing');
-assert(app.includes("Please make adjustment for today In."), 'Missing In adjustment note missing');
-assert(app.includes('function clientClockSequenceError(type)'), 'Client sequence validation missing');
-assert(app.includes('Please make the In adjustment first.'), 'Adjustment sequence guidance missing');
-assert(app.includes('No valid Night Shift In found for the previous day.'), 'Overnight Out client guard missing');
+const engine=fs.readFileSync('src/attendance.js','utf8');
+assert(server.includes('buildClockContext({dateYmd:date,time,staff,clockRows:rowsToObjects(rawClock)'),'Clock Context must use fresh shared engine');
+assert(server.includes('validateClockEvent({type:body.type,dateYmd,time,staff,clockRows:freshClockRows})'),'Clock Save must use shared engine');
+assert(engine.includes('shiftAt(paired.shifts,date,time)'),'Shift-relative sequence validation missing');
+assert(engine.includes("type==='Overnight Out'"),'Overnight Out sequence rule missing');
+assert(engine.includes('Night Shift must use Overnight Out on the next day.'),'Night Shift closing rule missing');
+assert(engine.includes("code='INVALID_CLOCK_SEQUENCE'"),'Invalid sequence API guard missing');
+assert(app.includes("Please make adjustment for today In."),'Missing In adjustment note missing');
+assert(app.includes("function clientClockSequenceError(type,context=clockContext)"),'Client shared context error helper missing');
+assert(app.includes("await loadClockContext({preserveSelection:true,quiet:true})"),'Clock save must refresh context before POST');
 
 assert(!html.includes('type="file"'), 'Clock image must not expose a file upload control');
 assert(html.includes('id="clockCamera"'), 'Live camera video element missing');
@@ -84,7 +84,7 @@ assert(app.includes("$('#openCameraBtn').disabled=desktopBlocked"), 'Desktop cam
 assert(app.includes("$('#saveClockBtn').disabled=desktopBlocked"), 'Desktop Save must be disabled');
 assert(server.includes("if(isDesktopClockRequest(req)) return json(res,403"), 'Desktop clock server guard missing');
 assert(server.includes("body.captureSource!=='camera'"), 'Live camera server validation missing');
-assert(server.includes('DUPLICATE_CLOCK_TYPE'), 'Duplicate type server validation missing');
+assert(engine.includes('DUPLICATE_CLOCK_TYPE'), 'Duplicate type server validation missing');
 assert(server.includes("function buildClockKey(date,staffName,type)"), 'Clock key builder missing');
 assert(server.includes("return String(date||'')+String(staffName||'').trim()+String(type||'').trim();"), 'Clock key must be Date + Staff Name + Type with no separators');
 assert(server.includes("const uniqueKey=buildClockKey(date,staff.Key,body.type)"), 'Clock save must use Date + Staff Name + Type key');
@@ -281,12 +281,12 @@ assert(app.includes('colspan="13" class="empty-cell">No working hour records'), 
 assert(html.includes('id="workingDetailsModal"'), 'Working Hours details modal missing');
 assert(app.includes('data-working-detail'), 'Working Hours rows must be clickable');
 assert(app.includes('function openWorkingDetails(index)'), 'Working Hours details renderer missing');
-assert(server.includes("type:'In Time'"), 'Working details In Time event missing');
-assert(server.includes("type:'Lunch Out'"), 'Working details Lunch Out event missing');
-assert(server.includes("type:'Lunch In'"), 'Working details Lunch In event missing');
-assert(server.includes("x.clockOutType==='Overnight Out'?'Overnight Out':'Out'"), 'Working details Out/Overnight Out event type missing');
-assert(server.includes("date:x.lunchOutDate||dateDmy"), 'Working details must use actual Lunch Out date');
-assert(server.includes("date:x.clockOutDate||dateDmy"), 'Working details must use actual Out date');
+
+
+
+
+
+
 assert(app.includes("${esc(x.lateResult||'—')}"), 'Working Hours Late Result cell missing');
 assert(css.includes('.today-card-copy span{display:flex;align-items:baseline;gap:4px;white-space:nowrap'), 'Today status/time must stay on one line');
 assert(cssLf.includes('.today-card-copy strong{\n    white-space:normal;'), 'Mobile Today staff name must allow wrapping');
@@ -345,10 +345,10 @@ for (const word of ['openid','email','profile','180 days','location','photos','G
 
 console.log('FRONTEND_SELECTOR_TESTS=PASS');
 
-assert(server.includes("beforeJoinDate:isBeforeJoinDate(staff,date)"), 'Clock context must expose pre-join status');
+assert(engine.includes("beforeJoinDate:isBeforeJoinDate(staff,date)"), 'Clock context must expose pre-join status');
 assert(server.includes("code:'BEFORE_JOIN_DATE'"), 'Clock save must reject pre-join dates server-side');
-assert(server.includes("!isBeforeJoinDate(staff,overnightSourceDate)"), 'Overnight context must exclude pre-join shift');
-assert(app.includes("clockContext?.date===date && clockContext.beforeJoinDate"), 'Client pre-join clock guard missing');
+assert(engine.includes('e&&!isBeforeJoinDate(staff,e.date)'), 'Pairing must exclude pre-join records');
+assert(engine.includes("if(isBeforeJoinDate(staff,date))return fail"), 'Shared engine pre-join clock guard missing');
 console.log('Join Date clock guards PASS');
 
 assert(html.includes('id="headerUserEmail" class="header-user-email"'),'Right header email missing');
@@ -364,5 +364,14 @@ console.log('Role and clock confirmation regression guards PASS');
 assert(/id="todayModuleDay"[^>]*><\/span>/.test(html),'Today icon must not have a hardcoded initial day');
 assert(appLf.indexOf("const today=refreshTodayDate();")<appLf.indexOf("$('#app').classList.remove('hidden');"),'Date must initialize before the application is visible');
 assert(app.split("$('#todayModuleDay').textContent=").length===2,'Only the independent Today date helper can write the icon');
-assert(app.includes("window.addEventListener('pageshow',()=>refreshTodayDate())")&&app.includes("document.addEventListener('visibilitychange'"),'Date must refresh on page restore');
+assert(app.includes("window.addEventListener('pageshow',()=>{refreshTodayDate();refreshClockOnResume()})")&&app.includes("document.addEventListener('visibilitychange'"),'Date and clock context must refresh on page restore');
 console.log('Today icon initialization guards PASS');
+
+assert(server.includes('const duration=x.durationMinutes;'),'Working Hours must consume centralized duration');
+assert(server.includes('events:(x.events||[]).map(event=>'),'Working details must consume actual paired events');
+assert(server.includes("withClockSaveLock('clock-staff:'+staffCode"),'Clock saves must serialize by staff');
+assert(server.includes('lateForIn(s,r,assignments,rules)'),'Late approval must use actual In shift schedule');
+assert(app.includes('if(seq!==clockContextRequestSeq'),'Stale context response must be ignored');
+assert(app.includes("$('#clockTime').onchange="),'Adjustment time must refresh context');
+assert(app.includes('refreshClockOnResume()'),'Clock context resume refresh missing');
+console.log('Dynamic shift integration guards PASS');

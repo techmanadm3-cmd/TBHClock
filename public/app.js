@@ -8,7 +8,7 @@ function todayMY(now=new Date()){
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(x=>[x.type,x.value]));
   return parts.year+'-'+parts.month+'-'+parts.day;
 }
-let todayIconDate='',todayRolloverTimer=null,reportRequestSeq=0;
+let todayIconDate='',todayRolloverTimer=null,reportRequestSeq=0,clockContextRequestSeq=0;
 function refreshTodayDate(now=new Date()){
   const date=todayMY(now);
   const changed=!!todayIconDate&&todayIconDate!==date;
@@ -18,6 +18,7 @@ function refreshTodayDate(now=new Date()){
   const nextMidnight=Date.parse(date+'T00:00:00+08:00')+86400000;
   todayRolloverTimer=setTimeout(()=>refreshTodayDate(),Math.max(50,nextMidnight-now.getTime()+50));
   if(changed&&reportPanel==='today'&&!$('#reportView').classList.contains('hidden'))loadReport(date);
+  if(changed&&typeof refreshClockOnResume==='function')refreshClockOnResume();
   return date;
 }
 function timeMY(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${p.hour}:${p.minute}`}
@@ -351,22 +352,42 @@ async function loadClockStaffOptions(){
   }catch(e){toast(e.message,'error')}
 }
 
-async function loadClockContext(){
-  try{
-    const staffCode=$('#clockStaffName').value.trim();
-    if(!staffCode){
-      clockContext=null;
-      $('#clockDepartment').value='';
-      applyUsedTypes();
-      updateClockStatus();
-      return;
-    }
-    const date=$('#clockDate').value||todayMY();
-    clockContext=await api(`/api/clock/context?date=${encodeURIComponent(date)}&staffCode=${encodeURIComponent(staffCode)}`);
-    $('#clockDepartment').value=clockContext.department||'';
-    applyUsedTypes();
+async function loadClockContext({preserveSelection=false,quiet=false}={}){
+  const seq=++clockContextRequestSeq;
+  const staffCode=$('#clockStaffName').value.trim();
+  if(!staffCode){
+    clockContext=null;
+    $('#clockDepartment').value='';
+    applyUsedTypes({preserveSelection});
     updateClockStatus();
-  }catch(e){toast(e.message,'error')}
+    return null;
+  }
+  if(adjustment==='No'){
+    $('#clockDate').value=todayMY();
+    $('#clockTime').value=timeMY();
+  }
+  const date=$('#clockDate').value||todayMY(),time=$('#clockTime').value,mode=adjustment;
+  clockContext=null;
+  applyUsedTypes({preserveSelection:true});
+  updateClockStatus();
+  try{
+    const next=await api(`/api/clock/context?date=${encodeURIComponent(date)}&staffCode=${encodeURIComponent(staffCode)}&adjustment=${encodeURIComponent(mode)}&time=${encodeURIComponent(time)}`);
+    if(seq!==clockContextRequestSeq||date!==$('#clockDate').value||mode!==adjustment||staffCode!==$('#clockStaffName').value.trim()||(mode==='Yes'&&time!==$('#clockTime').value))return null;
+    clockContext=next;
+    $('#clockDepartment').value=next.department||'';
+    applyUsedTypes({preserveSelection});
+    updateClockStatus();
+    return next;
+  }catch(e){
+    if(seq===clockContextRequestSeq&&!quiet)toast(e.message,'error');
+    return null;
+  }
+}
+function refreshClockOnResume(){
+  if(!currentUser||$('#app').classList.contains('hidden')||$('#clockView').classList.contains('hidden')||clockSaveInFlight||$('#clockSuccessDialog').open)return;
+  $('#clockDate').max=todayMY();
+  if(adjustment==='No'){$('#clockDate').value=todayMY();$('#clockTime').value=timeMY()}
+  loadClockContext({preserveSelection:true,quiet:true});
 }
 function updateClockStatus(){
   const field=$('#clockCheckStatus'),label=$('#clockCheckLabel'),wrap=$('#clockCheckWrap'),note=$('#clockCheckNote');
@@ -374,14 +395,14 @@ function updateClockStatus(){
     label.classList.remove('hidden');wrap.classList.remove('hidden');
     label.textContent='Missing Out';
     const missing=!!clockContext?.missingOut;
-    field.value=missing?'Yes':'No';
-    note.textContent=missing?'Please make adjustment for yesterday Out.':'';
+    field.value=clockContext?(missing?'Yes':'No'):'';
+    note.textContent=missing?'Please make adjustment for yesterday Out. ('+(clockContext.previousWorkDate||'')+')':'';
     note.classList.toggle('hidden',!missing);
-  }else if(selectedType==='Out'){
+  }else if(selectedType==='Out'||selectedType==='Overnight Out'){
     label.classList.remove('hidden');wrap.classList.remove('hidden');
     label.textContent='Missing In';
     const missing=!!clockContext?.missingIn;
-    field.value=missing?'Yes':'No';
+    field.value=clockContext?(missing?'Yes':'No'):'';
     note.textContent=missing?'Please make adjustment for today In.':'';
     note.classList.toggle('hidden',!missing);
   }else{
@@ -389,7 +410,7 @@ function updateClockStatus(){
     field.value='';note.textContent='';note.classList.add('hidden');
   }
 }
-function applyUsedTypes(){
+function applyUsedTypes({preserveSelection=false}={}){
   const used=new Set((clockContext?.usedTypes||[]).map(x=>String(x)));
   const buttons=$$('#typeGrid button');
   buttons.forEach(b=>{
@@ -398,7 +419,7 @@ function applyUsedTypes(){
     b.classList.toggle('already-recorded',recorded);
     b.title=recorded?b.dataset.type+' already recorded for this date':'';
   });
-  if(used.has(selectedType)){
+  if(!preserveSelection&&used.has(selectedType)){
     const next=buttons.find(b=>!b.disabled);
     if(next)selectedType=next.dataset.type;
   }
@@ -411,28 +432,16 @@ function setType(type){
   $$('#typeGrid button').forEach(b=>b.classList.toggle('selected',b.dataset.type===type));
   updateClockStatus();
 }
-function clientClockSequenceError(type){
-  const date=$('#clockDate').value||todayMY();
-  const used=new Set((clockContext?.usedTypes||[]).map(x=>String(x)));
-
-  if(clockContext?.date===date && clockContext.beforeJoinDate)return 'Clock date cannot be before your Join Date.';
-  if(type==='In')return '';
-  if(type==='Overnight Out'){
-    return clockContext?.overnightOutAllowed
-      ? ''
-      : 'No valid Night Shift In found for the previous day. Overnight Out is not allowed.';
-  }
-  if(!used.has('In')){
-    return adjustment==='Yes'
-      ? 'No In record for '+date+'. Please make the In adjustment first.'
-      : 'No In record for today. Please clock In first.';
-  }
-  if(type==='Lunch In'&&!used.has('Lunch Out'))return 'No Lunch Out record. Lunch In is not allowed.';
-  if(type==='Extra In'&&!used.has('Extra Out'))return 'No Extra Out record. Extra In is not allowed.';
-  if(type==='Outstation In'&&!used.has('Outstation Out'))return 'No Outstation Out record. Outstation In is not allowed.';
-  return '';
+function clientClockSequenceError(type,context=clockContext){
+  // Display the backend decision only. Save API always revalidates fresh records.
+  return context?.typeErrors?.[type]?.error||'';
 }
-function setAdjustment(value){adjustment=value;$$('#adjustment button').forEach(b=>b.classList.toggle('selected',b.dataset.value===value));applyClockMode()}
+function setAdjustment(value){
+  adjustment=value;
+  $$('#adjustment button').forEach(b=>b.classList.toggle('selected',b.dataset.value===value));
+  applyClockMode();
+  if(currentUser)loadClockContext({preserveSelection:true});
+}
 function applyClockMode(){
   const yes=adjustment==='Yes',today=todayMY();
   $('#clockDate').max=today;
@@ -473,20 +482,23 @@ async function saveClock(){
     if($('#clockDate').value>today) throw new Error('Future date is not allowed');
     if(adjustment==='Yes'&&!$('#clockRemarks').value.trim()) throw new Error('Remarks is required for Adjustment = Yes');
     if(adjustment==='No'&&$('#clockDate').value!==today) throw new Error('Past date is Adjustment only');
-    const sequenceError=clientClockSequenceError(selectedType);
-    if(sequenceError) throw new Error(sequenceError);
+    const intendedType=selectedType;
     if(!capturedClockImage) throw new Error('Clock Image is required. Please take a live photo.');
     if(capturedClockImage.size>8*1024*1024) throw new Error('Clock Image must be 8 MB or smaller');
     await ensureFreshClockLocation();
     btn.disabled=true;btn.classList.add('loading');
     const staffCode=$('#clockStaffName').value.trim();
     if(!staffCode) throw new Error('Please select Staff Name.');
-    const payload={staffCode,type:selectedType,date:$('#clockDate').value,time:$('#clockTime').value,adjustment,remarks:$('#clockRemarks').value.trim(),captureSource:'camera',image:capturedClockImage,location:clockLocation};
+    // Refresh before saving, but do not reject from a stale/failed browser context.
+    // The POST reads and validates the latest source records under the staff lock.
+    await loadClockContext({preserveSelection:true,quiet:true});
+    const payload={staffCode,type:intendedType,date:$('#clockDate').value,time:$('#clockTime').value,adjustment,remarks:$('#clockRemarks').value.trim(),captureSource:'camera',image:capturedClockImage,location:clockLocation};
     const j=await api('/api/clock',{method:'POST',body:JSON.stringify(payload)});
     clearClockPhoto();
     clockLocation=null;
     renderClockLocation();
     showClockSuccess(j,payload);
+    loadClockContext({preserveSelection:true,quiet:true});
   }catch(e){toast(e.message,'error')}
   finally{clockSaveInFlight=false;btn.classList.remove('loading');applyClockDevicePolicy()}
 }
@@ -507,7 +519,10 @@ function setView(view){
   $('#headerTitle').textContent=titles[view]||'TBH HR';
   $('#headerUserEmail').textContent=currentUser?.email||'';
   closeMenu();
-  if(view==='clock'&&!isDesktopClockBlocked()&&!clockLocation)captureClockLocation({silent:true});
+  if(view==='clock'){
+    refreshClockOnResume();
+    if(!isDesktopClockBlocked()&&!clockLocation)captureClockLocation({silent:true});
+  }
   if(view==='report'){showReportMenu();loadReport()}
   if(view==='staff'){reportPanel='staff';loadStaffList()}
   if(view==='approval')loadApprovals()
@@ -1041,7 +1056,8 @@ $$('[data-approval-tab]').forEach(b=>b.onclick=()=>setApprovalTab(b.dataset.appr
 $$('#typeGrid button').forEach(b=>b.onclick=()=>setType(b.dataset.type));
 $$('#adjustment button').forEach(b=>b.onclick=()=>setAdjustment(b.dataset.value));
 $('#clockDate').onchange=async()=>{if($('#clockDate').value>todayMY()){$('#clockDate').value=todayMY();toast('Future date is not allowed','error')}await loadClockContext()};
-$('#clockStaffName').onchange=loadClockContext;
+$('#clockStaffName').onchange=()=>loadClockContext();
+$('#clockTime').onchange=()=>{if(adjustment==='Yes')loadClockContext({preserveSelection:true})};
 
 $('#saveClockBtn').onclick=saveClock;
 $('#clockSuccessOk').onclick=confirmClockSuccess;
@@ -1125,9 +1141,9 @@ document.addEventListener('click',e=>{
 });
 window.addEventListener('resize',()=>{if(!isMobile()){$('#sidebar').classList.remove('open');$('#scrim').classList.add('hidden');applySavedSidebarState()}else{document.body.classList.remove('sidebar-collapsed')}applyClockDevicePolicy()});
 window.addEventListener('pagehide',stopClockCamera);
-window.addEventListener('pageshow',()=>refreshTodayDate());
-window.addEventListener('focus',()=>refreshTodayDate());
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshTodayDate()});
+window.addEventListener('pageshow',()=>{refreshTodayDate();refreshClockOnResume()});
+window.addEventListener('focus',()=>{refreshTodayDate();refreshClockOnResume()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshTodayDate();refreshClockOnResume()}});
 refreshTodayDate();
 setType('In');
 init();
