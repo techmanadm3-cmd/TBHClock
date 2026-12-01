@@ -1,5 +1,5 @@
 const crypto=require('crypto');
-const CLOCK_FORM_TTL_MS=5*60*1000;
+const CLOCK_FORM_TTL_MS=3*60*1000;
 function formSubject(user){return JSON.stringify([String(user.staffCode||''),String(user.email||''),!!user.public])}
 function signature(body,secret){return crypto.createHmac('sha256',secret).update('tbh-clock-form-v1:'+body).digest('base64url')}
 function issueClockForm(user,secret,now=Date.now()){

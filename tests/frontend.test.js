@@ -416,7 +416,9 @@ assert(app.includes('if(document.hidden)suspendClockLocation();else resumeClockL
 assert(server.includes('nowMs - capturedMs > 2*60*1000'),'API must reject stale location within a shorter freshness window');
 console.log('Uncached GPS and permission revocation guards PASS');
 
-assert(html.includes('id="clockFormCountdown"')&&html.includes('id="refreshClockFormBtn"'),'5 minute countdown and explicit refresh required');
+assert(html.includes('id="clockFormCountdown"')&&html.includes('id="refreshClockFormBtn"'),'3 minute countdown and explicit refresh required');
 assert(app.includes('function expireClockForm()')&&app.includes('function clearClockFormEvidence()')&&app.includes('capturedClockImage.formToken!==form.token'),'Expired form must invalidate image and GPS');
 assert(server.includes('verifyClockForm(body.formToken,user,APP_SECRET,submittedAt)')&&server.includes('clockFormEvidenceValid(form,body.image,body.location,submittedAt)'),'Server must independently reject expired forms and stale evidence');
 console.log('Clock Form expiration UI and server gate PASS');
+
+assert(html.includes('>03:00</strong>')&&html.includes('Save within 3 minutes.')&&app.includes('ttl!==180000')&&app.includes('Save within 3 minutes.'),'Clock expiry must consistently use 3 minutes');

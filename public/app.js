@@ -283,7 +283,7 @@ function updateClockFormExpiry(){
   panel.classList.toggle('warning',active&&seconds<=60);
   panel.classList.toggle('expired',!active&&!clockFormLoading);
   $('#clockFormExpiryTitle').textContent=clockFormLoading?'Getting Server Time...':active?'Remaining Time':'Clock Form Expired / Unavailable';
-  $('#clockFormExpiryHint').textContent=clockFormLoading?'Please wait for a new Clock Form.':active?'Save within 5 minutes.':clockFormError||'Refresh Clock to start a new session.';
+  $('#clockFormExpiryHint').textContent=clockFormLoading?'Please wait for a new Clock Form.':active?'Save within 3 minutes.':clockFormError||'Refresh Clock to start a new session.';
   $('#clockFormCountdown').textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
   $('#refreshClockFormBtn').classList.toggle('hidden',active||clockFormLoading);
   $('#refreshClockFormBtn').disabled=clockSaveInFlight;
@@ -301,7 +301,7 @@ async function refreshClockForm(){
     const form=await api('/api/clock/form');
     if(epoch!==clockFormEpoch)return;
     const ttl=form.expiresAt-form.issuedAt;
-    if(typeof form.token!=='string'||ttl!==300000)throw new Error('Invalid Clock Form response.');
+    if(typeof form.token!=='string'||ttl!==180000)throw new Error('Invalid Clock Form response.');
     clockForm={...form,receivedPerf:performance.now(),deadlinePerf:startedPerf+ttl,deadlineWall:startedWall+ttl};
     clockFormLoading=false;
     if(!clockFormActive()){expireClockForm();return}
