@@ -80,17 +80,20 @@ function renderClockLocation(){
   input.value=clockLocation.latitude.toFixed(6)+', '+clockLocation.longitude.toFixed(6);
   renderClockMap();
 
-  meta.textContent='GPS accuracy ±'+Math.round(clockLocation.accuracy)+' m · Location captured from Safari/iOS';
-  if(actionRow)actionRow.classList.add('hidden');
-  setLocationPermissionHelp(false);
+  const accepted=hasAcceptedGPS(clockLocation);
+  meta.textContent='GPS accuracy ±'+gpsAccuracyLabel(clockLocation.accuracy)+(accepted?' · Location accepted (maximum 50 m)':' · Not accepted. Enable Precise Location and retry (maximum 50 m).');
+  setLocationPermissionHelp(!accepted);
 }
-const GPS_TARGET_ACCURACY_M=100;
+const GPS_MAX_ACCURACY_M=50;
+const GPS_TARGET_ACCURACY_M=GPS_MAX_ACCURACY_M;
+function hasAcceptedGPS(location){return !!location&&typeof location.accuracy==='number'&&Number.isFinite(location.accuracy)&&location.accuracy>=0&&location.accuracy<=GPS_MAX_ACCURACY_M}
+function gpsAccuracyLabel(accuracy){return Number(accuracy.toFixed(1))+' m'}
 function positionToClockLocation(position){
   if(!position||!position.coords)return null;
   const latitude=Number(position.coords.latitude);
   const longitude=Number(position.coords.longitude);
   const accuracy=Number(position.coords.accuracy);
-  if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||!Number.isFinite(accuracy))return null;
+  if(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180||!Number.isFinite(accuracy)||accuracy<0)return null;
   return {
     latitude,
     longitude,
@@ -115,7 +118,7 @@ function collectAccuratePosition({force=false,onProgress}={}){
     },12000);
     watchId=navigator.geolocation.watchPosition(position=>{
       const accuracy=Number(position.coords?.accuracy);
-      if(!Number.isFinite(accuracy))return;
+      if(!positionToClockLocation(position))return;
       if(!best||accuracy<Number(best.coords?.accuracy))best=position;
       if(typeof onProgress==='function')onProgress(best,accuracy);
       if(accuracy<=GPS_TARGET_ACCURACY_M)finish(resolve,position);
@@ -134,6 +137,7 @@ async function captureClockLocation({silent=false,force=false}={}){
   if(isDesktopClockBlocked()){clockLocation=null;renderClockLocation();return null}
   const input=$('#clockLocation'),meta=$('#clockLocationMeta'),actionRow=$('#locationActionRow'),helpBtn=$('#locationPermissionHelpBtn'),help=$('#locationPermissionHelp'),frame=$('#clockLocationMap');
   const requestId=++clockLocationRequestSeq;
+  clockLocation=null;
   if(input)input.value='Getting current location...';
   if(meta)meta.textContent='Please allow Location permission. This is required for Clock.';
   if(actionRow)actionRow.classList.add('hidden');
@@ -164,7 +168,7 @@ async function captureClockLocation({silent=false,force=false}={}){
         }
         const bestAccuracy=Number(best?.coords?.accuracy);
         if(meta&&Number.isFinite(bestAccuracy)){
-          meta.textContent='GPS accuracy ±'+Math.round(bestAccuracy)+' m · Location received · Checking for a better GPS sample...';
+          meta.textContent='GPS accuracy ±'+gpsAccuracyLabel(bestAccuracy)+' · Location received · Checking for a better GPS sample...';
         }
       }
     });
@@ -189,12 +193,11 @@ async function captureClockLocation({silent=false,force=false}={}){
   }
 }
 async function ensureFreshClockLocation(){
-  const capturedMs=clockLocation?Date.parse(clockLocation.capturedAt):0;
-  if(!clockLocation || !Number.isFinite(capturedMs) || Date.now()-capturedMs>2*60*1000){
-    await captureClockLocation({silent:false});
-  }
-  if(!clockLocation)throw new Error('Location access is required to clock in/out. Please enable Location permission.');
-  return clockLocation;
+  // Always obtain a new GPS fix at Save, even if a previous fix was accurate.
+  const fresh=await captureClockLocation({silent:true,force:true});
+  if(!fresh||fresh!==clockLocation)throw new Error('Location access is required to clock in/out. Please enable Location permission and retry.');
+  if(!hasAcceptedGPS(fresh))throw new Error('GPS accuracy is too low for Clock. Enable Precise Location and retry (maximum 50 m).');
+  return fresh;
 }
 function dataUrlBytes(dataUrl){
   const base64=String(dataUrl||'').split(',')[1]||'';
@@ -573,15 +576,16 @@ async function saveClock(){
     const intendedMode=adjustment;
     if(!capturedClockImage) throw new Error('Clock Image is required. Please take a live photo.');
     if(capturedClockImage.size>8*1024*1024) throw new Error('Clock Image must be 8 MB or smaller');
-    await ensureFreshClockLocation();
     btn.disabled=true;btn.classList.add('loading');
+    const verifiedLocation=await ensureFreshClockLocation();
     const staffCode=$('#clockStaffName').value.trim();
     if(!staffCode) throw new Error('Please select Staff Name.');
     // Refresh before saving, but do not reject from a stale/failed browser context.
     // The POST reads and validates the latest source records under the staff lock.
     await loadClockContext({preserveSelection:true,quiet:true});
     if(selectedType!==intendedType||adjustment!==intendedMode)throw new Error('Clock Type or Adjustment changed. Please review and save again.');
-    const payload={staffCode,type:intendedType,date:$('#clockDate').value,time:$('#clockTime').value,adjustment,remarks:$('#clockRemarks').value.trim(),captureSource:'camera',image:capturedClockImage,location:clockLocation};
+    if(verifiedLocation!==clockLocation||!hasAcceptedGPS(verifiedLocation))throw new Error('Location changed. Please retry Save.');
+    const payload={staffCode,type:intendedType,date:$('#clockDate').value,time:$('#clockTime').value,adjustment,remarks:$('#clockRemarks').value.trim(),captureSource:'camera',image:capturedClockImage,location:verifiedLocation};
     const j=await api('/api/clock',{method:'POST',body:JSON.stringify(payload)});
     clearClockPhoto();
     clockLocation=null;

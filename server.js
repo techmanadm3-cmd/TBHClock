@@ -218,6 +218,7 @@ async function loadScheduleRules() { return rowsToObjects(await cached('schedrul
 async function loadStaffSchedule() { return rowsToObjects(await cached('staffsched', 60, () => sheets.get('HR_StaffSchedule!A1:J1000'))); }
 
 function ymdToDmyLocal(ymd){return ymdToDmy(ymd)}
+const GPS_MAX_ACCURACY_M=50;
 function normalizeClockLocation(location, nowMs=Date.now()) {
   if(!location || typeof location!=='object') throw new Error('Location is required. Please enable Location permission.');
   const latitude=Number(location.latitude);
@@ -225,9 +226,10 @@ function normalizeClockLocation(location, nowMs=Date.now()) {
   const accuracy=Number(location.accuracy);
   const capturedAt=String(location.capturedAt||'').trim();
   const capturedMs=Date.parse(capturedAt);
-  if(!Number.isFinite(latitude)||latitude < -90||latitude > 90) throw new Error('Invalid latitude received from device.');
-  if(!Number.isFinite(longitude)||longitude < -180||longitude > 180) throw new Error('Invalid longitude received from device.');
-  if(!Number.isFinite(accuracy)||accuracy < 0) throw new Error('Invalid GPS accuracy received from device.');
+  if(typeof location.latitude!=='number'||!Number.isFinite(latitude)||latitude < -90||latitude > 90) throw new Error('Invalid latitude received from device.');
+  if(typeof location.longitude!=='number'||!Number.isFinite(longitude)||longitude < -180||longitude > 180) throw new Error('Invalid longitude received from device.');
+  if(typeof location.accuracy!=='number'||!Number.isFinite(accuracy)||accuracy < 0) throw new Error('Invalid GPS accuracy received from device.');
+  if(accuracy>GPS_MAX_ACCURACY_M){const e=new Error('GPS accuracy is too low for Clock. Enable Precise Location and retry (maximum 50 m).');e.code='LOCATION_ACCURACY_LOW';throw e}
   if(!Number.isFinite(capturedMs)) throw new Error('Invalid Location capture time.');
   if(capturedMs > nowMs + 2*60*1000 || nowMs - capturedMs > 10*60*1000) throw new Error('Location is outdated. Please allow the app to capture your current location again.');
   return {latitude,longitude,accuracy,capturedAt:new Date(capturedMs).toISOString()};
