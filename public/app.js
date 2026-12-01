@@ -440,6 +440,7 @@ function showClockSuccess(result,payload){
 }
 function confirmClockSuccess(){
   $('#clockSuccessDialog').close();
+  applyClockDevicePolicy();
   const date=clockSuccessDate||todayMY();
   clockSuccessDate='';
   resetClock({refreshLocation:false});
