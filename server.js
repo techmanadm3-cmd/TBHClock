@@ -211,7 +211,7 @@ async function resolveUser(req){
   return staffUser(staff,session.email);
 }
 
-async function loadStaff() { return rowsToObjects(await cached('staff', 60, () => sheets.get('Staff!A:AJ'))); }
+async function loadStaff() { return rowsToObjects(await cached('staff', 60, () => sheets.get('Staff!A:AI'))); }
 async function loadClock() { return rowsToObjects(await cached('clock', CACHE_SECONDS, () => sheets.get('Clock!A:T'))); }
 async function loadOT() { return rowsToObjects(await cached('ot', CACHE_SECONDS, () => sheets.get('OT!A:Y'))); }
 async function loadDateDim() { return rowsToObjects(await cached('datedim', 3600, () => sheets.get('DateDim!A1:D1281'))); }
@@ -541,7 +541,7 @@ async function routeApi(req, res, url) {
       return json(res,400,{error:'Join Date must use DD/MM/YYYY or YYYY-MM-DD.'});
     }
 
-    const rawRows=await sheets.get('Staff!A:AJ');
+    const rawRows=await sheets.get('Staff!A:AI');
     const headers=rawRows[0]||[];
     const keyIndex=headers.indexOf('Key');
     const rowIndex=rawRows.findIndex((row,index)=>index>0&&String(row[keyIndex]||'').trim()===staffCode);
@@ -603,7 +603,7 @@ async function routeApi(req, res, url) {
     const status=String(body.status||'Active').trim();
     const joinDate=String(body.joinDate||'').trim();
 
-    const rawRows=await sheets.get('Staff!A:AJ');
+    const rawRows=await sheets.get('Staff!A:AI');
     const staffRows=rowsToObjects(rawRows);
     const editorStaff=staffRows.find(s=>String(s.Key||'').trim()===String(user.staffCode||'').trim())||{};
     if(!canEditStaffRecord(user,editorStaff,null)){
@@ -647,7 +647,7 @@ async function routeApi(req, res, url) {
       'Reporting To':manager
     };
     const row=headers.map(header=>Object.prototype.hasOwnProperty.call(valuesByHeader,header)?valuesByHeader[header]:'');
-    await sheets.append('Staff!A:AJ',row);
+    await sheets.append('Staff!A:AI',row);
     cache.delete('staff');
 
     return json(res,200,{
@@ -780,7 +780,7 @@ async function routeApi(req, res, url) {
       const sheetRow=rowIndex+1;
       const headers=rawRows[0]||[];
       const rawRecord=Object.fromEntries(headers.map((header,index)=>[String(header||''),rawRows[rowIndex]?.[index]||'']));
-      const staffRows=rowsToObjects(await sheets.get('Staff!A:AJ'));
+      const staffRows=rowsToObjects(await sheets.get('Staff!A:AI'));
       const staffByKey=new Map(staffRows.map(s=>[String(s.Key||''),s]));
       const [scheduleAssignments,scheduleRules]=await Promise.all([loadStaffSchedule(),loadScheduleRules()]);
       const approverStaff=staffByKey.get(String(user.staffCode||''))||{};
@@ -852,7 +852,7 @@ async function routeApi(req, res, url) {
 
       const headers=rawRows[0]||[];
       const rawRecord=Object.fromEntries(headers.map((header,index)=>[String(header||''),rawRows[rowIndex]?.[index]||'']));
-      const staffRows=rowsToObjects(await sheets.get('Staff!A:AJ'));
+      const staffRows=rowsToObjects(await sheets.get('Staff!A:AI'));
       const staffByKey=new Map(staffRows.map(s=>[String(s.Key||''),s]));
       const approverStaff=staffByKey.get(String(user.staffCode||''))||{};
 

@@ -225,7 +225,7 @@ assert(server.includes("return json(res,403,{error:'You are not allowed to edit 
 assert(server.includes("const requiredHeaders=['Staff Name','Department1','Permission1','Status','Join Date','Job Title','Reporting To']"), 'Staff update safe editable columns including Permission missing');
 assert(server.includes("['Permission1',permission]"), 'Staff update Permission write missing');
 assert(server.includes("await sheets.update(`Staff!${column}${sheetRow}`,[value])"), 'Staff update must write to the original Staff row');
-assert(server.includes("await sheets.append('Staff!A:AJ',row)"), 'Add Staff must append a new Staff row');
+assert(server.includes("await sheets.append('Staff!A:AI',row)"), 'Add Staff must append a new Staff row');
 assert(server.includes("Permission1:permission")&&server.includes("Permission:'STAFF'"), 'New Staff web role must not implicitly grant approval authority');
 assert(server.includes("cache.delete('staff')"), 'Staff cache must refresh after add/edit');
 assert(server.includes("url.pathname === '/api/staff-list'"), 'Standalone Staff API endpoint missing');
@@ -422,3 +422,5 @@ assert(server.includes('verifyClockForm(body.formToken,user,APP_SECRET,submitted
 console.log('Clock Form expiration UI and server gate PASS');
 
 assert(html.includes('>03:00</strong>')&&html.includes('Save within 3 minutes.')&&app.includes('ttl!==180000')&&app.includes('Save within 3 minutes.'),'Clock expiry must consistently use 3 minutes');
+
+assert(!server.includes('Staff!A:AJ')&&server.includes("sheets.get('Staff!A:AI')")&&server.includes("sheets.append('Staff!A:AI',row)"),'Staff source must match the 35-column grid ending at AI');
