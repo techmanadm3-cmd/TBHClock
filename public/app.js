@@ -88,8 +88,11 @@ const GPS_MAX_ACCURACY_M=50;
 const GPS_TARGET_ACCURACY_M=GPS_MAX_ACCURACY_M;
 function hasAcceptedGPS(location){return !!location&&typeof location.accuracy==='number'&&Number.isFinite(location.accuracy)&&location.accuracy>=0&&location.accuracy<=GPS_MAX_ACCURACY_M}
 function gpsAccuracyLabel(accuracy){return Number(accuracy.toFixed(1))+' m'}
-function positionToClockLocation(position){
+function positionToClockLocation(position,requestedAt=0){
   if(!position||!position.coords)return null;
+  // Never synthesize a fresh timestamp for an old or incomplete GPS sample.
+  const timestamp=position.timestamp;
+  if(typeof timestamp!=='number'||!Number.isFinite(timestamp)||timestamp<=0||timestamp<requestedAt-1000||timestamp>Date.now()+5000)return null;
   const latitude=Number(position.coords.latitude);
   const longitude=Number(position.coords.longitude);
   const accuracy=Number(position.coords.accuracy);
@@ -98,7 +101,7 @@ function positionToClockLocation(position){
     latitude,
     longitude,
     accuracy,
-    capturedAt:new Date(position.timestamp||Date.now()).toISOString()
+    capturedAt:new Date(timestamp).toISOString()
   };
 }
 function locationErrorMessage(error){
@@ -107,7 +110,17 @@ function locationErrorMessage(error){
   if(error&&error.code===3)return 'Location request timed out. Please retry.';
   return 'Unable to get current location. Please retry.';
 }
+async function clockLocationPermissionDenied(){
+  // The Permissions API is not available on every Safari version. The
+  // Geolocation error callback remains authoritative when unsupported.
+  try{
+    if(!navigator.permissions?.query)return false;
+    const status=await navigator.permissions.query({name:'geolocation'});
+    return status.state==='denied';
+  }catch{return false}
+}
 function collectAccuratePosition({force=false,onProgress}={}){
+  const requestedAt=Date.now();
   return new Promise((resolve,reject)=>{
     let settled=false,best=null,watchId=null;
     const cleanup=()=>{if(watchId!==null&&navigator.geolocation)navigator.geolocation.clearWatch(watchId);clearTimeout(timer)};
@@ -118,7 +131,7 @@ function collectAccuratePosition({force=false,onProgress}={}){
     },12000);
     watchId=navigator.geolocation.watchPosition(position=>{
       const accuracy=Number(position.coords?.accuracy);
-      if(!positionToClockLocation(position))return;
+      if(settled||!positionToClockLocation(position,requestedAt))return;
       if(!best||accuracy<Number(best.coords?.accuracy))best=position;
       if(typeof onProgress==='function')onProgress(best,accuracy);
       if(accuracy<=GPS_TARGET_ACCURACY_M)finish(resolve,position);
@@ -129,8 +142,11 @@ function collectAccuratePosition({force=false,onProgress}={}){
     },{
       enableHighAccuracy:true,
       timeout:10000,
-      maximumAge:force?0:15000
+      maximumAge:0
     });
+    // Do not delay the user-gesture geolocation request for this optional check.
+    clockLocationPermissionDenied().then(denied=>{if(denied)finish(reject,{code:1})});
+    if(settled&&watchId!==null)navigator.geolocation.clearWatch(watchId);
   });
 }
 async function captureClockLocation({silent=false,force=false}={}){
@@ -172,6 +188,7 @@ async function captureClockLocation({silent=false,force=false}={}){
         }
       }
     });
+    if(await clockLocationPermissionDenied())throw {code:1};
     if(requestId!==clockLocationRequestSeq)return null;
     clockLocation=positionToClockLocation(position);
     if(!clockLocation)throw new Error('Invalid location received from device.');
@@ -584,6 +601,7 @@ async function saveClock(){
     // The POST reads and validates the latest source records under the staff lock.
     await loadClockContext({preserveSelection:true,quiet:true});
     if(selectedType!==intendedType||adjustment!==intendedMode)throw new Error('Clock Type or Adjustment changed. Please review and save again.');
+    if(await clockLocationPermissionDenied()){invalidateClockLocation();throw new Error('Location permission was denied. Please enable Location and retry.');}
     if(verifiedLocation!==clockLocation||!hasAcceptedGPS(verifiedLocation))throw new Error('Location changed. Please retry Save.');
     const payload={staffCode,type:intendedType,date:$('#clockDate').value,time:$('#clockTime').value,adjustment,remarks:$('#clockRemarks').value.trim(),captureSource:'camera',image:capturedClockImage,location:verifiedLocation};
     const j=await api('/api/clock',{method:'POST',body:JSON.stringify(payload)});
@@ -603,11 +621,33 @@ function resetClock({refreshLocation=true}={}){
 }
 function cancelClock(){resetClock({refreshLocation:false});setView('report')}
 
+let clockLocationNeedsRefresh=false;
+function invalidateClockLocation(){
+  clockLocationRequestSeq++;
+  clockLocation=null;
+  hideClockMap();
+  if(!isDesktopClockBlocked()){
+    $('#clockLocation').value='Location needs refresh';
+    $('#clockLocationMeta').textContent='Current GPS is required. Please retry Location.';
+    setLocationPermissionHelp(true);
+  }
+}
+function suspendClockLocation(){
+  if(!currentUser||$('#clockView').classList.contains('hidden')||isDesktopClockBlocked())return;
+  clockLocationNeedsRefresh=true;
+  invalidateClockLocation();
+}
+function resumeClockLocation(){
+  if(!clockLocationNeedsRefresh||document.hidden||!currentUser||$('#clockView').classList.contains('hidden')||isDesktopClockBlocked()||clockSaveInFlight||$('#clockSuccessDialog').open)return;
+  clockLocationNeedsRefresh=false;
+  captureClockLocation({silent:true,force:true});
+}
+
 function canUseApprovalClient(){return !!currentUser?.canOpenApproval}
 function setView(view){
   if(view==='approval'&&!canUseApprovalClient())view='report';
   if(view!=='report'){reportRequestSeq++;reportPanel='';}
-  if(view!=='clock')stopClockCamera();
+  if(view!=='clock'){stopClockCamera();clockLocationRequestSeq++;clockLocation=null;clockLocationNeedsRefresh=false;hideClockMap();}
   $('#clockView').classList.toggle('hidden',view!=='clock');
   $('#reportView').classList.toggle('hidden',view!=='report');
   $('#staffView').classList.toggle('hidden',view!=='staff');
@@ -619,7 +659,10 @@ function setView(view){
   closeMenu();
   if(view==='clock'){
     refreshClockOnResume({preserveSelection:false});
-    if(!isDesktopClockBlocked()&&!clockLocation)captureClockLocation({silent:true});
+    if(!isDesktopClockBlocked()){
+      clockLocationNeedsRefresh=false;
+      captureClockLocation({silent:true,force:true});
+    }
   }
   if(view==='report'){showReportMenu();loadReport()}
   if(view==='staff'){reportPanel='staff';loadStaffList()}
@@ -1275,6 +1318,9 @@ document.addEventListener('click',e=>{
 });
 window.addEventListener('resize',()=>{if(!isMobile()){$('#sidebar').classList.remove('open');$('#scrim').classList.add('hidden');applySavedSidebarState()}else{document.body.classList.remove('sidebar-collapsed')}applyClockDevicePolicy()});
 window.addEventListener('pagehide',stopClockCamera);
+window.addEventListener('pagehide',suspendClockLocation);
+window.addEventListener('pageshow',resumeClockLocation);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendClockLocation();else resumeClockLocation()});
 window.addEventListener('pageshow',()=>{refreshTodayDate();refreshClockOnResume()});
 window.addEventListener('focus',()=>{refreshTodayDate();refreshClockOnResume()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshTodayDate();refreshClockOnResume()}});

@@ -29,3 +29,37 @@ vm.runInContext(section(app,'const GPS_MAX_ACCURACY_M=50;','function positionToC
  assert.equal(calls.length,5);assert(calls.every(x=>x.force===true));
  console.log('GPS exact 50m boundary, backend rejection, fresh Save capture and no geofence PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+assert.throws(()=>test({...base,capturedAt:new Date(now-121000).toISOString()}),/outdated/);
+const liveNow=Date.now();
+const sample={coords:{latitude:5.4,longitude:100.3,accuracy:5},timestamp:liveNow};
+const timerFns=[];
+let callback,failCallback,options,cleared=[],permissionState='granted';
+const geo=vm.createContext({
+  navigator:{permissions:{query:async()=>({state:permissionState})},geolocation:{
+    watchPosition:(ok,fail,opts)=>{callback=ok;failCallback=fail;options=opts;return 1},
+    clearWatch:id=>cleared.push(id)
+  }},
+  setTimeout:fn=>{timerFns.push(fn);return timerFns.length},clearTimeout:()=>{}
+});
+vm.runInContext(section(app,'const GPS_MAX_ACCURACY_M=50;','async function captureClockLocation('),geo);
+geo.sample=sample;geo.liveNow=liveNow;
+assert.equal(vm.runInContext('positionToClockLocation({...sample,timestamp:undefined},liveNow)',geo),null);
+assert.equal(vm.runInContext('positionToClockLocation({...sample,timestamp:liveNow-15000},liveNow)',geo),null);
+assert.ok(vm.runInContext('positionToClockLocation(sample,liveNow)',geo));
+(async()=>{
+  let result=vm.runInContext('collectAccuratePosition()',geo);
+  assert.equal(options.maximumAge,0);
+  callback({...sample,timestamp:Date.now()-15000});
+  callback({...sample,timestamp:Date.now()});
+  assert.equal((await result).coords.accuracy,5);
+  permissionState='denied';
+  result=vm.runInContext('collectAccuratePosition()',geo);
+  await assert.rejects(result,e=>e.code===1);
+  permissionState='granted';
+  result=vm.runInContext('collectAccuratePosition()',geo);
+  failCallback({code:1});
+  await assert.rejects(result,e=>e.code===1);
+  assert(cleared.length>=3);
+  console.log('GPS cache, missing timestamp and denied permission rejection PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});

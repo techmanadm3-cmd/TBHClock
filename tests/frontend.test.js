@@ -114,7 +114,7 @@ assert(app.includes('navigator.geolocation.watchPosition'), 'GPS must collect mu
 assert(app.includes("setTimeout(()=>{"), 'GPS sampling timeout guard missing');
 assert(app.includes("if(best)return finish(resolve,best)"), 'GPS timeout must retain best sample for display; save validation separately enforces 50m');
 assert(app.includes("captureClockLocation({silent:true,force:true})"), 'Open Camera must force GPS from user gesture');
-assert(app.includes("maximumAge:force?0:15000"), 'Forced GPS refresh must bypass cached position');
+assert(app.includes("maximumAge:0")&&!app.includes("maximumAge:force?"), 'Every GPS request must bypass browser cache');
 assert(app.includes('clockLocationRequestSeq'), 'Stale GPS request protection missing');
 assert(app.includes('locationErrorMessage(error)'), 'Readable GPS failure state missing');
 assert(app.includes("Location received · Checking for a better GPS sample..."), 'GPS improvement status missing');
@@ -409,3 +409,9 @@ assert(html.includes('tabindex="-1" inert')&&html.includes('id="clockMapZoomIn"'
 assert(css.includes('pointer-events:none;user-select:none;margin:0'),'Map must prevent touch and mouse dragging');
 assert(app.includes('function zoomClockMap(direction)')&&app.includes('mapEmbedUrl(clockLocation.latitude,clockLocation.longitude)'),'Zoom must preserve the actual GPS center');
 console.log('Fixed GPS map center and zoom controls PASS');
+
+assert(app.includes('timestamp<requestedAt-1000')&&!app.includes('position.timestamp||Date.now()'),'GPS samples need actual fresh device timestamps');
+assert(app.includes('clockLocationPermissionDenied()'),'Explicit denied permission must block GPS');
+assert(app.includes('if(document.hidden)suspendClockLocation();else resumeClockLocation()'),'GPS must invalidate on background and refresh on return');
+assert(server.includes('nowMs - capturedMs > 2*60*1000'),'API must reject stale location within a shorter freshness window');
+console.log('Uncached GPS and permission revocation guards PASS');

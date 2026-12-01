@@ -231,7 +231,7 @@ function normalizeClockLocation(location, nowMs=Date.now()) {
   if(typeof location.accuracy!=='number'||!Number.isFinite(accuracy)||accuracy < 0) throw new Error('Invalid GPS accuracy received from device.');
   if(accuracy>GPS_MAX_ACCURACY_M){const e=new Error('GPS accuracy is too low for Clock. Enable Precise Location and retry (maximum 50 m).');e.code='LOCATION_ACCURACY_LOW';throw e}
   if(!Number.isFinite(capturedMs)) throw new Error('Invalid Location capture time.');
-  if(capturedMs > nowMs + 2*60*1000 || nowMs - capturedMs > 10*60*1000) throw new Error('Location is outdated. Please allow the app to capture your current location again.');
+  if(capturedMs > nowMs + 2*60*1000 || nowMs - capturedMs > 2*60*1000) throw new Error('Location is outdated. Please allow the app to capture your current location again.');
   return {latitude,longitude,accuracy,capturedAt:new Date(capturedMs).toISOString()};
 }
 function serializeClockLocation(location, nowMs=Date.now()) {
