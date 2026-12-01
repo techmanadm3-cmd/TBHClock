@@ -908,7 +908,7 @@ async function routeApi(req, res, url) {
     if(body.captureSource!=='camera') return json(res,400,{error:'Clock Image must be taken with the live camera.'});
     const form=verifyClockForm(body.formToken,user,APP_SECRET,submittedAt);
     if(!form)return json(res,409,{error:'Clock Form expired. Refresh Clock and retake the photo and location.',code:'CLOCK_FORM_EXPIRED'});
-    if(!clockFormEvidenceValid(form,body.image,body.location,submittedAt))return json(res,400,{error:'Please refresh Clock and retake the photo and location.',code:'CLOCK_FORM_EXPIRED'});
+    if(body.image?.formToken!==body.formToken||!clockFormEvidenceValid(form,body.image,body.location,submittedAt))return json(res,400,{error:'Please refresh Clock and retake the photo and location.',code:'CLOCK_FORM_EXPIRED'});
 
     const staffCode=AUTH_MODE==='sso'?String(user.staffCode||'').trim():String(body.staffCode||'').trim();
     if(!staffCode) return json(res,400,{error:'Please select Staff Name.'});

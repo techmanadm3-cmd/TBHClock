@@ -250,6 +250,8 @@ function clockFormRemaining(){
   return Math.max(0,Math.min(clockForm.deadlinePerf-performance.now(),clockForm.deadlineWall-Date.now()));
 }
 function clockFormActive(){return !!clockForm&&clockFormRemaining()>0&&!clockFormLoading}
+function clockServerNow(){return clockFormActive()?new Date(clockForm.issuedAt+Math.max(0,performance.now()-clockForm.receivedPerf)):new Date()}
+function syncNormalClockTime(){if(adjustment==='No'){const now=clockServerNow();$('#clockDate').value=todayMY(now);$('#clockTime').value=timeMY(now)}}
 function clearClockFormEvidence(){
   clearClockPhoto();
   clockLocationRequestSeq++;
@@ -277,6 +279,7 @@ function updateClockFormExpiry(){
   if(blocked)return;
   if(clockForm&&clockFormRemaining()<=0){expireClockForm();return}
   const active=clockFormActive(),seconds=Math.ceil(clockFormRemaining()/1000);
+  if(active)syncNormalClockTime();
   panel.classList.toggle('warning',active&&seconds<=60);
   panel.classList.toggle('expired',!active&&!clockFormLoading);
   $('#clockFormExpiryTitle').textContent=clockFormLoading?'Getting Server Time...':active?'Remaining Time':'Clock Form Expired / Unavailable';
@@ -299,13 +302,10 @@ async function refreshClockForm(){
     if(epoch!==clockFormEpoch)return;
     const ttl=form.expiresAt-form.issuedAt;
     if(typeof form.token!=='string'||ttl!==300000)throw new Error('Invalid Clock Form response.');
-    clockForm={...form,deadlinePerf:startedPerf+ttl,deadlineWall:startedWall+ttl};
+    clockForm={...form,receivedPerf:performance.now(),deadlinePerf:startedPerf+ttl,deadlineWall:startedWall+ttl};
     clockFormLoading=false;
     if(!clockFormActive()){expireClockForm();return}
-    if(adjustment==='No'){
-      const issued=new Date(form.issuedAt);
-      $('#clockDate').value=todayMY(issued);$('#clockTime').value=timeMY(issued);
-    }
+    syncNormalClockTime();
     clockFormTimer=setInterval(updateClockFormExpiry,250);
     updateClockFormExpiry();
     refreshClockOnResume();
@@ -394,7 +394,7 @@ function captureClockPhoto(){
   const size=dataUrlBytes(dataUrl);
   if(size>8*1024*1024){toast('Clock Image must be 8 MB or smaller','error');return}
   if(form!==clockForm||!clockFormActive()){expireClockForm();return}
-  capturedClockImage={name:'clock-'+Date.now()+'.jpg',type:'image/jpeg',size,dataUrl,capturedAt:Math.min(form.expiresAt-1,form.issuedAt+300000-clockFormRemaining()),formToken:form.token};
+  capturedClockImage={name:'clock-'+Date.now()+'.jpg',type:'image/jpeg',size,dataUrl,capturedAt:Math.min(form.expiresAt-1,form.issuedAt+Math.max(0,performance.now()-form.receivedPerf)),formToken:form.token};
   $('#clockPhotoPreview').src=dataUrl;
   stopClockCamera();
   $('#cameraIdle').classList.add('hidden');
@@ -548,10 +548,7 @@ async function loadClockContext({preserveSelection=false,quiet=false}={}){
     updateClockStatus();
     return null;
   }
-  if(adjustment==='No'){
-    $('#clockDate').value=todayMY();
-    $('#clockTime').value=timeMY();
-  }
+  syncNormalClockTime();
   const date=$('#clockDate').value||todayMY(),time=$('#clockTime').value,mode=adjustment;
   clockContext=null;
   applyUsedTypes({preserveSelection:true});
@@ -573,7 +570,7 @@ let clockResumeRequest=null;
 function refreshClockOnResume({preserveSelection=true}={}){
   if(!currentUser||$('#app').classList.contains('hidden')||$('#clockView').classList.contains('hidden')||clockSaveInFlight||$('#clockSuccessDialog').open)return;
   $('#clockDate').max=todayMY();
-  if(adjustment==='No'){$('#clockDate').value=todayMY();$('#clockTime').value=timeMY()}
+  syncNormalClockTime();
   const key=[$('#clockStaffName').value,$('#clockDate').value,$('#clockTime').value,adjustment,preserveSelection].join('|');
   if(clockResumeRequest?.key===key&&clockResumeRequest.seq===clockContextRequestSeq)return;
   const request={key,seq:clockContextRequestSeq+1};
@@ -641,7 +638,7 @@ function applyClockMode(){
   $('#clockDate').disabled=!yes;
   $('#clockTime').disabled=!yes;
   $('#remarksRequiredMark').classList.toggle('hidden',!yes);
-  if(!yes){$('#clockDate').value=today;$('#clockTime').value=timeMY();$('#clockRemarks').value=''}
+  if(!yes){syncNormalClockTime();$('#clockRemarks').value=''}
 }
 let clockSaveInFlight=false,clockSuccessDate='';
 function showClockSuccess(result,payload){
@@ -672,8 +669,8 @@ async function saveClock(){
   try{
     if(isDesktopClockBlocked()) throw new Error('Clock In/Out is only available on mobile. Please use your phone.');
     const form=requireClockForm();
-    const today=todayMY();
-    if(adjustment==='No'){$('#clockDate').value=today;$('#clockTime').value=timeMY()}
+    const today=todayMY(clockServerNow());
+    syncNormalClockTime();
     if($('#clockDate').value>today) throw new Error('Future date is not allowed');
     if(adjustment==='Yes'&&!$('#clockRemarks').value.trim()) throw new Error('Remarks is required for Adjustment = Yes');
     if(adjustment==='No'&&$('#clockDate').value!==today) throw new Error('Past date is Adjustment only');
@@ -692,6 +689,7 @@ async function saveClock(){
     if(await clockLocationPermissionDenied()){invalidateClockLocation();throw new Error('Location permission was denied. Please enable Location and retry.');}
     if(requireClockForm()!==form)throw Object.assign(new Error('Clock Form changed. Please retake your photo and location.'),{code:'CLOCK_FORM_EXPIRED'});
     if(verifiedLocation!==clockLocation||!hasAcceptedGPS(verifiedLocation))throw new Error('Location changed. Please retry Save.');
+    syncNormalClockTime();
     const payload={staffCode,type:intendedType,date:$('#clockDate').value,time:$('#clockTime').value,adjustment,remarks:$('#clockRemarks').value.trim(),captureSource:'camera',image:capturedClockImage,location:verifiedLocation,formToken:form.token};
     const j=await api('/api/clock',{method:'POST',body:JSON.stringify(payload)});
     discardClockForm();
