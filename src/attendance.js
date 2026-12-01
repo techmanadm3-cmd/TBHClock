@@ -142,7 +142,7 @@ function pairShifts(events){
       }else active.events.push(e);
       continue;
     }
-    if(e.type==='Overnight Out'||(active?.out&&active.night&&e.type==='Out'&&e.date===active.out.date&&parseTime(e.time)<=12*60)){
+    if(active?.out&&active.night&&e.date===active.out.date&&(e.type==='Overnight Out'||(e.type==='Out'&&parseTime(e.time)<=12*60))){
       duplicateClosings.push(e);continue;
     }
     orphans.push(e);
@@ -155,11 +155,15 @@ function shiftAt(shifts,date,time){
   const shift=shifts.findLast(s=>s.in.at<=at);
   return shift&&isWithinShift(shift,{date,at})?shift:null;
 }
-function decision({type,date,time,events,paired,staff}){
+function clockIdentityRows(clockRows,staff){
+  const key=String(staff.Key||'').trim();
+  return clockRows.filter(r=>String(r['Staff Name']||'').trim()===key).map(r=>({date:normalizeDate(r.Date),type:TYPE_MAP.get(String(r.Type||'').trim().toLowerCase())})).filter(r=>r.date&&r.type);
+}
+function decision({type,date,time,identities,paired,staff}){
   const fail=(error,code='INVALID_CLOCK_SEQUENCE')=>({error,code});
   if(!CLOCK_TYPES.includes(type)||!date||!time)return fail('Invalid attendance date, time or type.');
   if(isBeforeJoinDate(staff,date))return fail('Clock date cannot be before your Join Date.','BEFORE_JOIN_DATE');
-  const same=events.find(e=>e.date===date&&e.type===type);
+  const same=identities.find(e=>e.date===date&&e.type===type);
   if(same)return fail('You have already recorded '+type+' for '+date+'. The existing calendar-date key permits only one of each Type.','DUPLICATE_CLOCK_TYPE');
   if(type==='In')return {error:'',code:''}; // historical Missing Out remains advisory; never fabricate a close.
   const target=shiftAt(paired.shifts,date,time);
@@ -181,7 +185,7 @@ function decision({type,date,time,events,paired,staff}){
 }
 function validateClockEvent({type,dateYmd,time,staff,clockRows}){
   const date=normalizeDate(dateYmd),t=normalizeTime(time),events=eventsForStaff(clockRows,staff);
-  return decision({type,date,time:t,events,paired:pairShifts(events),staff});
+  return decision({type,date,time:t,identities:clockIdentityRows(clockRows,staff),paired:pairShifts(events),staff});
 }
 function buildClockContext({dateYmd,time,staff,clockRows,dateDimRows=[],assignments=[],rules=[]}){
   const date=normalizeDate(dateYmd),t=normalizeTime(time)||'23:59:59',at=stamp(date,t);
@@ -195,11 +199,12 @@ function buildClockContext({dateYmd,time,staff,clockRows,dateDimRows=[],assignme
   const orphanOut=paired.orphans.find(e=>e.date===previousWorkDate&&e.type==='Out'&&e.at<=at);
   const previousOut=previous?(previous.out&&previous.out.at<=at?previous.out.time:''):(orphanOut?.time||'');
   const missingOut=!!previousWorkDate&&!previousOut;
-  const typeErrors=Object.fromEntries(CLOCK_TYPES.map(type=>[type,decision({type,date,time:t,events,paired,staff})]));
-  const usedTypes=[...new Set(events.filter(e=>e.date===date).map(e=>e.type))];
+  const identities=clockIdentityRows(clockRows,staff);
+  const typeErrors=Object.fromEntries(CLOCK_TYPES.map(type=>[type,decision({type,date,time:t,identities,paired,staff})]));
+  const usedTypes=[...new Set(identities.filter(e=>e.date===date).map(e=>e.type))];
   return {date,contextTime:t,staffCode:staff.Key,staffName:staff['Staff Name']||'',department:staff.Department1||'',joinDate:normalizeJoinDate(staff['Join Date']),
     beforeJoinDate:isBeforeJoinDate(staff,date),previousWorkDate,previousIn:previous?.in.time||'',previousOut,missingOut,
-    missingIn:!target,currentIn:target?.in.time||'',shiftDate:target?.date||'',shiftVariant:target?.night?'NIGHT':target?'NORMAL':'',
+    missingIn:!target||!!(target.date!==date&&target.out&&target.out.at<=at),currentIn:target?.in.time||'',shiftDate:target?.date||'',shiftVariant:target?.night?'NIGHT':target?'NORMAL':'',
     usedTypes,typeErrors,overnightSourceDate:shiftYmd(date,-1),overnightOutAllowed:!typeErrors['Overnight Out'].error};
 }
 function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[],scheduleRules=[],dateDimRows=[]}){
@@ -223,7 +228,7 @@ function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[
     const orphan=paired.orphans.filter(e=>e.date===dateYmd);
     const owned=shift?shift.events:orphan;
     const firstIn=shift?.in||null;
-    const selectedOut=shift?shift.out:(orphan.find(e=>e.type==='Out')||null);
+    const selectedOut=shift?shift.out:(orphan.find(e=>e.type==='Out'||e.type==='Overnight Out')||null);
     const find=t=>owned.find(e=>e.type===t)||null;
     const lunchOut=find('Lunch Out'),lunchIn=owned.find(e=>e.type==='Lunch In'&&lunchOut&&e.at>=lunchOut.at)||null;
     const night=!!shift?.night;

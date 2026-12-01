@@ -89,7 +89,7 @@ assert(server.includes("function buildClockKey(date,staffName,type)"), 'Clock ke
 assert(server.includes("return String(date||'')+String(staffName||'').trim()+String(type||'').trim();"), 'Clock key must be Date + Staff Name + Type with no separators');
 assert(server.includes("const uniqueKey=buildClockKey(date,staff.Key,body.type)"), 'Clock save must use Date + Staff Name + Type key');
 assert(server.includes("rowsToObjects(await sheets.get('Clock!A:T'))"), 'Duplicate validation must read fresh Clock data');
-assert(server.includes('withClockSaveLock(uniqueKey'), 'Duplicate validation must be save-lock protected');
+assert(server.includes("withClockSaveLock('clock-staff:'+staffCode"), 'Duplicate validation must be protected by staff-level lock');
 
 assert(html.includes('<label>Location <b>*</b></label>'), 'Required Location field must appear below Clock Image');
 assert(html.includes('id="clockLocationMap"'), 'Employee location map missing');

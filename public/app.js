@@ -336,7 +336,6 @@ async function loadClockStaffOptions(){
       select.disabled=true;
       select.classList.add('readonly','auth-staff-locked');
       $('#clockDepartment').value=currentUser.department||'';
-      await loadClockContext();
       return;
     }
     const result=await api('/api/staff-list');
@@ -383,11 +382,13 @@ async function loadClockContext({preserveSelection=false,quiet=false}={}){
     return null;
   }
 }
+let clockResumeRequest=null;
 function refreshClockOnResume(){
   if(!currentUser||$('#app').classList.contains('hidden')||$('#clockView').classList.contains('hidden')||clockSaveInFlight||$('#clockSuccessDialog').open)return;
   $('#clockDate').max=todayMY();
   if(adjustment==='No'){$('#clockDate').value=todayMY();$('#clockTime').value=timeMY()}
-  loadClockContext({preserveSelection:true,quiet:true});
+  if(clockResumeRequest)return;
+  clockResumeRequest=loadClockContext({preserveSelection:true,quiet:true}).finally(()=>{clockResumeRequest=null});
 }
 function updateClockStatus(){
   const field=$('#clockCheckStatus'),label=$('#clockCheckLabel'),wrap=$('#clockCheckWrap'),note=$('#clockCheckNote');
@@ -404,7 +405,9 @@ function updateClockStatus(){
     const missing=!!clockContext?.missingIn;
     field.value=clockContext?(missing?'Yes':'No'):'';
     note.textContent=missing?'Please make adjustment for today In.':'';
-    note.classList.toggle('hidden',!missing);
+    const error=clientClockSequenceError(selectedType);
+    if(!missing&&error)note.textContent=error;
+    note.classList.toggle('hidden',!missing&&!error);
   }else{
     label.classList.add('hidden');wrap.classList.add('hidden');
     field.value='';note.textContent='';note.classList.add('hidden');
@@ -440,7 +443,7 @@ function setAdjustment(value){
   adjustment=value;
   $$('#adjustment button').forEach(b=>b.classList.toggle('selected',b.dataset.value===value));
   applyClockMode();
-  if(currentUser)loadClockContext({preserveSelection:true});
+  if(currentUser&&!$('#clockView').classList.contains('hidden'))loadClockContext({preserveSelection:true});
 }
 function applyClockMode(){
   const yes=adjustment==='Yes',today=todayMY();
@@ -483,6 +486,7 @@ async function saveClock(){
     if(adjustment==='Yes'&&!$('#clockRemarks').value.trim()) throw new Error('Remarks is required for Adjustment = Yes');
     if(adjustment==='No'&&$('#clockDate').value!==today) throw new Error('Past date is Adjustment only');
     const intendedType=selectedType;
+    const intendedMode=adjustment;
     if(!capturedClockImage) throw new Error('Clock Image is required. Please take a live photo.');
     if(capturedClockImage.size>8*1024*1024) throw new Error('Clock Image must be 8 MB or smaller');
     await ensureFreshClockLocation();
@@ -492,6 +496,7 @@ async function saveClock(){
     // Refresh before saving, but do not reject from a stale/failed browser context.
     // The POST reads and validates the latest source records under the staff lock.
     await loadClockContext({preserveSelection:true,quiet:true});
+    if(selectedType!==intendedType||adjustment!==intendedMode)throw new Error('Clock Type or Adjustment changed. Please review and save again.');
     const payload={staffCode,type:intendedType,date:$('#clockDate').value,time:$('#clockTime').value,adjustment,remarks:$('#clockRemarks').value.trim(),captureSource:'camera',image:capturedClockImage,location:clockLocation};
     const j=await api('/api/clock',{method:'POST',body:JSON.stringify(payload)});
     clearClockPhoto();

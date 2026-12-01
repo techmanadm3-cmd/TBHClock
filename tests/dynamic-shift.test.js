@@ -94,3 +94,8 @@ assert.equal(daily('2026-12-01',unfinished).clockIn,'07:39:00');
 assert.equal(context('2026-12-01','07:38',unfinished).missingOut,true);
 assert.equal(pairShifts(eventsForStaff(unfinished,staff)).shifts[0].out,null);
 console.log('Dynamic Shift, legacy pairing, durations, transitions, weekend/PH, Join Date and key guards PASS');
+
+assert.equal(verdict('Lunch Out','2026-12-01','01:00',[...missingPair,event('1/12/2026','invalid-time','Lunch Out')]).code,'DUPLICATE_CLOCK_TYPE','malformed time cannot bypass existing calendar key');
+assert.equal(daily('2026-12-01',[event('1/12/2026','06:00','Overnight Out')]).status,'Missing In','orphan closing record remains visible');
+assert.equal(context('2026-12-01','09:00',legacy).missingIn,true,'closed previous shift is not a new open shift');
+console.log('Invalid historical time duplicate and orphan guards PASS');
