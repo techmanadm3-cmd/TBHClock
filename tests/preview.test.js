@@ -35,3 +35,23 @@ const run=o=>resolvePreview({...args,...o});
   assert.equal(admin.staffCode,'ADMIN');assert.equal(admin.email,'techmanstudies@gmail.com');
   console.log('Preview authorization, role scope, read-only route allowlist and exit PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// Execute the actual frontend role/preview functions against each selected role.
+const fs=require('fs'),vm=require('vm');
+const source=fs.readFileSync(require('path').join(__dirname,'../public/app.js'),'utf8').replace(/\r\n/g,'\n');
+const start=source.indexOf('function canEditStaffClient('),end=source.indexOf('function openStaffEditor(',start);
+assert.ok(start>=0&&end>start);
+const elements=new Map();
+const ctx=vm.createContext({currentUser:{permission:'TOP',preview:true},$:id=>{if(!elements.has(id))elements.set(id,{classList:{toggle(name,value){this[name]=value}},disabled:false,title:'',textContent:''});return elements.get(id)}});
+vm.runInContext(source.slice(start,end),ctx);
+for(const role of ['TOP','HOD','STAFF']){
+  for(const preview of [true,false]){
+    ctx.currentUser={permission:role,preview};
+    assert.equal(vm.runInContext('canEditStaffClient()',ctx),role==='TOP');
+    assert.equal(vm.runInContext('canWriteStaffClient()',ctx),role==='TOP'&&!preview);
+    vm.runInContext('setStaffEditorEnabled(canEditStaffClient())',ctx);
+    assert.equal(elements.get('#saveStaffEditBtn').classList.hidden,role!=='TOP');
+    assert.equal(elements.get('#saveStaffEditBtn').disabled,preview);
+  }
+}
+console.log('TOP preview Add/Edit UI parity and disabled Save PASS');

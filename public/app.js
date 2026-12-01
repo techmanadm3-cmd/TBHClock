@@ -868,7 +868,11 @@ function renderStaff(){
   if(!$('#staffRows').innerHTML)$('#staffRows').innerHTML='<tr><td colspan="7" class="empty-cell">No staff records</td></tr>';
 }
 function canEditStaffClient(item){
-  return !currentUser?.preview&&String(currentUser?.permission||'').trim().toUpperCase()==='TOP';
+  // UI visibility follows the selected staff role, not the preview safety lock.
+  return String(currentUser?.permission||'').trim().toUpperCase()==='TOP';
+}
+function canWriteStaffClient(){
+  return canEditStaffClient()&&!currentUser?.preview;
 }
 function setStaffEditorEnabled(enabled){
   ['staffEditName','staffEditDepartment','staffEditPosition','staffEditPermission','staffEditStatus','staffEditJoinDate'].forEach(id=>{
@@ -877,7 +881,10 @@ function setStaffEditorEnabled(enabled){
     el.classList.toggle('readonly',!enabled);
   });
   $('#saveStaffEditBtn').classList.toggle('hidden',!enabled);
-  $('#staffEditReadonlyNote').classList.toggle('hidden',enabled);
+  $('#saveStaffEditBtn').disabled=!!currentUser?.preview;
+  $('#saveStaffEditBtn').title=currentUser?.preview?'Preview is read-only.':'';
+  $('#staffEditReadonlyNote').textContent=currentUser?.preview&&enabled?'Preview only — changes cannot be saved.':'You can view this staff record, but your role cannot edit it.';
+  $('#staffEditReadonlyNote').classList.toggle('hidden',enabled&&!currentUser?.preview);
 }
 function openStaffEditor(staffCode){
   const item=(staffData||[]).find(x=>String(x.staffCode||'')===String(staffCode||''));
@@ -929,7 +936,7 @@ function closeStaffEditor(){
   $('#staffEditModal').classList.add('hidden');
 }
 async function saveStaffEditor(){
-  if(!canEditStaffClient()){toast('Staff editing is not allowed in this view.','error');return}
+  if(!canWriteStaffClient()){toast('Staff editing is not allowed in this view.','error');return}
   if(!staffEditCurrent)return;
   const button=$('#saveStaffEditBtn');
   const payload={
@@ -1062,13 +1069,13 @@ function approvalActionAttrs(x){
 function lateApprovalActions(x){
   const status=String(x.approval||'').trim();
   if(!approvalData.canApprove||status&&status.toLowerCase()!=='pending')return '—';
-  const attrs=approvalActionAttrs(x);
+  const attrs=approvalActionAttrs(x)+(currentUser?.preview?' disabled title="Preview is read-only."':'');
   return `<div class="approval-action-group"><button type="button" class="approval-action-btn approve" data-late-action="approve" ${attrs}>Approve</button><button type="button" class="approval-action-btn reject" data-late-action="reject" ${attrs}>Reject</button></div>`;
 }
 function adjustmentApprovalActions(x){
   const status=String(x.approval||'').trim();
   if(!approvalData.canApprove||status&&status.toLowerCase()!=='pending')return '—';
-  const attrs=approvalActionAttrs(x);
+  const attrs=approvalActionAttrs(x)+(currentUser?.preview?' disabled title="Preview is read-only."':'');
   return `<div class="approval-action-group"><button type="button" class="approval-action-btn approve" data-adjustment-action="approve" ${attrs}>Approve</button><button type="button" class="approval-action-btn reject" data-adjustment-action="reject" ${attrs}>Reject</button></div>`;
 }
 async function submitApprovalAction(button,kind){

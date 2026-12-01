@@ -214,7 +214,8 @@ assert(server.includes("if(!joinDate) return json(res,400,{error:'Join Date is r
 assert(app.includes("$('#addStaffBtn').onclick=openAddStaff"), 'Add Staff button action missing');
 assert(app.includes("$('#staffRows').addEventListener('click'"), 'Staff row click handler missing');
 assert(app.includes("$('#saveStaffEditBtn').onclick=saveStaffEditor"), 'Staff editor Save action missing');
-assert(app.includes("return !currentUser?.preview&&String(currentUser?.permission||'').trim().toUpperCase()==='TOP'"), 'Staff client edit permission must be TOP-only and not preview');
+assert(app.includes("return String(currentUser?.permission||'').trim().toUpperCase()==='TOP'"), 'Staff UI visibility must follow TOP role');
+assert(app.includes("return canEditStaffClient()&&!currentUser?.preview"), 'Staff write permission must exclude preview');
 assert(!app.includes("permission==='HOD'"), 'HOD must not retain Staff edit permission');
 assert(server.includes("url.pathname === '/api/staff-list/update'"), 'Staff update API endpoint missing');
 assert(server.includes("url.pathname === '/api/staff-list/create'"), 'Staff create API endpoint missing');
@@ -381,5 +382,8 @@ assert(server.includes("req.headers[PREVIEW_HEADER]!==undefined&&req.method!=='G
 assert(server.includes('const user=preview.user'),'Every scoped route must receive effective user');
 assert(app.includes("headers['x-tbh-preview-email']=target"),'Preview target must be attached to API calls');
 assert(app.includes('window.location.reload()'),'Role switching must clear previous-role DOM and in-flight requests');
-assert(server.includes("canApprove:!user.preview"),'Preview approval data must not offer mutation actions');
+assert(server.includes("canApprove:['TOP','HOD'].includes(approverPermission)")&&server.includes('readOnly:!!user.preview'),'Preview must preserve approval role visibility');
+assert(app.includes("$('#saveStaffEditBtn').disabled=!!currentUser?.preview"),'Preview Save must remain visible but disabled');
+assert(app.includes('if(!canWriteStaffClient())'),'Preview staff mutation must be blocked');
+assert(app.includes("currentUser?.preview?' disabled title="),'Preview approval actions must remain visible but disabled');
 console.log('Preview integration guards PASS');

@@ -724,7 +724,8 @@ async function routeApi(req, res, url) {
     return json(res,200,{
       late,
       adjustments,
-      canApprove:!user.preview&&['TOP','HOD'].includes(approverPermission)
+      canApprove:['TOP','HOD'].includes(approverPermission),
+      readOnly:!!user.preview
     });
   }
 
