@@ -521,3 +521,12 @@ body{background:#f3f6fb}
 
 .staff-table{min-width:960px}
 @media(max-width:760px){.staff-table{min-width:850px}}
+
+/* Map is display-only. Touches scroll the page; zoom uses the fixed GPS center. */
+.location-map-panel{position:relative;overflow:hidden;border-radius:12px;background:#eef3f7;touch-action:pan-y}
+.location-map-panel .location-map{display:block;pointer-events:none;user-select:none;margin:0}
+.location-map-zoom{position:absolute;top:7px;right:7px;display:flex;flex-direction:column;border:1px solid #c7d1dc;border-radius:7px;overflow:hidden;background:#fff;box-shadow:0 1px 5px #0002;z-index:1}
+.location-map-zoom button{width:36px;height:36px;min-height:36px;border:0;background:#fff;font-weight:800;font-size:23px;color:#122344;cursor:pointer;line-height:1;touch-action:manipulation}
+.location-map-zoom button+button{border-top:1px solid #d7e1ec}
+.location-map-zoom button:disabled{color:#a6afb9;cursor:default}
+.location-map-attribution{position:absolute;bottom:0;right:0;background:#fffffff2;padding:3px 5px;color:#31577a;font-size:10px;z-index:1}

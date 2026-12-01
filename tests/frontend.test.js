@@ -405,3 +405,8 @@ assert(server.includes('user.approvalPermission=approvalRole(user,staffRows)'), 
 assert(server.includes('return canApproveStaff(user,item.staffCode,staffRows)'), 'Approval record checks must use current Staff Master rather than web role');
 assert(!server.includes("['Permission',permission]"), 'Web Staff editor must not overwrite approval column H');
 console.log('Separate approval H and web I role guards PASS');
+
+assert(html.includes('tabindex="-1" inert')&&html.includes('id="clockMapZoomIn"')&&html.includes('id="clockMapZoomOut"'),'Map must be non-interactive except for external zoom controls');
+assert(css.includes('pointer-events:none;user-select:none;margin:0'),'Map must prevent touch and mouse dragging');
+assert(app.includes('function zoomClockMap(direction)')&&app.includes('mapEmbedUrl(clockLocation.latitude,clockLocation.longitude)'),'Zoom must preserve the actual GPS center');
+console.log('Fixed GPS map center and zoom controls PASS');

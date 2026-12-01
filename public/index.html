@@ -156,7 +156,14 @@
                 </ol>
               </div>
             </div>
-            <iframe id="clockLocationMap" class="location-map hidden" title="Current clock location map" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+            <div id="clockLocationMapPanel" class="location-map-panel hidden">
+              <iframe id="clockLocationMap" class="location-map" title="Current clock location map (fixed GPS center)" tabindex="-1" inert loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+              <div class="location-map-zoom" aria-label="Map zoom">
+                <button id="clockMapZoomIn" type="button" aria-label="Zoom in">+</button>
+                <button id="clockMapZoomOut" type="button" aria-label="Zoom out">−</button>
+              </div>
+              <a class="location-map-attribution" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+            </div>
           </div>
 
           <label>Adjustment <b>*</b></label>

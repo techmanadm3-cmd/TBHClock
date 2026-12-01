@@ -29,10 +29,32 @@ function isDesktopClockDevice(){
   const desktopUa=/(Windows NT|Macintosh|X11|CrOS)/i.test(ua);
   return desktopUa&&!mobileUa;
 }
-function mapEmbedUrl(latitude,longitude){
-  const lat=Number(latitude),lng=Number(longitude),pad=0.003;
+const CLOCK_MAP_PADS=[0.00025,0.0005,0.001,0.0015,0.003,0.006,0.012,0.024];
+let clockMapZoom=4;
+function mapEmbedUrl(latitude,longitude,zoom=clockMapZoom){
+  const lat=Number(latitude),lng=Number(longitude),pad=CLOCK_MAP_PADS[zoom];
   const bbox=[lng-pad,lat-pad,lng+pad,lat+pad].map(x=>x.toFixed(6)).join('%2C');
   return 'https://www.openstreetmap.org/export/embed.html?bbox='+bbox+'&layer=mapnik&marker='+lat.toFixed(6)+'%2C'+lng.toFixed(6);
+}
+function hideClockMap(){
+  const frame=$('#clockLocationMap');
+  if(frame)frame.removeAttribute('src');
+  $('#clockLocationMapPanel')?.classList.add('hidden');
+  clockMapZoom=4;
+}
+function renderClockMap(){
+  if(!clockLocation||isDesktopClockBlocked())return hideClockMap();
+  const frame=$('#clockLocationMap');
+  const url=mapEmbedUrl(clockLocation.latitude,clockLocation.longitude);
+  if(frame.getAttribute('src')!==url)frame.setAttribute('src',url);
+  $('#clockLocationMapPanel').classList.remove('hidden');
+  $('#clockMapZoomIn').disabled=clockMapZoom===0;
+  $('#clockMapZoomOut').disabled=clockMapZoom===CLOCK_MAP_PADS.length-1;
+}
+function zoomClockMap(direction){
+  if(!clockLocation||isDesktopClockBlocked())return;
+  clockMapZoom=Math.max(0,Math.min(CLOCK_MAP_PADS.length-1,clockMapZoom+direction));
+  renderClockMap();
 }
 function setLocationPermissionHelp(show){
   const actionRow=$('#locationActionRow'),helpBtn=$('#locationPermissionHelpBtn'),help=$('#locationPermissionHelp');
@@ -46,20 +68,17 @@ function renderClockLocation(){
   if(isDesktopClockBlocked()){
     input.value='Available when clocking on mobile';
     meta.textContent='Desktop view is read-only. Location is captured automatically on the employee phone.';
-    frame.removeAttribute('src');
-    frame.classList.add('hidden');
+    hideClockMap();
     if(actionRow)actionRow.classList.add('hidden');
     setLocationPermissionHelp(false);
     return;
   }
   if(!clockLocation){
-    frame.removeAttribute('src');
-    frame.classList.add('hidden');
+    hideClockMap();
     return;
   }
   input.value=clockLocation.latitude.toFixed(6)+', '+clockLocation.longitude.toFixed(6);
-  frame.src=mapEmbedUrl(clockLocation.latitude,clockLocation.longitude);
-  frame.classList.remove('hidden');
+  renderClockMap();
 
   meta.textContent='GPS accuracy ±'+Math.round(clockLocation.accuracy)+' m · Location captured from Safari/iOS';
   if(actionRow)actionRow.classList.add('hidden');
@@ -120,7 +139,7 @@ async function captureClockLocation({silent=false,force=false}={}){
   if(actionRow)actionRow.classList.add('hidden');
   if(helpBtn)helpBtn.classList.add('hidden');
   if(help)help.classList.add('hidden');
-  if(frame){frame.removeAttribute('src');frame.classList.add('hidden')}
+  if(frame)hideClockMap()
 
   if(!navigator.geolocation){
     if(requestId!==clockLocationRequestSeq)return null;
@@ -160,7 +179,7 @@ async function captureClockLocation({silent=false,force=false}={}){
     clockLocation=null;
     if(input)input.value='Location unavailable';
     if(meta)meta.textContent=locationErrorMessage(e);
-    if(frame){frame.removeAttribute('src');frame.classList.add('hidden')}
+    if(frame)hideClockMap()
     if(actionRow)actionRow.classList.remove('hidden');
     const helpRecommended=!!(e&&e.code===1);
     if(helpBtn)helpBtn.classList.toggle('hidden',!helpRecommended);
@@ -1176,6 +1195,8 @@ $('#openCameraBtn').onclick=openClockCamera;
 $('#capturePhotoBtn').onclick=captureClockPhoto;
 $('#cancelCameraBtn').onclick=()=>{stopClockCamera();$('#cameraIdle').classList.remove('hidden')};
 $('#retakePhotoBtn').onclick=()=>{clearClockPhoto();openClockCamera()};
+$('#clockMapZoomIn').onclick=()=>zoomClockMap(-1);
+$('#clockMapZoomOut').onclick=()=>zoomClockMap(1);
 $('#retryLocationBtn').onclick=()=>captureClockLocation({silent:false,force:true});
 $('#locationPermissionHelpBtn').onclick=()=>{
   const help=$('#locationPermissionHelp');
