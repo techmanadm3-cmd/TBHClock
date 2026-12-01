@@ -202,7 +202,7 @@ function clearClockPhoto(){
   if($('#uploadHint'))$('#uploadHint').textContent='Live camera only · required before Save';
 }
 function isDesktopClockBlocked(){
-  return isDesktopClockDevice();
+  return !!currentUser?.preview||isDesktopClockDevice();
 }
 function applyClockDevicePolicy(){
   const desktopBlocked=isDesktopClockBlocked();
@@ -221,7 +221,7 @@ function applyClockDevicePolicy(){
     $('#cameraPreviewWrap').classList.add('hidden');
     $('#cameraIdle').classList.remove('hidden');
     $('#uploadTitle').textContent='Clock Image';
-    $('#uploadHint').textContent='Unable to edit on desktop · use your phone to clock';
+    $('#uploadHint').textContent=currentUser?.preview?'Read-only staff preview':'Unable to edit on desktop · use your phone to clock';
   }else if(!capturedClockImage){
     $('#uploadTitle').textContent='Take Clock Photo';
     $('#uploadHint').textContent='Live camera only · required before Save';
@@ -230,6 +230,7 @@ function applyClockDevicePolicy(){
   return !desktopBlocked;
 }
 async function openClockCamera(){
+  if(currentUser?.preview){toast('Preview is read-only.','error');return}
   if(isDesktopClockBlocked()){toast('Clock In/Out is only available on mobile. Please use your phone.','error');return}
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Live camera is not available in this browser. Please use your phone camera.','error');return}
   try{
@@ -275,7 +276,48 @@ function captureClockPhoto(){
   $('#uploadTitle').textContent='Photo captured';
   $('#uploadHint').textContent=Math.max(1,Math.round(size/1024))+' KB · live camera';
 }
-async function api(url,opts={}){const r=await fetch(url,{headers:{'content-type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||`HTTP ${r.status}`);e.status=r.status;throw e}return j}
+let previewEmail='',realUser=null,previewSwitching=false;
+const PREVIEW_STORAGE='tbhhr-preview-email';
+async function api(url,opts={}){
+  const headers={'content-type':'application/json',...(opts.headers||{})};
+  const target=opts.previewTarget===undefined?previewEmail:opts.previewTarget;
+  if(target)headers['x-tbh-preview-email']=target;
+  const {previewTarget,...fetchOpts}=opts;
+  const r=await fetch(url,{...fetchOpts,headers,cache:'no-store'});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(j.error||`HTTP ${r.status}`);e.status=r.status;throw e}
+  return j;
+}
+function renderHeaderEmail(){
+  const input=$('#headerUserEmail');
+  input.value=currentUser?.email||'';
+  input.readOnly=!realUser?.canPreview;
+  input.classList.toggle('preview-editable',!input.readOnly);
+  input.classList.toggle('preview-active',!!currentUser?.preview);
+  input.title=input.readOnly?'Signed-in email':currentUser?.preview?'Read-only preview. Enter your own email to exit.':'Enter active Staff email and press Enter to preview.';
+  input.setAttribute('aria-label',input.title);
+}
+function readStoredPreview(){try{return sessionStorage.getItem(PREVIEW_STORAGE)||''}catch{return ''}}
+function storePreview(value){if(value)sessionStorage.setItem(PREVIEW_STORAGE,value);else sessionStorage.removeItem(PREVIEW_STORAGE)}
+async function switchPreview(){
+  if(!realUser?.canPreview||previewSwitching)return;
+  const input=$('#headerUserEmail'),target=input.value.trim().toLowerCase();
+  if(!target||!input.checkValidity()){renderHeaderEmail();toast('Enter a valid Staff email.','error');return}
+  if(target===currentUser?.email){renderHeaderEmail();return}
+  if(clockSaveInFlight){renderHeaderEmail();toast('Finish the current clock save before changing view.','error');return}
+  previewSwitching=true;input.disabled=true;
+  try{
+    // Verify the target with the real session before changing any view.
+    const next=target===realUser.email?'':target;
+    if(next)await api('/api/auth/me',{previewTarget:next});
+    storePreview(next);
+    // Reload clears all prior-role DOM, caches, modals and in-flight report requests.
+    stopClockCamera();
+    $('#app').classList.add('hidden');
+    window.location.reload();
+  }catch(e){renderHeaderEmail();toast(e.message,'error')}
+  finally{previewSwitching=false;input.disabled=false}
+}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function toast(msg,type='ok'){const el=$('#toast');el.textContent=msg;el.className=`toast ${type}`;clearTimeout(window.__toast);window.__toast=setTimeout(()=>el.classList.add('hidden'),3200)}
 function initials(name){return String(name||'T').trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase()}
@@ -295,7 +337,22 @@ async function init(){
     if(authMode==='sso'){
       try{
         const me=await api('/api/auth/me');
-        await showApp(me.user);
+        realUser=me.user;
+        const stored=realUser?.canPreview?readStoredPreview():'';
+        if(stored){
+          try{
+            const view=await api('/api/auth/me',{previewTarget:stored});
+            previewEmail=stored;
+            await showApp(view.user);
+          }catch(e){
+            previewEmail='';try{storePreview('')}catch{}
+            await showApp(realUser);
+            toast('Preview ended: '+e.message,'error');
+          }
+        }else{
+          try{storePreview('')}catch{}
+          await showApp(realUser);
+        }
       }catch(e){
         if(e.status===401||e.status===403){
           const params=new URLSearchParams(window.location.search);
@@ -314,7 +371,7 @@ async function init(){
 async function showApp(user){
   currentUser=user||PUBLIC_USER;
   $('[data-view="approval"]').classList.toggle('hidden',!canUseApprovalClient());
-  $('#headerUserEmail').textContent=currentUser.email||'';
+  renderHeaderEmail();
   const today=refreshTodayDate();
   $('#clockDate').value=today;
   $('#clockTime').value=timeMY();
@@ -478,6 +535,7 @@ function confirmClockSuccess(){
   setView('report');
 }
 async function saveClock(){
+  if(currentUser?.preview){toast('Preview is read-only.','error');return}
   if(clockSaveInFlight||$('#clockSuccessDialog').open)return;
   clockSaveInFlight=true;
   const btn=$('#saveClockBtn');
@@ -530,7 +588,7 @@ function setView(view){
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
   const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
-  $('#headerUserEmail').textContent=currentUser?.email||'';
+  renderHeaderEmail();
   closeMenu();
   if(view==='clock'){
     refreshClockOnResume({preserveSelection:false});
@@ -786,7 +844,7 @@ async function loadStaffList(){
     const result=await api('/api/staff-list');
     staffData=Array.isArray(result.items)?result.items:[];
     reportPanel='staff';
-    $('#addStaffBtn').classList.toggle('hidden',String(currentUser?.permission||'').trim().toUpperCase()!=='TOP');
+    $('#addStaffBtn').classList.toggle('hidden',!canEditStaffClient());
     renderStaff();
   }catch(e){toast(e.message,'error')}
 }
@@ -810,7 +868,7 @@ function renderStaff(){
   if(!$('#staffRows').innerHTML)$('#staffRows').innerHTML='<tr><td colspan="7" class="empty-cell">No staff records</td></tr>';
 }
 function canEditStaffClient(item){
-  return String(currentUser?.permission||'').trim().toUpperCase()==='TOP';
+  return !currentUser?.preview&&String(currentUser?.permission||'').trim().toUpperCase()==='TOP';
 }
 function setStaffEditorEnabled(enabled){
   ['staffEditName','staffEditDepartment','staffEditPosition','staffEditPermission','staffEditStatus','staffEditJoinDate'].forEach(id=>{
@@ -846,7 +904,7 @@ function openStaffEditor(staffCode){
   $('#staffEditModal').classList.remove('hidden');
 }
 function openAddStaff(){
-  if(String(currentUser?.permission||'').trim().toUpperCase()!=='TOP'){
+  if(!canEditStaffClient()){
     toast('Only TOP staff can add a new staff record.','error');
     return;
   }
@@ -871,6 +929,7 @@ function closeStaffEditor(){
   $('#staffEditModal').classList.add('hidden');
 }
 async function saveStaffEditor(){
+  if(!canEditStaffClient()){toast('Staff editing is not allowed in this view.','error');return}
   if(!staffEditCurrent)return;
   const button=$('#saveStaffEditBtn');
   const payload={
@@ -906,7 +965,7 @@ async function saveStaffEditor(){
     }
     closeStaffEditor();
     renderStaff();
-    $('#addStaffBtn').classList.toggle('hidden',String(currentUser?.permission||'').trim().toUpperCase()!=='TOP');
+    $('#addStaffBtn').classList.toggle('hidden',!canEditStaffClient());
     toast(staffEditMode==='add'?'Staff record added':'Staff record updated');
   }catch(e){toast(e.message,'error')}
   finally{button.disabled=false}
@@ -1013,6 +1072,7 @@ function adjustmentApprovalActions(x){
   return `<div class="approval-action-group"><button type="button" class="approval-action-btn approve" data-adjustment-action="approve" ${attrs}>Approve</button><button type="button" class="approval-action-btn reject" data-adjustment-action="reject" ${attrs}>Reject</button></div>`;
 }
 async function submitApprovalAction(button,kind){
+  if(currentUser?.preview){toast('Preview is read-only.','error');return}
   const action=kind==='late'?button.dataset.lateAction:button.dataset.adjustmentAction;
   const key=button.dataset.clockKey||'';
   const row=Number(button.dataset.clockRow||0);
@@ -1062,6 +1122,11 @@ function renderApprovals(){
   if(!$('#approvalRows').innerHTML)$('#approvalRows').innerHTML=`<tr><td colspan="${approvalTab==='late'?9:7}" class="empty-cell">No items</td></tr>`;
 }
 
+$('#headerUserEmail').addEventListener('keydown',e=>{
+  if(e.key==='Enter'){e.preventDefault();switchPreview()}
+  if(e.key==='Escape'){renderHeaderEmail();$('#headerUserEmail').blur()}
+});
+$('#headerUserEmail').addEventListener('blur',()=>{if(!previewSwitching)renderHeaderEmail()});
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;
 $$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));

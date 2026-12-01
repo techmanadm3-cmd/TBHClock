@@ -504,3 +504,10 @@ body{background:#f3f6fb}
 .clock-success-icon{margin:auto;display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:#e4f7ea;color:#16803c;font-size:32px;font-weight:800}
 .clock-success-dialog .btn{width:100%}
 @media(max-width:760px){.header-user-email{max-width:48%;font-size:11px}.header-copy .header-eyebrow{display:none}.topbar-left{gap:8px}.header-copy .app-title{font-size:19px}}
+
+/* Same top-right email slot; editable only for the verified preview administrator. */
+.header-user-email{width: min(310px,48%);border:1px solid transparent;background:transparent;font-family:inherit;padding:3px 5px;outline:none;border-radius:5px}
+.header-user-email[readonly]{cursor:default;user-select:text}
+.header-user-email.preview-editable{border-color:#ccd9e8;cursor:text}
+.header-user-email.preview-editable:focus{border-color:#2f68d8;box-shadow:0 0 0 2px #d9e7fb}
+.header-user-email.preview-active{border-color:#c98a24;color:#936019;background:#fff8e7}

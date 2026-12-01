@@ -24,7 +24,7 @@ assert(app.includes("let authMode='public'"), 'Auth mode client state missing');
 assert(app.includes("const config=await api('/api/auth/config')"), 'Auth config bootstrap missing');
 assert(app.includes("if(authMode==='sso')"), 'SSO client bootstrap missing');
 assert(app.includes("const me=await api('/api/auth/me')"), 'Trusted device auto-login check missing');
-assert(app.includes("$('#headerUserEmail').textContent=currentUser?.email||''"), 'Logged-in user email must show top-right');
+assert(app.includes("input.value=currentUser?.email||''"), 'Logged-in or preview email must show top-right');
 assert(app.includes("if(authMode==='sso'&&!currentUser?.public)"), 'Authenticated Clock identity lock missing');
 assert(app.includes("select.disabled=true"), 'Authenticated Clock Staff selector must be locked');
 assert(!app.includes('requestOtp')&&!app.includes('verifyOtp')&&!app.includes('/api/auth/request-otp'), 'OTP client flow must be removed');
@@ -43,7 +43,7 @@ assert(server.includes("findActiveStaffByEmail(await loadStaff(),email)"), 'SSO 
 assert(server.includes("String(staff?.Status||'').trim().toLowerCase()==='active'"), 'Active Staff whitelist guard missing');
 assert(server.includes("tbh_device="), 'Trusted device cookie missing');
 assert(server.includes("TRUSTED_DEVICE_DAYS*24*60*60"), 'Trusted device lifetime calculation missing');
-assert(server.includes("const user = await resolveUser(req);"), 'API trusted-device session gate missing');
+assert(server.includes("const actor = await resolveUser(req);"), 'API trusted-device session gate missing');
 assert(server.includes("if(!user) return json(res,401,{error:'Device setup required.'}"), 'Unauthenticated device access guard missing');
 assert(server.includes("AUTH_MODE==='sso'?String(user.staffCode||'').trim()"), 'Clock must lock to authenticated Staff in SSO mode');
 assert(!server.includes('nodemailer')&&!server.includes('SMTP_')&&!server.includes('request-otp')&&!server.includes('verify-otp'), 'OTP/SMTP server code must be removed');
@@ -214,7 +214,7 @@ assert(server.includes("if(!joinDate) return json(res,400,{error:'Join Date is r
 assert(app.includes("$('#addStaffBtn').onclick=openAddStaff"), 'Add Staff button action missing');
 assert(app.includes("$('#staffRows').addEventListener('click'"), 'Staff row click handler missing');
 assert(app.includes("$('#saveStaffEditBtn').onclick=saveStaffEditor"), 'Staff editor Save action missing');
-assert(app.includes("return String(currentUser?.permission||'').trim().toUpperCase()==='TOP'"), 'Staff client edit permission must be TOP-only');
+assert(app.includes("return !currentUser?.preview&&String(currentUser?.permission||'').trim().toUpperCase()==='TOP'"), 'Staff client edit permission must be TOP-only and not preview');
 assert(!app.includes("permission==='HOD'"), 'HOD must not retain Staff edit permission');
 assert(server.includes("url.pathname === '/api/staff-list/update'"), 'Staff update API endpoint missing');
 assert(server.includes("url.pathname === '/api/staff-list/create'"), 'Staff create API endpoint missing');
@@ -375,3 +375,11 @@ assert(app.includes('if(seq!==clockContextRequestSeq'),'Stale context response m
 assert(app.includes("$('#clockTime').onchange="),'Adjustment time must refresh context');
 assert(app.includes('refreshClockOnResume()'),'Clock context resume refresh missing');
 console.log('Dynamic shift integration guards PASS');
+
+assert(html.includes('<input id="headerUserEmail"')&&app.includes('input.readOnly=!realUser?.canPreview'),'Only authorized actor may edit existing email field');
+assert(server.includes("req.headers[PREVIEW_HEADER]!==undefined&&req.method!=='GET'"),'Preview write gate must precede route dispatch');
+assert(server.includes('const user=preview.user'),'Every scoped route must receive effective user');
+assert(app.includes("headers['x-tbh-preview-email']=target"),'Preview target must be attached to API calls');
+assert(app.includes('window.location.reload()'),'Role switching must clear previous-role DOM and in-flight requests');
+assert(server.includes("canApprove:!user.preview"),'Preview approval data must not offer mutation actions');
+console.log('Preview integration guards PASS');

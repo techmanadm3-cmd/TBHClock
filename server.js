@@ -71,7 +71,7 @@ function cookies(req) {
   return Object.fromEntries(String(req.headers.cookie || '').split(';').filter(Boolean).map(x => { const i=x.indexOf('='); return [x.slice(0,i).trim(), decodeURIComponent(x.slice(i+1))]; }));
 }
 function json(res, code, body, headers={}) {
-  res.writeHead(code, {'content-type':'application/json; charset=utf-8', ...headers});
+  res.writeHead(code, {'content-type':'application/json; charset=utf-8','cache-control':'no-store', ...headers});
   res.end(JSON.stringify(body));
 }
 async function readJson(req) {
@@ -288,6 +288,7 @@ function approvalByText(action,actor,now=new Date()){
 }
 
 const {canViewStaff,canUseApproval,canApproveDepartment}=require('./src/access');
+const {PREVIEW_HEADER,resolvePreview}=require('./src/preview');
 
 function approvalPermission(value){
   return String(value||'').trim().toUpperCase();
@@ -374,6 +375,8 @@ function saveClockImage(image,staffCode,dateYmd,time){
   return `clock-images/${name}`;
 }
 async function routeApi(req, res, url) {
+  // All preview mutations are denied, including future routes and auth actions.
+  if(req.headers[PREVIEW_HEADER]!==undefined&&req.method!=='GET')return json(res,403,{error:'Preview is read-only.'});
   if (req.method === 'GET' && url.pathname === '/api/health') {
     if (url.searchParams.get('deep') === '1') {
       const rows = await sheets.get('HR_Settings!A1:D20');
@@ -443,14 +446,19 @@ async function routeApi(req, res, url) {
     return json(res,200,{ok:true},{'set-cookie':clearTrustedCookie()});
   }
 
-  const user = await resolveUser(req);
+  const actor = await resolveUser(req);
+  if(!actor)return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
+  const preview=await resolvePreview({actor,authMode:AUTH_MODE,requested:req.headers[PREVIEW_HEADER],method:req.method,path:url.pathname,
+    loadMatches:async email=>findActiveStaffByEmail(await loadStaff(),email),makeUser:staffUser});
+  if(preview.error)return json(res,preview.status,{error:preview.error},{'cache-control':'no-store'});
+  const user=preview.user;
   if(req.method==='GET'&&url.pathname==='/api/auth/me'){
     if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
-    return json(res,200,{user});
+    return json(res,200,{user},{'cache-control':'no-store'});
   }
   if(req.method==='GET'&&url.pathname==='/api/me'){
     if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
-    return json(res,200,{user});
+    return json(res,200,{user},{'cache-control':'no-store'});
   }
   if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
   if (req.method === 'GET' && url.pathname.startsWith('/api/clock-image/')) {
@@ -716,7 +724,7 @@ async function routeApi(req, res, url) {
     return json(res,200,{
       late,
       adjustments,
-      canApprove:['TOP','HOD'].includes(approverPermission)
+      canApprove:!user.preview&&['TOP','HOD'].includes(approverPermission)
     });
   }
 
