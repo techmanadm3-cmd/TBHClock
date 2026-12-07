@@ -52,9 +52,10 @@ class GoogleSheetsClient {
     return data.values || [];
   }
 
-  async append(range, row) {
+  async append(range, row, inputOption='USER_ENTERED') {
+    if(!['RAW','USER_ENTERED'].includes(inputOption))throw Error('Invalid input option');
     const token = await this.accessToken();
-    const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(this.spreadsheetId)}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`;
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(this.spreadsheetId)}/values/${encodeURIComponent(range)}:append?valueInputOption=${inputOption}&insertDataOption=INSERT_ROWS`;
     const res = await fetch(url, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },

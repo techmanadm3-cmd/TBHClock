@@ -501,6 +501,7 @@ async function init(){
 async function showApp(user){
   currentUser=user||PUBLIC_USER;
   $('[data-view="approval"]').classList.toggle('hidden',!canUseApprovalClient());
+  $('[data-view="leave"]').classList.toggle('hidden',!currentUser?.canUseLeave);
   renderHeaderEmail();
   const today=refreshTodayDate();
   $('#clockDate').value=today;
@@ -733,6 +734,7 @@ function resumeClockLocation(){
 
 function canUseApprovalClient(){return !!currentUser?.canOpenApproval}
 function setView(view){
+  if(view==='leave'&&!currentUser?.canUseLeave)view='report';
   if(view==='approval'&&!canUseApprovalClient())view='report';
   if(view!=='report'){reportRequestSeq++;reportPanel='';}
   if(view!=='clock')discardClockForm();
@@ -740,8 +742,9 @@ function setView(view){
   $('#reportView').classList.toggle('hidden',view!=='report');
   $('#staffView').classList.toggle('hidden',view!=='staff');
   $('#approvalView').classList.toggle('hidden',view!=='approval');
+  $('#leaveView').classList.toggle('hidden',view!=='leave');
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
-  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center'};
+  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
   renderHeaderEmail();
   closeMenu();
@@ -751,7 +754,62 @@ function setView(view){
   }
   if(view==='report'){showReportMenu();loadReport()}
   if(view==='staff'){reportPanel='staff';loadStaffList()}
-  if(view==='approval')loadApprovals()
+  if(view==='approval')loadApprovals();
+  if(view==='leave')loadLeaveForm()
+}
+let leaveFormData=null,leaveSaving=false,leaveLoadSeq=0;
+function updateLeaveDays(){
+  const a=$('#leaveStart').value,b=$('#leaveEnd').value;
+  $('#leaveEnd').min=a;
+  const span=(Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000+1;
+  $('#leaveDays').max=Number.isFinite(span)&&span>0?span:'';
+  $('#leaveDays').value=span>0?($('#leavePortion').value==='Half Day'?0.5:span):'';
+}
+function updateLeaveDocument(){
+  const required=!!leaveFormData?.types.find(t=>t.name===$('#leaveType').value)?.documentRequired;
+  $('#leaveDocumentStar').classList.toggle('hidden',!required);
+}
+async function loadLeaveForm(){
+  if(leaveSaving||!currentUser?.canUseLeave)return;
+  const seq=++leaveLoadSeq;
+  leaveFormData=null;
+  $('#leaveForm').reset();
+  $('#leaveSave').disabled=true;
+  $('#leaveMessage').textContent='Loading...';
+  try{
+    const result=await api('/api/leave/form');
+    if(seq!==leaveLoadSeq||$('#leaveView').classList.contains('hidden'))return;
+    leaveFormData=result;
+    $('#leaveStaff').value=result.staffName;
+    $('#leaveDepartment').value=result.department;
+    $('#leaveType').innerHTML='<option value="">Select Leave Type</option>'+result.types.map(t=>'<option value="'+esc(t.name)+'">'+esc(t.name)+'</option>').join('');
+    $('#leaveStart').value=$('#leaveEnd').value=todayMY();
+    updateLeaveDays();updateLeaveDocument();
+    $('#leaveSave').disabled=!!currentUser?.preview||!!result.readOnly;
+    $('#leaveMessage').textContent=result.readOnly?'Preview is read-only.':'';
+  }catch(e){if(seq===leaveLoadSeq)$('#leaveMessage').textContent=e.message}
+}
+async function readLeaveAttachment(file){
+  if(!file)return null;
+  if(!['application/pdf','image/jpeg','image/png'].includes(file.type)||file.size>3*1024*1024)throw Error('Attachments must be PDF, JPEG or PNG, maximum 3 MB each.');
+  return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Unable to read attachment.'));reader.readAsDataURL(file)});
+}
+async function submitLeave(e){
+  e.preventDefault();
+  if(leaveSaving||!leaveFormData||!currentUser?.canUseLeave||currentUser?.preview||leaveFormData.readOnly)return;
+  leaveSaving=true;$('#leaveSave').disabled=true;$('#leaveCancel').disabled=true;
+  $('#leaveMessage').textContent='Saving...';
+  try{
+    const body={requestId:leaveFormData.requestId,type:$('#leaveType').value,start:$('#leaveStart').value,end:$('#leaveEnd').value,level:$('#leaveLevel').value,portion:$('#leavePortion').value,days:Number($('#leaveDays').value),reason:$('#leaveReason').value,attachments:[]};
+    body.attachments=(await Promise.all([readLeaveAttachment($('#leaveAttachment1').files[0]),readLeaveAttachment($('#leaveAttachment2').files[0])])).filter(Boolean);
+    const result=await api('/api/leave/submit',{method:'POST',body:JSON.stringify(body)});
+    leaveFormData=null;
+    $('#leaveForm').reset();
+    $('#leaveMessage').textContent='Leave saved successfully. Reference: '+result.id+' (Pending)';
+    toast('Leave saved successfully');
+    setView('report');
+  }catch(e){$('#leaveMessage').textContent=e.message;toast(e.message,'error')}
+  finally{leaveSaving=false;$('#leaveCancel').disabled=false;$('#leaveSave').disabled=!leaveFormData||!!currentUser?.preview}
 }
 function isMobile(){return window.matchMedia('(max-width:760px)').matches}
 function applySavedSidebarState(){
@@ -1317,6 +1375,12 @@ $('#refreshPageBtn').onclick=()=>{
   stopClockCamera();
   window.location.reload();
 };
+$('#leaveForm').onsubmit=submitLeave;
+$('#leaveCancel').onclick=()=>{if(!leaveSaving)setView('report')};
+$('#leaveType').onchange=updateLeaveDocument;
+$('#leaveStart').onchange=()=>{if($('#leaveEnd').value<$('#leaveStart').value)$('#leaveEnd').value=$('#leaveStart').value;updateLeaveDays()};
+$('#leaveEnd').onchange=updateLeaveDays;
+$('#leavePortion').onchange=()=>{if($('#leavePortion').value==='Half Day')$('#leaveEnd').value=$('#leaveStart').value;updateLeaveDays()};
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;
 $$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));

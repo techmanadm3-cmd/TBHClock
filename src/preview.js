@@ -1,7 +1,7 @@
 // The original authenticated actor is never replaced in the trusted-device cookie.
 const PREVIEW_EMAIL='techmanstudies@gmail.com';
 const PREVIEW_HEADER='x-tbh-preview-email';
-const READ_ROUTES=new Set(['/api/auth/me','/api/me','/api/clock/context','/api/staff-list','/api/attendance/daily','/api/report/day','/api/approval-center']);
+const READ_ROUTES=new Set(['/api/auth/me','/api/me','/api/clock/context','/api/staff-list','/api/attendance/daily','/api/report/day','/api/approval-center','/api/leave/form']);
 const emailOf=value=>String(value||'').trim().toLowerCase();
 function canPreview(actor,authMode){return authMode==='sso'&&!!actor&&!actor.public&&emailOf(actor.email)===PREVIEW_EMAIL}
 async function resolvePreview({actor,authMode,requested,method,path,loadMatches,makeUser}){

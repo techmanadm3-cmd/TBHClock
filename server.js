@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const {issueClockForm,verifyClockForm,clockFormEvidenceValid}=require('./src/clockForm');
+const {itStaff,leaveTypes,validateLeave,attachmentBytes,leaveRow,validHeaders}=require('./src/leave');
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const { CLOCK_TYPES, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate } = require('./src/attendance');
 
@@ -453,6 +454,7 @@ async function routeApi(req, res, url) {
     const staffRows=await loadStaff();
     user.approvalPermission=approvalRole(user,staffRows);
     user.canOpenApproval=canOpenApproval(user,staffRows);
+    user.canUseLeave=AUTH_MODE==='sso'&&!!itStaff(user,staffRows);
   }
   if(req.method==='GET'&&url.pathname==='/api/auth/me'){
     if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
@@ -493,6 +495,44 @@ async function routeApi(req, res, url) {
     const staff=staffRows.find(s=>String(s.Key||'').trim()===staffCode&&String(s.Status||'').trim().toLowerCase()==='active');
     if(!staff)return json(res,404,{error:'Active staff record not found'});
     return json(res,200,buildClockContext({dateYmd:date,time,staff,clockRows:rowsToObjects(rawClock),dateDimRows,assignments:scheduleAssignments,rules:scheduleRules}));
+  }
+
+  // Leave pilot: only an active IT identity may access either route, irrespective of TOP/HOD role.
+  if(url.pathname==='/api/leave/form'||url.pathname==='/api/leave/submit'){
+    if(AUTH_MODE!=='sso')return json(res,403,{error:'Leave is available only to IT staff.'});
+    const staff=itStaff(user,rowsToObjects(await sheets.get('Staff!A:AI')));
+    if(!staff)return json(res,403,{error:'Leave is available only to IT staff.'});
+    const types=leaveTypes(rowsToObjects(await sheets.get("'Leave Type'!A:C")));
+    if(req.method==='GET'&&url.pathname==='/api/leave/form'){
+      return json(res,200,{staffName:staff['Staff Name'],department:'IT',types,requestId:'L-'+crypto.randomBytes(16).toString('hex'),readOnly:!!user.preview});
+    }
+    if(req.method!=='POST'||url.pathname!=='/api/leave/submit')return json(res,405,{error:'Method not allowed.'});
+    if(user.preview)return json(res,403,{error:'Preview is read-only.'});
+    const body=await readJson(req);
+    let v,attachments;
+    try{v=validateLeave(body,staff,types);attachments=body.attachments.map(attachmentBytes)}
+    catch(e){return json(res,400,{error:e.message})}
+    return await withClockSaveLock('leave-submit',async()=>{
+      const rows=await sheets.get("'Leave Request'!A:X");
+      if(!validHeaders(rows[0]))return json(res,409,{error:'Leave Request columns changed. Contact IT.'});
+      const existing=rows.slice(1).find(r=>r[0]===v.id);
+      if(existing){
+        if(existing[14]!==user.email||existing[22]!==staff['Staff Name'])return json(res,409,{error:'Request reference already exists.'});
+        return json(res,200,{ok:true,id:v.id,approval:existing[11]||'Pending'});
+      }
+      const root=path.join(UPLOAD_ROOT,'leave-attachments');
+      const files=[];
+      if(attachments.length)fs.mkdirSync(root,{recursive:true,mode:0o700});
+      for(const [i,attachment] of attachments.entries()){
+        const filename=v.id+'-'+(i+1)+'-'+crypto.createHash('sha256').update(attachment.bytes).digest('hex').slice(0,16)+'.'+attachment.ext;
+        const dest=path.join(root,filename);
+        if(!fs.existsSync(dest))fs.writeFileSync(dest,attachment.bytes,{mode:0o600,flag:'wx'});
+        files.push('leave-attachments/'+filename);
+      }
+      // RAW protects reasons from formula injection; date fields are native Sheets serial values.
+      await sheets.append("'Leave Request'!A:X",leaveRow(v,staff,user,files),'RAW');
+      return json(res,200,{ok:true,id:v.id,approval:'Pending'});
+    });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/staff-list') {
