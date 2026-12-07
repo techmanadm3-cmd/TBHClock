@@ -504,6 +504,7 @@ async function routeApi(req, res, url) {
       .map(s=>({
         staffCode:String(s.Key||'').trim(),
         name:String(s['Staff Name']||s.Key||'').trim(),
+        email:String(s.Email||'').trim(),
         department:String(s.Department1||'').trim(),
         position:String(s['Job Title']||s.Department||'').trim(),
         reportingTo:reportingTo(s),

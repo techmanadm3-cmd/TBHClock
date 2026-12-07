@@ -1,7 +1,7 @@
 let data=null,currentUser=null,selectedType='In',adjustment='No',clockContext=null,reportPanel='',approvalTab='late',approvalData={late:[],adjustments:[]},reportData={workingHours:[]},staffData=[],staffEditCurrent=null,staffEditMode='edit',workingDetailRows=[],capturedClockImage=null,cameraStream=null,clockLocation=null,clockLocationRequestSeq=0;
 const reportTableState={
   working:{sortKey:'',sortDir:'',filters:{}},
-  staff:{sortKey:'name',sortDir:'asc',filters:{}}
+  staff:{sortKey:'name',sortDir:'asc',filters:{status:'Active'}}
 };
 const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s));
 function todayMY(now=new Date()){
@@ -858,6 +858,11 @@ function reportColumnValue(row,key){
     return loc?`${loc.latitude}, ${loc.longitude} ±${Math.round(Number(loc.accuracy)||0)}m`:'';
   }
   if(key==='name')return String(row.name||'').trim();
+  if(reportPanel==='staff'&&key==='status'){
+    const status=String(row.status||'').trim().toLowerCase();
+    if(status==='active')return 'Active';
+    if(status==='inactive')return 'Inactive';
+  }
   return row[key]??'';
 }
 function reportSortToken(value,key){
@@ -928,7 +933,7 @@ function reportFilterSourceRows(panel){
     return (reportData.workingHours||[]).filter(x=>!q||`${x.staffCode} ${x.name} ${x.department} ${x.otApproval}`.toLowerCase().includes(q));
   }
   if(panel==='staff'){
-    return (staffData||[]).filter(x=>!q||`${x.staffCode} ${x.name} ${x.department} ${x.position} ${x.reportingToName||''} ${x.permission} ${x.status} ${x.joinDate}`.toLowerCase().includes(q));
+    return (staffData||[]).filter(x=>!q||`${x.staffCode} ${x.name} ${x.email||''} ${x.department} ${x.position} ${x.reportingToName||''} ${x.permission} ${x.status} ${x.joinDate}`.toLowerCase().includes(q));
   }
   return [];
 }
@@ -937,6 +942,10 @@ function reportFilterOptions(key){
   let rows=reportFilterSourceRows(reportPanel);
   rows=rows.filter(row=>Object.entries(state.filters||{}).every(([filterKey,value])=>filterKey===key||reportFilterMatches(row,filterKey,value)));
   const seen=new Map();
+  if(reportPanel==='staff'&&key==='status'){
+    seen.set('active',{value:'Active',label:'Active'});
+    seen.set('inactive',{value:'Inactive',label:'Inactive'});
+  }
   for(const row of rows){
     const raw=String(reportColumnValue(row,key)??'').trim();
     const value=raw||'__BLANK__';
@@ -1011,6 +1020,7 @@ function renderStaff(){
   const columns=[
     {key:'staffCode',label:'Staff ID'},
     {key:'name',label:'Staff Name'},
+    {key:'email',label:'Email'},
     {key:'department',label:'Department'},
     {key:'position',label:'Position'},
     {key:'reportingToName',label:'Reporting To'},
@@ -1018,12 +1028,12 @@ function renderStaff(){
     {key:'status',label:'Status'},
     {key:'joinDate',label:'Join Date'}
   ];
-  let rows=(staffData||[]).filter(x=>!q||`${x.staffCode} ${x.name} ${x.department} ${x.position} ${x.reportingToName||''} ${x.permission} ${x.status} ${x.joinDate}`.toLowerCase().includes(q));
+  let rows=(staffData||[]).filter(x=>!q||`${x.staffCode} ${x.name} ${x.email||''} ${x.department} ${x.position} ${x.reportingToName||''} ${x.permission} ${x.status} ${x.joinDate}`.toLowerCase().includes(q));
   rows=applyReportTableState(rows);
   $('#staffMeta').textContent=`${rows.length} staff records`;
   $('#staffHead').innerHTML=reportHeader(columns);
-  $('#staffRows').innerHTML=rows.map(x=>`<tr class="staff-edit-row" data-staff-edit="${esc(x.staffCode)}" tabindex="0" title="Open staff details"><td>${esc(x.staffCode||'—')}</td><td><strong>${esc(x.name||'—')}</strong></td><td>${esc(x.department||'—')}</td><td>${esc(x.position||'—')}</td><td>${esc(x.reportingToName||'—')}</td><td>${esc(x.permission||'—')}</td><td><span class="staff-status ${esc(String(x.status||'').toLowerCase())}">${esc(x.status||'—')}</span></td><td>${esc(x.joinDate||'—')}</td></tr>`).join('');
-  if(!$('#staffRows').innerHTML)$('#staffRows').innerHTML='<tr><td colspan="8" class="empty-cell">No staff records</td></tr>';
+  $('#staffRows').innerHTML=rows.map(x=>`<tr class="staff-edit-row" data-staff-edit="${esc(x.staffCode)}" tabindex="0" title="Open staff details"><td>${esc(x.staffCode||'—')}</td><td><strong>${esc(x.name||'—')}</strong></td><td>${esc(x.email||'—')}</td><td>${esc(x.department||'—')}</td><td>${esc(x.position||'—')}</td><td>${esc(x.reportingToName||'—')}</td><td>${esc(x.permission||'—')}</td><td><span class="staff-status ${esc(String(x.status||'').toLowerCase())}">${esc(x.status||'—')}</span></td><td>${esc(x.joinDate||'—')}</td></tr>`).join('');
+  if(!$('#staffRows').innerHTML)$('#staffRows').innerHTML='<tr><td colspan="9" class="empty-cell">No staff records</td></tr>';
 }
 function canEditStaffClient(item){
   // UI visibility follows the selected staff role, not the preview safety lock.
@@ -1341,7 +1351,14 @@ $('#detailRefreshBtn').onclick=()=>loadReport($('#detailDateInput').value);
 $('#detailDateInput').onchange=()=>loadReport($('#detailDateInput').value);
 $('#reportBackBtn').onclick=showReportMenu;
 $('#search').oninput=renderReport;
+function resetStaffFilters(){
+  reportTableState.staff={sortKey:'name',sortDir:'asc',filters:{status:'Active'}};
+  $('#staffSearch').value='';
+  closeReportFilter();
+  renderStaff();
+}
 $('#staffSearch').oninput=renderStaff;
+$('#resetStaffFiltersBtn').onclick=resetStaffFilters;
 $('#approvalSearch').oninput=renderApprovals;
 $('#approvalRows').addEventListener('click',e=>{
   const lateButton=e.target.closest('[data-late-action]');

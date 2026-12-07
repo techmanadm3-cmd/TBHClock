@@ -170,7 +170,7 @@ assert(app.includes("document.querySelectorAll('[data-view]').forEach"), 'Sideba
 assert(app.includes("$('#staffView').classList.toggle('hidden',view!=='staff')"), 'Staff view visibility routing missing');
 assert(app.includes("staff:'Staff'"), 'Staff header title routing missing');
 assert(app.includes("if(view==='staff'){reportPanel='staff';loadStaffList()}"), 'Staff sidebar must load standalone Staff data');
-assert(app.includes("staff:{sortKey:'name',sortDir:'asc',filters:{}}"), 'Staff List sort/filter state missing');
+assert(app.includes("staff:{sortKey:'name',sortDir:'asc',filters:{status:'Active'}}"), 'Staff List must default to Active staff');
 assert(app.includes("async function loadStaffList()"), 'Standalone Staff loader missing');
 assert(app.includes("await api('/api/staff-list')"), 'Standalone Staff API request missing');
 assert(app.includes("function renderStaff()"), 'Standalone Staff renderer missing');
@@ -424,3 +424,7 @@ console.log('Clock Form expiration UI and server gate PASS');
 assert(html.includes('>03:00</strong>')&&html.includes('Save within 3 minutes.')&&app.includes('ttl!==180000')&&app.includes('Save within 3 minutes.'),'Clock expiry must consistently use 3 minutes');
 
 assert(!server.includes('Staff!A:AJ')&&server.includes("sheets.get('Staff!A:AI')")&&server.includes("sheets.append('Staff!A:AI',row)"),'Staff source must match the 35-column grid ending at AI');
+
+assert(app.includes("{key:'email',label:'Email'}")&&app.includes("${esc(x.email||'—')}"),'Staff email column and cell required');
+assert(server.includes("email:String(s.Email||'').trim()"),'Staff List must read primary Email column E');
+assert(html.includes('id="resetStaffFiltersBtn"')&&app.includes("reportTableState.staff={sortKey:'name',sortDir:'asc',filters:{status:'Active'}}"),'Staff reset must restore Active only');
