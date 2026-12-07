@@ -43,3 +43,8 @@ assert.equal(secondOnly[9],'');assert.equal(secondOnly[10],'leave-attachments/se
 assert(a.includes("$('#leaveAttachment1').required=required"));
 assert(s.includes("files[i]='leave-attachments/'+filename"));
 console.log('Document Y requires Attachment-1, attachment positions preserved PASS');
+
+assert.throws(()=>validateLeave({...body,days:1},staff,types),/match the selected dates/);
+assert.throws(()=>validateLeave({...body,days:2.5},staff,types),/match the selected dates/);
+assert.equal(validateLeave({...body,start:'2026-12-07',end:'2026-12-09',days:3},staff,types).days,3);
+assert(h.includes('id="leaveDays" class="control readonly" type="number" min="0.5" step="0.5" readonly'));

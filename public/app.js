@@ -763,21 +763,30 @@ function setView(view){
   if(view==='hr'){if(!$('#hrYear').value)$('#hrYear').value=todayMY().slice(0,4);loadHR()}
 }
 let leaveFormData=null,leaveSaving=false,leaveLoadSeq=0,leaveBalanceSeq=0,leaveBalanceData=null,leaveBalanceLoading=false;
-function showLeaveBalance(){
+function selectedLeaveChargeType(){
   const type=leaveFormData?.types.find(t=>t.name===$('#leaveType').value);
-  const required=!!type?.entitlementRequired;
+  const year=$('#leaveStart').value.slice(0,4),nextYear=Number(todayMY().slice(0,4))+1;
+  const advance=!!type&&/^Advance Leave(?:\s|$)/i.test(type.name)&&Number(year)===nextYear;
+  const charge=advance?leaveFormData.types.find(t=>/^Annual Leave(?:\s|$)/i.test(t.name)&&t.entitlementRequired):type;
+  return {type:charge,advance,required:advance||!!charge?.entitlementRequired,nextYear};
+}
+function showLeaveBalance(){
+  const {type,advance,required,nextYear}=selectedLeaveChargeType();
   $('#leaveBalanceLabel').classList.toggle('hidden',!required);
   $('#leaveBalance').classList.toggle('hidden',!required);
-  let ok=!!leaveFormData&&!leaveSaving&&!currentUser?.preview&&!leaveFormData?.readOnly;
+  const start=$('#leaveStart').value,end=$('#leaveEnd').value,year=start.slice(0,4),days=Number($('#leaveDays').value);
+  let ok=!!leaveFormData&&!leaveSaving&&!currentUser?.preview&&!leaveFormData?.readOnly&&!!start&&!!end&&end>=start&&days>0&&($('#leavePortion').value!=='Half Day'||start===end);
   if(required){
-    const start=$('#leaveStart').value,end=$('#leaveEnd').value,year=start.slice(0,4);
-    const row=leaveBalanceData?.year===year&&leaveBalanceData.items.find(x=>x.type===type.name);
-    const days=Number($('#leaveDays').value);
+    const row=type&&leaveBalanceData?.year===year&&leaveBalanceData.items.find(x=>x.type===type.name);
+    const bf=$('#leaveBroughtForward').value==='Y';
+    const provisional=!!row?.missing&&!bf&&/^Annual Leave(?:\s|$)/i.test(type?.name||'')&&Number(year)===nextYear;
     if(!start||!end||year!==end.slice(0,4)){$('#leaveBalance').textContent='Please submit separate applications for each year.';ok=false}
     else if(leaveBalanceLoading){$('#leaveBalance').textContent='Checking balance...';ok=false}
+    else if(advance&&bf){$('#leaveBalance').textContent='Next-year Advance Leave cannot use BF.';ok=false}
+    else if(provisional){$('#leaveBalance').textContent=year+' Annual Leave entitlement not yet set · Balance after request: '+Math.round((row.available-days)*100)/100+' day(s).';}
     else if(!row||!row.configured){$('#leaveBalance').textContent=row?.issue||'Unable to verify entitlement. Please contact HR.';ok=false}
     else {
-      const bf=$('#leaveBroughtForward').value==='Y',available=bf?row.bfAvailable:row.available;
+      const available=bf?row.bfAvailable:row.available;
       $('#leaveBalance').textContent='Current Year: '+row.available+' day(s) · BF: '+row.bfAvailable+' day(s) · '+(bf?'BF':'Current Year')+' after request: '+Math.round((available-days)*100)/100+' day(s)'+(days>available?' — Insufficient balance.':'');
       ok=ok&&days>0&&days<=available+1e-8;
     }
@@ -785,8 +794,8 @@ function showLeaveBalance(){
   $('#leaveSave').disabled=!ok;
 }
 async function refreshLeaveBalance(){
-  const type=leaveFormData?.types.find(t=>t.name===$('#leaveType').value),year=$('#leaveStart').value.slice(0,4);
-  if(!type?.entitlementRequired||!year){showLeaveBalance();return}
+  const {required}=selectedLeaveChargeType(),year=$('#leaveStart').value.slice(0,4);
+  if(!required||!year){showLeaveBalance();return}
   if(leaveBalanceData?.year===year){showLeaveBalance();return}
   const seq=++leaveBalanceSeq;leaveBalanceLoading=true;showLeaveBalance();
   try{const data=await api('/api/leave/balance?year='+encodeURIComponent(year));if(seq===leaveBalanceSeq)leaveBalanceData=data}
@@ -877,11 +886,15 @@ async function saveHR(e){
   finally{hrSaving=false;$('#hrEditSave').disabled=false;$('#hrEditCancel').disabled=false}
 }
 function updateLeaveDays(){
-  const a=$('#leaveStart').value,b=$('#leaveEnd').value;
+  const a=$('#leaveStart').value;
+  const half=$('#leavePortion').value==='Half Day';
+  if(half&&a)$('#leaveEnd').value=a;
+  $('#leaveEnd').disabled=half;
+  const b=$('#leaveEnd').value;
   $('#leaveEnd').min=a;
   const span=(Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000+1;
   $('#leaveDays').max=Number.isFinite(span)&&span>0?span:'';
-  $('#leaveDays').value=span>0?($('#leavePortion').value==='Half Day'?0.5:span):'';
+  $('#leaveDays').value=span>0?(half?0.5:span):'';
   refreshLeaveBalance();
 }
 function updateLeaveDocument(){
@@ -1236,7 +1249,7 @@ function canWriteStaffClient(){
   return canEditStaffClient()&&!currentUser?.preview;
 }
 function setStaffEditorEnabled(enabled){
-  ['staffEditName','staffEditDepartment','staffEditPosition','staffEditReportingTo','staffEditPermission','staffEditStatus','staffEditJoinDate'].forEach(id=>{
+  ['staffEditName','staffEditGender','staffEditDepartment','staffEditPosition','staffEditReportingTo','staffEditPermission','staffEditStatus','staffEditJoinDate'].forEach(id=>{
     const el=$('#'+id);
     el.disabled=!enabled;
     el.classList.toggle('readonly',!enabled);
@@ -1265,7 +1278,7 @@ function openStaffEditor(staffCode){
   $('#staffEditCode').classList.add('readonly');
   $('#staffEditCode').value=item.staffCode||'';
   $('#staffEditName').value=item.name||'';
-  $('#staffEditGender').value=item.gender||'';
+  $('#staffEditGender').value=String(item.gender||'').trim().toUpperCase();
   $('#staffEditDepartment').value=item.department||'';
   $('#staffEditPosition').value=item.position||'';
   setReportingOptions(item);
@@ -1315,6 +1328,7 @@ async function saveStaffEditor(){
   const payload={
     staffCode:$('#staffEditCode').value.trim(),
     name:$('#staffEditName').value.trim(),
+    gender:$('#staffEditGender').value,
     department:$('#staffEditDepartment').value.trim(),
     position:$('#staffEditPosition').value.trim(),
     reportingTo:$('#staffEditReportingTo').value,

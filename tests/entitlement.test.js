@@ -20,7 +20,7 @@ const legacy=parseEntitlements([ENT_HEADERS.slice(0,5),[2026,'Alice','AL',12,0]]
 assert.equal(balance(legacy,[],staff,all,'2026','AL').available,12);
 assert.equal(balance(legacy,[],staff,[...all,{...staff,Key:'IT2'}],'2026','AL').configured,false);
 const s=fs.readFileSync('server.js','utf8'),a=fs.readFileSync('public/app.js','utf8'),h=fs.readFileSync('public/index.html','utf8');
-assert(s.includes("!hrStaff(user,staffRows)"));assert(s.includes("withClockSaveLock('leave-submit'"));assert(s.includes('checkBalance(v,type,parseEntitlements'));
+assert(s.includes("!hrStaff(user,staffRows)"));assert(s.includes("withClockSaveLock('leave-submit'"));assert(s.includes('checkBalance(v,chargeType,parseEntitlements'));
 assert(a.includes("view==='hr'&&!currentUser?.canUseHR"));assert(h.indexOf('data-view="hr"')>h.indexOf('data-view="leave"'));
 console.log('IT-only HR Management, year, pending reservation, BF, legacy identity, and fail-closed balance validation PASS');
 
@@ -69,3 +69,24 @@ assert(s.includes('t.name===body?.type&&leaveTypeForStaff(t,targets[0])'));
 assert(a.includes("hrSortKey='name',hrSortDir='asc'"));
 assert(a.includes("$('#hrEditStaff').onchange=()=>updateHREditTypes()"));
 console.log('Gender-specific parental leave and default Staff Name ascending PASS');
+
+const {futureAnnualType}=require('../src/entitlement');
+const al={name:'Annual Leave 年假',entitlementRequired:true},adv={name:'Advance Leave 预支年假',entitlementRequired:false};
+const next={start:'2027-01-03',end:'2027-01-03',days:1,broughtForward:'N'};
+assert.equal(futureAnnualType(adv,'2027',[al,adv],'2026'),al);
+assert.equal(futureAnnualType(adv,'2026',[al,adv],'2026'),adv);
+assert.equal(futureAnnualType(adv,'2027',[adv],'2026'),null);
+checkBalance(next,al,[],[],staff,all,'2026');
+assert.throws(()=>checkBalance({...next,broughtForward:'Y'},al,[],[],staff,all,'2026'),/not been set/);
+assert.throws(()=>checkBalance(next,al,[],[],staff,all,'2027'),/not been set/);
+const futureRow={...row('future','Pending',1),'Date Created':'07/12/2026','Start date':'03/01/2027','End date':'03/01/2027','Leave Type':adv.name};
+let future=balance([], [futureRow],staff,all,'2027',al.name);
+assert.equal(future.pending,1);assert.equal(future.approved,0);assert.equal(future.available,-1);assert.equal(future.missing,true);
+future=balance([], [{...futureRow,Approval:'Approved'}],staff,all,'2027',al.name);
+assert.equal(future.approved,1);assert.equal(future.available,-1);
+assert.equal(balance([], [futureRow],staff,all,'2026',al.name).available,0);
+const newEnt=parseEntitlements([ENT_HEADERS,[2027,'Alice',al.name,8,0,'IT1']]);
+assert.equal(balance(newEnt,[futureRow],staff,all,'2027',al.name).available,7);
+assert.equal(balance(newEnt,[{...futureRow,Approval:'Rejected'}],staff,all,'2027',al.name).available,8);
+assert.throws(()=>checkBalance({...next,days:9},al,newEnt,[],staff,all,'2026'),/Insufficient/);
+console.log('Next-year annual and advance leave reservations, negative balances and approval transition PASS');

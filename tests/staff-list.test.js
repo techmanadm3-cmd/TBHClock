@@ -43,8 +43,12 @@ assert.match($('#staffRows').innerHTML,/colspan="8"/);
 console.log('Staff email column/search, Active default, Inactive and All filters, counts, Reset and empty state PASS');
 
 const html=fs.readFileSync('public/index.html','utf8'),server=fs.readFileSync('server.js','utf8');
-assert(html.includes('id="staffEditGender" class="control readonly" type="text" readonly'));
-assert(source.includes("$('#staffEditGender').value=item.gender||''"));
+assert(html.includes('id="staffEditGender" class="control"')&&html.includes('<option value="MALE">Male</option>'));
+assert(source.includes("$('#staffEditGender').value=String(item.gender||'').trim().toUpperCase()"));
 assert(server.includes("gender:String(s.Gender||'').trim()"));
 assert.doesNotMatch($('#staffHead').innerHTML,/Gender/);
 console.log('Gender visible only in Staff details, existing table columns unchanged PASS');
+
+assert(source.includes("gender:$('#staffEditGender').value"));
+assert(server.includes("updates.push(['Gender',gender])"));
+assert(server.includes("Gender:gender"));

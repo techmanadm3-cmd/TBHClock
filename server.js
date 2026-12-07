@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const {issueClockForm,verifyClockForm,clockFormEvidenceValid}=require('./src/clockForm');
 const {itStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveRow,validHeaders}=require('./src/leave');
-const {hrStaff,yearValue,amount,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
+const {hrStaff,yearValue,amount,futureAnnualType,isAdvance,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const { CLOCK_TYPES, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate } = require('./src/attendance');
 
@@ -584,7 +584,10 @@ async function routeApi(req, res, url) {
       try{
         validateLeave(body,freshSelf,freshTypes);
         const type=freshTypes.find(t=>t.name===v.type);
-        if(type.entitlementRequired)checkBalance(v,type,parseEntitlements(await sheets.get("'Leave Entitlement'!A:F")),rowsToObjects(rows),freshSelf,freshStaff);
+        const chargeType=futureAnnualType(type,v.start.slice(0,4),freshTypes);
+        if(!chargeType)throw Error('Next-year Annual Leave is not configured in Leave Type Master. Contact HR.');
+        if(isAdvance(type.name)&&chargeType!==type&&v.broughtForward==='Y')throw Error('Next-year Advance Leave cannot use BF.');
+        if(chargeType.entitlementRequired)checkBalance(v,chargeType,parseEntitlements(await sheets.get("'Leave Entitlement'!A:F")),rowsToObjects(rows),freshSelf,freshStaff);
       }catch(e){return json(res,409,{error:e.message})}
       const root=path.join(UPLOAD_ROOT,'leave-attachments');
       const files=[];
@@ -664,6 +667,9 @@ async function routeApi(req, res, url) {
     }
 
     const requiredHeaders=['Staff Name','Department1','Permission1','Status','Join Date','Job Title','Reporting To'];
+    if(body.gender!==undefined)requiredHeaders.push('Gender');
+    const gender=String(body.gender===undefined?record.Gender||'':body.gender||'').trim().toUpperCase();
+    if(body.gender!==undefined&&!['','MALE','FEMALE'].includes(gender))return json(res,400,{error:'Gender must be Male or Female.'});
     const missing=requiredHeaders.filter(header=>headers.indexOf(header)<0);
     if(missing.length) return json(res,500,{error:'Staff sheet is missing required column(s): '+missing.join(', ')});
 
@@ -680,6 +686,7 @@ async function routeApi(req, res, url) {
       ['Job Title',position],
       ['Reporting To',manager]
     ];
+    if(body.gender!==undefined)updates.push(['Gender',gender]);
     for(const [header,value] of updates){
       const column=sheetColumnLetter(headers.indexOf(header));
       await sheets.update(`Staff!${column}${sheetRow}`,[value]);
@@ -695,7 +702,7 @@ async function routeApi(req, res, url) {
         position,
         permission,
         status:status[0].toUpperCase()+status.slice(1).toLowerCase(),
-        joinDate,reportingTo:manager,reportingToName:editorRows.find(s=>String(s.Key||'').trim()===manager)?.['Staff Name']||manager
+        gender,joinDate,reportingTo:manager,reportingToName:editorRows.find(s=>String(s.Key||'').trim()===manager)?.['Staff Name']||manager
       }
     });
     });
@@ -733,6 +740,9 @@ async function routeApi(req, res, url) {
 
     const headers=rawRows[0]||[];
     const requiredHeaders=['Key','Staff Name','Department1','Permission','Permission1','Status','Join Date','Job Title','Reporting To'];
+    const gender=String(body.gender||'').trim().toUpperCase();
+    if(!['','MALE','FEMALE'].includes(gender))return json(res,400,{error:'Gender must be Male or Female.'});
+    if(body.gender!==undefined)requiredHeaders.push('Gender');
     const missing=requiredHeaders.filter(header=>headers.indexOf(header)<0);
     if(missing.length) return json(res,500,{error:'Staff sheet is missing required column(s): '+missing.join(', ')});
     const keyIndex=headers.indexOf('Key');
@@ -745,6 +755,7 @@ async function routeApi(req, res, url) {
     const valuesByHeader={
       Key:staffCode,
       'Staff Name':name,
+      Gender:gender,
       Department:department,
       Department1:department,
       // A new web role does not implicitly grant approval authority in column H.
@@ -768,7 +779,7 @@ async function routeApi(req, res, url) {
         position,
         permission,
         status:status[0].toUpperCase()+status.slice(1).toLowerCase(),
-        joinDate,reportingTo:manager,reportingToName:staffRows.find(s=>String(s.Key||'').trim()===manager)?.['Staff Name']||manager
+        gender,joinDate,reportingTo:manager,reportingToName:staffRows.find(s=>String(s.Key||'').trim()===manager)?.['Staff Name']||manager
       }
     });
     });

@@ -25,12 +25,12 @@ function validateLeave(body,staff,types){
   const join=normalizeDate(staff['Join Date']);
   if(join&&start<join)throw Error('Leave cannot start before your Join Date.');
   const span=dateSerial(end)-dateSerial(start)+1;
-  const portion=body.portion,days=body.days;
+  const portion=body.portion;
   if(!['Full Day','Half Day'].includes(portion))throw Error('Select Full or Half Day.');
   if(!['Normal','Emergency'].includes(body.level))throw Error('Select a valid Level.');
-  if(typeof days!=='number'||!Number.isFinite(days)||days<=0||days>span||days*2%1!==0)throw Error('Enter a valid number of Leave Days.');
-  if(portion==='Half Day'&&(start!==end||days!==0.5))throw Error('Half Day must be 0.5 day on one date.');
-  if(portion==='Full Day'&&days%1!==0)throw Error('Full Day must be a whole number of days.');
+  if(portion==='Half Day'&&start!==end)throw Error('Half Day must be 0.5 day on one date.');
+  const days=portion==='Half Day'?0.5:span;
+  if(body.days!==days)throw Error('Leave Days must match the selected dates and Full/Half Day.');
   const reason=str(body.reason);
   if(!reason||reason.length>2000)throw Error('Leave Reason is required (maximum 2000 characters).');
   if(!Array.isArray(body.attachments)||body.attachments.length>2)throw Error('Maximum 2 attachments.');
