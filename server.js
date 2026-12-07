@@ -6,6 +6,7 @@ const {issueClockForm,verifyClockForm,clockFormEvidenceValid}=require('./src/clo
 const {itStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveRow,validHeaders}=require('./src/leave');
 const {hrStaff,yearValue,amount,futureAnnualType,isAdvance,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
 const { GoogleSheetsClient } = require('./src/googleSheets');
+const {LoginAudit,makeEvent,realAccessAllowed}=require('./src/loginAudit');
 const { CLOCK_TYPES, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate } = require('./src/attendance');
 
 const PORT = Number(process.env.PORT || 8080);
@@ -19,6 +20,7 @@ const GOOGLE_OAUTH_CLIENT_ID = String(process.env.GOOGLE_OAUTH_CLIENT_ID || '').
 const GOOGLE_OAUTH_CLIENT_SECRET = String(process.env.GOOGLE_OAUTH_CLIENT_SECRET || '');
 const UPLOAD_ROOT = process.env.UPLOAD_ROOT || path.join(__dirname,'uploads');
 const CLOCK_IMAGE_ROOT = path.join(UPLOAD_ROOT,'clock-images');
+const loginAudit=new LoginAudit({root:path.join(UPLOAD_ROOT,'login-audit-spool'),password:process.env.TBH_LOGIN_DB_PASSWORD});
 const credentialsJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON ? JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON) : null;
 const credentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(__dirname, 'secrets/google-service-account.json');
 const sheets = new GoogleSheetsClient({ spreadsheetId: SPREADSHEET_ID, credentialsPath, credentialsJson });
@@ -147,6 +149,20 @@ function clearOauthCookie(){
 function redirect(res,location,headers={}){
   res.writeHead(302,{location,...headers});
   res.end();
+}
+function auditDevice(req){
+  const c=cookies(req),saved=verifySession(c.tbh_audit_device);
+  if(saved?.kind==='audit_device'&&/^[a-f0-9-]{32,64}$/.test(saved.id||''))return saved.id;
+  return verifySession(c.tbh_device)?.staffCode?crypto.createHmac('sha256',APP_SECRET).update('audit-device:'+c.tbh_device).digest('hex'):crypto.randomUUID();
+}
+function auditDeviceCookie(id){
+  const age=180*86400,token=signSession({kind:'audit_device',id,exp:Date.now()+age*1000});
+  return 'tbh_audit_device='+encodeURIComponent(token)+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+age;
+}
+function logAuth(req,event,user,deviceId,remark=''){
+  try{
+    loginAudit.record(makeEvent({event,user,deviceId,remark,ua:req.headers['user-agent'],ip:String(req.headers['x-real-ip']||'')}));
+  }catch{console.error('LOGIN_AUDIT_EVENT_ERROR')}
 }
 function authErrorRedirect(res,message){
   return redirect(res,`/?auth_error=${encodeURIComponent(String(message||'Sign-in failed.'))}`,{'set-cookie':clearOauthCookie()});
@@ -377,6 +393,9 @@ function saveClockImage(image,staffCode,dateYmd,time){
 async function routeApi(req, res, url) {
   // All preview mutations are denied, including future routes and auth actions.
   if(req.headers[PREVIEW_HEADER]!==undefined&&req.method!=='GET')return json(res,403,{error:'Preview is read-only.'});
+  if(req.method==='GET'&&url.pathname==='/api/health/login-audit'){
+    const ok=await loginAudit.health();return json(res,ok?200:503,{loginAudit:ok});
+  }
   if (req.method === 'GET' && url.pathname === '/api/health') {
     if (url.searchParams.get('deep') === '1') {
       const rows = await sheets.get('HR_Settings!A1:D20');
@@ -408,23 +427,30 @@ async function routeApi(req, res, url) {
     if(AUTH_MODE!=='sso') return authErrorRedirect(res,'SSO login is not enabled.');
     const provider=String(url.pathname.slice('/api/auth/callback/'.length)||'').trim().toLowerCase();
     if(provider!=='google') return authErrorRedirect(res,'Unknown sign-in provider.');
-    if(url.searchParams.get('error')) return authErrorRedirect(res,'Sign-in was cancelled or denied.');
-
     const state=String(url.searchParams.get('state')||'');
     const code=String(url.searchParams.get('code')||'');
     const temp=verifySession(cookies(req).tbh_oauth);
-    if(!temp||temp.provider!==provider||!state||state!==temp.state||!code){
+    if(!temp||temp.provider!==provider||!state||state!==temp.state){
       return authErrorRedirect(res,'Sign-in session expired. Please try again.');
     }
+    const deviceId=auditDevice(req);
+    let verifiedEmail='';
+    const fail=(message,reason)=>{
+      logAuth(req,'Failed Login',{email:verifiedEmail},deviceId,reason);
+      return authErrorRedirect(res,message);
+    };
+    if(url.searchParams.get('error'))return fail('Sign-in was cancelled or denied.','Cancelled or denied');
+    if(!code)return fail('Sign-in session expired. Please try again.','Missing authorization code');
 
     try{
       const accessToken=await exchangeOauthCode(provider,code,temp.verifier);
       const email=await oauthEmail(provider,accessToken);
-      if(!email) return authErrorRedirect(res,'The signed-in account did not provide an email address.');
+      verifiedEmail=email;
+      if(!email)return fail('The signed-in account did not provide an email address.','Verified email unavailable');
 
       const matches=findActiveStaffByEmail(await loadStaff(),email);
-      if(matches.length===0) return authErrorRedirect(res,'This email is not registered as an active staff.');
-      if(matches.length>1) return authErrorRedirect(res,'This email is linked to more than one active staff record.');
+      if(matches.length===0)return fail('This email is not registered as an active staff.','No active staff match');
+      if(matches.length>1)return fail('This email is linked to more than one active staff record.','Multiple active staff matches');
 
       const staff=matches[0];
       const maxAge=Math.floor(TRUSTED_DEVICE_DAYS*24*60*60);
@@ -434,15 +460,18 @@ async function routeApi(req, res, url) {
         provider,
         exp:Date.now()+maxAge*1000
       });
+      logAuth(req,'Login',staffUser(staff,email),deviceId);
       return redirect(res,'/',{
-        'set-cookie':[trustedCookie(token,maxAge),clearOauthCookie()]
+        'set-cookie':[trustedCookie(token,maxAge),clearOauthCookie(),auditDeviceCookie(deviceId)]
       });
     }catch(err){
-      return authErrorRedirect(res,err?.message||'Sign-in failed.');
+      return fail(err?.message||'Sign-in failed.','Authentication exchange or staff lookup failed');
     }
   }
 
   if(req.method==='POST'&&url.pathname==='/api/auth/logout'){
+    // Failure to resolve or log must never prevent clearing a real session.
+    if(AUTH_MODE==='sso')try{const real=await resolveUser(req);if(realAccessAllowed(real,req.headers[PREVIEW_HEADER],{}))logAuth(req,'Logout',real,auditDevice(req))}catch{}
     return json(res,200,{ok:true},{'set-cookie':clearTrustedCookie()});
   }
 
@@ -458,6 +487,7 @@ async function routeApi(req, res, url) {
     user.canOpenApproval=canOpenApproval(user,staffRows);
     user.canUseLeave=AUTH_MODE==='sso'&&!!itStaff(user,staffRows);
     user.canUseHR=AUTH_MODE==='sso'&&!!hrStaff(user,staffRows);
+    user.canViewLoginLog=AUTH_MODE==='sso'&&!user.preview&&!!itStaff(user,staffRows);
   }
   if(req.method==='GET'&&url.pathname==='/api/auth/me'){
     if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
@@ -468,6 +498,17 @@ async function routeApi(req, res, url) {
     return json(res,200,{user},{'cache-control':'no-store'});
   }
   if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
+  if(req.method==='POST'&&url.pathname==='/api/auth/access'){
+    if(AUTH_MODE!=='sso'||!realAccessAllowed(actor,req.headers[PREVIEW_HEADER],await readJson(req)))return json(res,403,{error:'Real authenticated session required.'});
+    const deviceId=auditDevice(req);
+    logAuth(req,'Access',actor,deviceId);
+    return json(res,200,{ok:true},{'set-cookie':auditDeviceCookie(deviceId)});
+  }
+  if(req.method==='GET'&&url.pathname==='/api/login-log'){
+    if(AUTH_MODE!=='sso'||user.preview||req.headers[PREVIEW_HEADER]!==undefined||!itStaff(actor,rowsToObjects(await sheets.get('Staff!A:AI'))))return json(res,403,{error:'Login log is restricted to authenticated IT staff.'});
+    try{return json(res,200,await loginAudit.list({day:url.searchParams.get('day')||malaysiaNow().date,department:url.searchParams.get('department')||'',staffId:url.searchParams.get('staffId')||'',event:url.searchParams.get('event')||'',page:url.searchParams.get('page')}))}
+    catch{return json(res,503,{error:'Login log is temporarily unavailable or the filter is invalid.'})}
+  }
   if (req.method === 'GET' && url.pathname.startsWith('/api/clock-image/')) {
     const name=path.basename(url.pathname.slice('/api/clock-image/'.length));
     const file=path.join(CLOCK_IMAGE_ROOT,name);

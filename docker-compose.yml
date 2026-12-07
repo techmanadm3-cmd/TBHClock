@@ -15,8 +15,17 @@ services:
       APP_BASE_URL: ${APP_BASE_URL:-https://tbhhr.techman.my}
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
       GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      TBH_LOGIN_DB_PASSWORD: ${TBH_LOGIN_DB_PASSWORD:-}
+    networks:
+      - default
+      - login_audit
     volumes:
       - ./secrets/google-service-account.json:/run/secrets/google-service-account.json:ro
       - ./uploads:/app/uploads
     ports:
       - "127.0.0.1:${TBHCLOCK_HOST_PORT:-18180}:8080"
+
+networks:
+  login_audit:
+    external: true
+    name: tbhclock_login_audit_net

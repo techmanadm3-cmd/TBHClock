@@ -442,6 +442,7 @@ async function switchPreview(){
     const next=target===realUser.email?'':target;
     if(next)await api('/api/auth/me',{previewTarget:next});
     storePreview(next);
+    try{sessionStorage.setItem('tbhhr-audit-skip-boot','1')}catch{}
     // Reload clears all prior-role DOM, caches, modals and in-flight report requests.
     stopClockCamera();
     $('#app').classList.add('hidden');
@@ -461,6 +462,14 @@ function showAuthGate(message=''){
   $('#authGate').classList.remove('hidden');
   $('#authMsg').textContent=message||'';
 }
+let lastRealAccessDay='',auditAccessBusy=false,auditSuppressDay='';
+async function recordRealAccess(){
+  if(!currentUser||!realUser||currentUser.preview||previewEmail||previewSwitching||currentUser.public||currentUser.staffCode!==realUser.staffCode||document.hidden||auditAccessBusy)return;
+  const day=todayMY();
+  if(day===lastRealAccessDay||day===auditSuppressDay)return;
+  auditAccessBusy=true;
+  try{await api('/api/auth/access',{method:'POST',previewTarget:'',body:'{}'});lastRealAccessDay=day}catch{}finally{auditAccessBusy=false}
+}
 async function init(){
   try{
     const config=await api('/api/auth/config');
@@ -469,6 +478,7 @@ async function init(){
       try{
         const me=await api('/api/auth/me');
         realUser=me.user;
+        try{if(sessionStorage.getItem('tbhhr-audit-skip-boot'))auditSuppressDay=todayMY();sessionStorage.removeItem('tbhhr-audit-skip-boot')}catch{}
         const stored=realUser?.canPreview?readStoredPreview():'';
         if(stored){
           try{
@@ -504,6 +514,7 @@ async function showApp(user){
   $('[data-view="approval"]').classList.toggle('hidden',!canUseApprovalClient());
   $('[data-view="leave"]').classList.toggle('hidden',!currentUser?.canUseLeave);
   $('[data-view="hr"]').classList.toggle('hidden',!currentUser?.canUseHR);
+  $('[data-view="loginlog"]').classList.toggle('hidden',!currentUser?.canViewLoginLog||!!currentUser?.preview);
   renderHeaderEmail();
   const today=refreshTodayDate();
   $('#clockDate').value=today;
@@ -516,6 +527,7 @@ async function showApp(user){
   applySavedSidebarState();
   await loadClockStaffOptions();
   setView(isMobile()?'clock':'report');
+  void recordRealAccess();
 }
 async function loadClockStaffOptions(){
   try{
@@ -738,6 +750,7 @@ function canUseApprovalClient(){return !!currentUser?.canOpenApproval}
 function setView(view){
   if(view==='leave'&&!currentUser?.canUseLeave)view='report';
   if(view==='hr'&&!currentUser?.canUseHR)view='report';
+  if(view==='loginlog'&&(!currentUser?.canViewLoginLog||currentUser?.preview))view='report';
   if(view==='approval'&&!canUseApprovalClient())view='report';
   if(view!=='report'){reportRequestSeq++;reportPanel='';closeWorkingDetails();}
   if(view!=='clock')discardClockForm();
@@ -747,8 +760,9 @@ function setView(view){
   $('#approvalView').classList.toggle('hidden',view!=='approval');
   $('#leaveView').classList.toggle('hidden',view!=='leave');
   $('#hrView').classList.toggle('hidden',view!=='hr');
+  $('#loginLogView').classList.toggle('hidden',view!=='loginlog');
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
-  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'Leave Entitlement'};
+  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'Leave Entitlement',loginlog:'User Login Log'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
   renderHeaderEmail();
   closeMenu();
@@ -761,6 +775,40 @@ function setView(view){
   if(view==='approval')loadApprovals();
   if(view==='leave')loadLeaveForm();
   if(view==='hr'){if(!$('#hrYear').value)$('#hrYear').value=todayMY().slice(0,4);loadHR()}
+  if(view==='loginlog'){if(!$('#auditDate').value)$('#auditDate').value=todayMY();loadLoginLog(1)}
+}
+let auditPage=1,auditSeq=0,auditRows=[];
+async function loadLoginLog(page=1){
+  if(!currentUser?.canViewLoginLog||currentUser?.preview)return;
+  const seq=++auditSeq,day=$('#auditDate').value,department=$('#auditDept').value,staffId=$('#auditStaff').value,event=$('#auditEvent').value;
+  $('#auditStatus').textContent='Loading...';$('#auditRows').innerHTML='';auditRows=[];
+  $('#auditPrev').disabled=$('#auditNext').disabled=true;
+  for(const id of ['auditUsers','auditLogins','auditFailed'])$('#'+id).textContent='—';
+  try{
+    const data=await api('/api/login-log?'+new URLSearchParams({day,department,staffId,event,page:String(page)}).toString());
+    if(seq!==auditSeq||$('#loginLogView').classList.contains('hidden'))return;
+    const departments=[...new Set(data.options.map(s=>s.department).filter(Boolean))].sort();
+    $('#auditDept').innerHTML='<option value="">All Departments</option>'+departments.map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>').join('');
+    $('#auditDept').value=departments.includes(department)?department:'';
+    const staff=[...new Map(data.options.filter(s=>!department||s.department===department).map(s=>[s.staff_id,s])).values()];
+    $('#auditStaff').innerHTML='<option value="">All Staff</option>'+staff.map(s=>'<option value="'+esc(s.staff_id)+'">'+esc(s.staff_name+' · '+s.staff_id)+'</option>').join('');
+    $('#auditStaff').value=staff.some(s=>s.staff_id===staffId)?staffId:'';
+    auditPage=data.page;const pages=Math.max(1,Math.ceil(data.total/10));
+    if(auditPage>pages){loadLoginLog(pages);return}
+    $('#auditUsers').textContent=data.users;$('#auditLogins').textContent=data.logins;$('#auditFailed').textContent=data.failed;
+    auditRows=data.items;
+    const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+    $('#auditRows').innerHTML=auditRows.map((r,i)=>'<tr data-audit-row="'+i+'" tabindex="0"><td>'+esc(fmt.format(new Date(r.occurred_at)))+'</td><td><strong>'+esc(r.staff_name||'Unknown')+'</strong><small>'+esc(r.staff_id||r.email||'')+'</small></td><td>'+esc(r.department||'—')+'</td><td>'+esc(r.event)+'</td><td>'+esc(r.device_type)+'<small>'+esc(r.os+' · '+r.browser)+'</small></td><td><span class="pill '+(r.result==='Success'?'Complete':'Missing-In')+'">'+esc(r.result)+'</span></td><td><button type="button" class="btn outline" data-audit-detail="'+i+'">Details</button></td></tr>').join('')||'<tr><td colspan="7" class="empty-cell">No login records</td></tr>';
+    $('#auditStatus').textContent=data.total+' records · Malaysia Time';
+    $('#auditPage').textContent='Page '+auditPage+' / '+pages;
+    $('#auditPrev').disabled=auditPage<=1;$('#auditNext').disabled=auditPage>=pages;
+  }catch(e){if(seq===auditSeq){$('#auditStatus').textContent=e.message;$('#auditPage').textContent='';$('#auditRows').innerHTML='<tr><td colspan="7" class="empty-cell">Unable to load login records</td></tr>'}}
+}
+function showAuditDetail(i){
+  const r=auditRows[i];if(!r||!currentUser?.canViewLoginLog||currentUser?.preview)return;
+  const fields=[['Staff ID',r.staff_id],['Staff Name',r.staff_name],['Email',r.email],['Department',r.department],['Date & Time',new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',dateStyle:'medium',timeStyle:'medium'}).format(new Date(r.occurred_at))],['Event',r.event],['Result',r.result],['Device',r.device_type],['OS',r.os],['Browser',r.browser],['Device ID',r.device_id],['IP Address',r.ip_address],['Remark',r.remark]];
+  $('#auditDetailBody').innerHTML=fields.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v||'—')+'</dd>').join('');
+  $('#auditDetailDialog').showModal();
 }
 let leaveFormData=null,leaveSaving=false,leaveLoadSeq=0,leaveBalanceSeq=0,leaveBalanceData=null,leaveBalanceLoading=false;
 function selectedLeaveChargeType(){
@@ -1601,6 +1649,14 @@ $('#refreshPageBtn').onclick=()=>{
   stopClockCamera();
   window.location.reload();
 };
+$('#auditDate').onchange=()=>{$('#auditDept').value='';$('#auditStaff').value='';loadLoginLog(1)};
+$('#auditDept').onchange=()=>{$('#auditStaff').value='';loadLoginLog(1)};
+$('#auditStaff').onchange=()=>loadLoginLog(1);$('#auditEvent').onchange=()=>loadLoginLog(1);$('#auditRefresh').onclick=()=>loadLoginLog(1);
+$('#auditPrev').onclick=()=>loadLoginLog(auditPage-1);$('#auditNext').onclick=()=>loadLoginLog(auditPage+1);
+$('#auditRows').onclick=e=>{const b=e.target.closest('[data-audit-detail]');if(b)showAuditDetail(Number(b.dataset.auditDetail))};
+$('#auditDetailClose').onclick=()=>$('#auditDetailDialog').close();
+window.addEventListener('focus',()=>void recordRealAccess());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void recordRealAccess()});
 $('#leaveForm').onsubmit=submitLeave;
 $('#leaveCancel').onclick=()=>{if(!leaveSaving)setView('report')};
 $('#leaveType').onchange=updateLeaveDocument;

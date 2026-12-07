@@ -65,6 +65,11 @@ ln -sfn "$SHARED/.env" "$RELEASE/.env"
 ln -sfn "$SHARED/secrets" "$RELEASE/secrets"
 ln -sfn "$SHARED/uploads" "$RELEASE/uploads"
 
+# Independent database survives blue/green cutovers and web rollbacks.
+sh "$RELEASE/ops/vps2/tbhclock-login-db.sh"
+TBH_LOGIN_DB_PASSWORD=$(sed -n 's/^TBH_LOGIN_DB_PASSWORD=//p' "$SHARED/secrets/login-audit.env")
+export TBH_LOGIN_DB_PASSWORD
+
 BASE_PORT=$(sed -n 's/^TBHCLOCK_HOST_PORT=//p' "$SHARED/.env" | tail -n 1)
 BASE_PORT=${BASE_PORT:-18180}
 case "$BASE_PORT" in *[!0-9]*|'') echo "INVALID_HOST_PORT" >&2; exit 74 ;; esac
@@ -124,6 +129,13 @@ if [ "$ok" -ne 1 ]; then
 fi
 
 echo "DEPLOY_CANDIDATE_HEALTH=PASS"
+
+if ! curl --max-time 15 -fsS "http://127.0.0.1:$NEW_PORT/api/health/login-audit" | grep -q '"loginAudit":true'; then
+  echo "DEPLOY_LOGIN_AUDIT=FAIL" >&2
+  TBHCLOCK_HOST_PORT="$NEW_PORT" docker compose -f "$NEW_COMPOSE" -p "$NEW_PROJECT" --env-file "$SHARED/.env" down --timeout 10 --remove-orphans || true
+  exit 80
+fi
+echo "DEPLOY_LOGIN_AUDIT=PASS"
 
 # Check the candidate's actual auth configuration before changing ingress.
 EXPECTED_AUTH_MODE=$(sed -n 's/^AUTH_MODE=//p' "$SHARED/.env" | tail -n 1)
