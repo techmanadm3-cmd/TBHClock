@@ -503,6 +503,7 @@ async function showApp(user){
   currentUser=user||PUBLIC_USER;
   $('[data-view="approval"]').classList.toggle('hidden',!canUseApprovalClient());
   $('[data-view="leave"]').classList.toggle('hidden',!currentUser?.canUseLeave);
+  $('[data-view="hr"]').classList.toggle('hidden',!currentUser?.canUseHR);
   renderHeaderEmail();
   const today=refreshTodayDate();
   $('#clockDate').value=today;
@@ -736,6 +737,7 @@ function resumeClockLocation(){
 function canUseApprovalClient(){return !!currentUser?.canOpenApproval}
 function setView(view){
   if(view==='leave'&&!currentUser?.canUseLeave)view='report';
+  if(view==='hr'&&!currentUser?.canUseHR)view='report';
   if(view==='approval'&&!canUseApprovalClient())view='report';
   if(view!=='report'){reportRequestSeq++;reportPanel='';closeWorkingDetails();}
   if(view!=='clock')discardClockForm();
@@ -744,8 +746,9 @@ function setView(view){
   $('#staffView').classList.toggle('hidden',view!=='staff');
   $('#approvalView').classList.toggle('hidden',view!=='approval');
   $('#leaveView').classList.toggle('hidden',view!=='leave');
+  $('#hrView').classList.toggle('hidden',view!=='hr');
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
-  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave'};
+  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'HR Management'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
   renderHeaderEmail();
   closeMenu();
@@ -756,25 +759,100 @@ function setView(view){
   if(view==='report'){showReportMenu();loadReport()}
   if(view==='staff'){reportPanel='staff';loadStaffList()}
   if(view==='approval')loadApprovals();
-  if(view==='leave')loadLeaveForm()
+  if(view==='leave')loadLeaveForm();
+  if(view==='hr'){if(!$('#hrYear').value)$('#hrYear').value=todayMY().slice(0,4);loadHR()}
 }
-let leaveFormData=null,leaveSaving=false,leaveLoadSeq=0;
+let leaveFormData=null,leaveSaving=false,leaveLoadSeq=0,leaveBalanceSeq=0,leaveBalanceData=null,leaveBalanceLoading=false;
+function showLeaveBalance(){
+  const type=leaveFormData?.types.find(t=>t.name===$('#leaveType').value);
+  const required=!!type?.entitlementRequired;
+  $('#leaveBalanceLabel').classList.toggle('hidden',!required);
+  $('#leaveBalance').classList.toggle('hidden',!required);
+  let ok=!!leaveFormData&&!leaveSaving&&!currentUser?.preview&&!leaveFormData?.readOnly;
+  if(required){
+    const start=$('#leaveStart').value,end=$('#leaveEnd').value,year=start.slice(0,4);
+    const row=leaveBalanceData?.year===year&&leaveBalanceData.items.find(x=>x.type===type.name);
+    const days=Number($('#leaveDays').value);
+    if(!start||!end||year!==end.slice(0,4)){$('#leaveBalance').textContent='Please submit separate applications for each year.';ok=false}
+    else if(leaveBalanceLoading){$('#leaveBalance').textContent='Checking balance...';ok=false}
+    else if(!row||!row.configured){$('#leaveBalance').textContent=row?.issue||'Unable to verify entitlement. Please contact HR.';ok=false}
+    else {
+      const bf=$('#leaveBroughtForward').value==='Y',available=bf?row.bfAvailable:row.available;
+      $('#leaveBalance').textContent='Current Year: '+row.available+' day(s) · BF: '+row.bfAvailable+' day(s) · '+(bf?'BF':'Current Year')+' after request: '+Math.round((available-days)*100)/100+' day(s)'+(days>available?' — Insufficient balance.':'');
+      ok=ok&&days>0&&days<=available+1e-8;
+    }
+  }
+  $('#leaveSave').disabled=!ok;
+}
+async function refreshLeaveBalance(){
+  const type=leaveFormData?.types.find(t=>t.name===$('#leaveType').value),year=$('#leaveStart').value.slice(0,4);
+  if(!type?.entitlementRequired||!year){showLeaveBalance();return}
+  if(leaveBalanceData?.year===year){showLeaveBalance();return}
+  const seq=++leaveBalanceSeq;leaveBalanceLoading=true;showLeaveBalance();
+  try{const data=await api('/api/leave/balance?year='+encodeURIComponent(year));if(seq===leaveBalanceSeq)leaveBalanceData=data}
+  catch(e){if(seq===leaveBalanceSeq)leaveBalanceData=null}
+  finally{if(seq===leaveBalanceSeq){leaveBalanceLoading=false;showLeaveBalance()}}
+}
+let hrData=null,hrPage=0,hrSeq=0,hrSaving=false;
+function renderHR(){
+  const q=$('#hrSearch').value.trim().toLowerCase(),dept=$('#hrDept').value;
+  const rows=(hrData?.items||[]).filter(r=>(!dept||r.department===dept)&&(!q||(r.name+' '+r.staffId+' '+r.type).toLowerCase().includes(q)));
+  const pages=Math.max(1,Math.ceil(rows.length/10));hrPage=Math.max(0,Math.min(hrPage,pages-1));
+  $('#hrRows').innerHTML=rows.slice(hrPage*10,hrPage*10+10).map(r=>'<tr><td><strong>'+esc(r.name)+'</strong><small>'+esc(r.staffId)+'</small></td><td>'+esc(r.department)+'</td><td>'+esc(r.type)+'</td><td>'+esc(r.entitlement??'—')+'</td><td>'+esc(r.bf??'—')+'</td><td>'+esc(r.approved+r.bfApproved)+'</td><td>'+esc(r.pending+r.bfPending)+'</td><td>'+esc(r.available??'—')+'</td><td>'+esc(r.bfAvailable??'—')+'</td><td><button type="button" class="btn outline" data-hr-id="'+esc(r.staffId)+'" data-hr-type="'+esc(r.type)+'" '+(hrData.readOnly?'disabled':'')+'>'+(r.configured?'Edit':'Set')+'</button></td></tr>').join('')||'<tr><td colspan="10" class="empty-cell">No records</td></tr>';
+  $('#hrPage').textContent='Page '+(hrPage+1)+' / '+pages+' · '+rows.length+' records';
+  $('#hrPrev').disabled=hrPage===0;$('#hrNext').disabled=hrPage>=pages-1;
+}
+async function loadHR(){
+  if(!currentUser?.canUseHR||hrSaving)return;
+  const seq=++hrSeq,year=$('#hrYear').value;hrData=null;hrPage=0;$('#hrAdd').disabled=true;$('#hrMeta').textContent='Loading...';renderHR();
+  try{
+    const data=await api('/api/hr/entitlements?year='+encodeURIComponent(year));
+    if(seq!==hrSeq)return;
+    hrData=data;const old=$('#hrDept').value;
+    $('#hrDept').innerHTML='<option value="">All Departments</option>'+[...new Set(data.staff.map(s=>s.department).filter(Boolean))].sort().map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>').join('');
+    $('#hrDept').value=old;$('#hrAdd').disabled=!!data.readOnly||!!currentUser?.preview;
+    $('#hrMeta').textContent=data.readOnly?'Preview is read-only.':'Set annual entitlement and brought forward days.';
+    renderHR();
+  }catch(e){if(seq===hrSeq)$('#hrMeta').textContent=e.message}
+}
+function fillHREdit(){
+  const r=hrData?.items.find(x=>x.staffId===$('#hrEditStaff').value&&x.type===$('#hrEditType').value);
+  $('#hrEditEnt').value=r?.entitlement??'';$('#hrEditBF').value=r?.bf??0;
+  $('#hrEditMessage').textContent=r?.configured?'Approved and pending leave are included in the available balance.':r?.issue||'';
+}
+function openHREdit(id='',type=''){
+  if(!hrData||hrData.readOnly||currentUser?.preview||hrSaving)return;
+  $('#hrEditStaff').innerHTML=hrData.staff.map(s=>'<option value="'+esc(s.staffId)+'">'+esc(s.name+' · '+s.staffId+' · '+s.department)+'</option>').join('');
+  $('#hrEditType').innerHTML=hrData.types.map(t=>'<option value="'+esc(t.name)+'">'+esc(t.name)+'</option>').join('');
+  if(id)$('#hrEditStaff').value=id;if(type)$('#hrEditType').value=type;
+  fillHREdit();$('#hrEditDialog').showModal();
+}
+async function saveHR(e){
+  e.preventDefault();if(hrSaving||!hrData||hrData.readOnly||currentUser?.preview)return;
+  hrSaving=true;$('#hrEditSave').disabled=true;$('#hrEditCancel').disabled=true;$('#hrEditMessage').textContent='Saving...';
+  try{await api('/api/hr/entitlements/save',{method:'POST',body:JSON.stringify({year:hrData.year,staffId:$('#hrEditStaff').value,type:$('#hrEditType').value,entitlement:Number($('#hrEditEnt').value),bf:Number($('#hrEditBF').value)})});
+    $('#hrEditDialog').close();toast('Leave entitlement saved');hrSaving=false;await loadHR();
+  }catch(e){$('#hrEditMessage').textContent=e.message}
+  finally{hrSaving=false;$('#hrEditSave').disabled=false;$('#hrEditCancel').disabled=false}
+}
 function updateLeaveDays(){
   const a=$('#leaveStart').value,b=$('#leaveEnd').value;
   $('#leaveEnd').min=a;
   const span=(Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000+1;
   $('#leaveDays').max=Number.isFinite(span)&&span>0?span:'';
   $('#leaveDays').value=span>0?($('#leavePortion').value==='Half Day'?0.5:span):'';
+  refreshLeaveBalance();
 }
 function updateLeaveDocument(){
   const required=!!leaveFormData?.types.find(t=>t.name===$('#leaveType').value)?.documentRequired;
   $('#leaveDocumentStar').classList.toggle('hidden',!required);
   $('#leaveAttachment1').required=required;
+  refreshLeaveBalance();
 }
 async function loadLeaveForm(){
   if(leaveSaving||!currentUser?.canUseLeave)return;
   const seq=++leaveLoadSeq;
-  leaveFormData=null;
+  leaveFormData=null;leaveBalanceData=null;leaveBalanceLoading=false;++leaveBalanceSeq;
   $('#leaveForm').reset();
   $('#leaveSave').disabled=true;
   $('#leaveMessage').textContent='Loading...';
@@ -787,7 +865,7 @@ async function loadLeaveForm(){
     $('#leaveType').innerHTML='<option value="">Select Leave Type</option>'+result.types.map(t=>'<option value="'+esc(t.name)+'">'+esc(t.name)+'</option>').join('');
     $('#leaveStart').value=$('#leaveEnd').value=todayMY();
     updateLeaveDays();updateLeaveDocument();
-    $('#leaveSave').disabled=!!currentUser?.preview||!!result.readOnly;
+    showLeaveBalance();
     $('#leaveMessage').textContent=result.readOnly?'Preview is read-only.':'';
   }catch(e){if(seq===leaveLoadSeq)$('#leaveMessage').textContent=e.message}
 }
@@ -811,7 +889,7 @@ async function submitLeave(e){
     toast('Leave saved successfully');
     setView('report');
   }catch(e){$('#leaveMessage').textContent=e.message;toast(e.message,'error')}
-  finally{leaveSaving=false;$('#leaveCancel').disabled=false;$('#leaveSave').disabled=!leaveFormData||!!currentUser?.preview}
+  finally{leaveSaving=false;$('#leaveCancel').disabled=false;showLeaveBalance()}
 }
 function isMobile(){return window.matchMedia('(max-width:760px)').matches}
 function applySavedSidebarState(){
@@ -1469,6 +1547,14 @@ $('#refreshPageBtn').onclick=()=>{
 $('#leaveForm').onsubmit=submitLeave;
 $('#leaveCancel').onclick=()=>{if(!leaveSaving)setView('report')};
 $('#leaveType').onchange=updateLeaveDocument;
+$('#leaveBroughtForward').onchange=showLeaveBalance;
+$('#leaveDays').oninput=showLeaveBalance;
+$('#hrYear').onchange=loadHR;$('#hrRefresh').onclick=loadHR;
+$('#hrDept').onchange=()=>{hrPage=0;renderHR()};$('#hrSearch').oninput=()=>{hrPage=0;renderHR()};
+$('#hrPrev').onclick=()=>{hrPage--;renderHR()};$('#hrNext').onclick=()=>{hrPage++;renderHR()};
+$('#hrAdd').onclick=()=>openHREdit();$('#hrRows').onclick=e=>{const b=e.target.closest('[data-hr-id]');if(b)openHREdit(b.dataset.hrId,b.dataset.hrType)};
+$('#hrEditStaff').onchange=fillHREdit;$('#hrEditType').onchange=fillHREdit;$('#hrEditForm').onsubmit=saveHR;
+$('#hrEditCancel').onclick=()=>{if(!hrSaving)$('#hrEditDialog').close()};$('#hrEditDialog').addEventListener('cancel',e=>{if(hrSaving)e.preventDefault()});
 $('#leaveStart').onchange=()=>{if($('#leaveEnd').value<$('#leaveStart').value)$('#leaveEnd').value=$('#leaveStart').value;updateLeaveDays()};
 $('#leaveEnd').onchange=updateLeaveDays;
 $('#leavePortion').onchange=()=>{if($('#leavePortion').value==='Half Day')$('#leaveEnd').value=$('#leaveStart').value;updateLeaveDays()};

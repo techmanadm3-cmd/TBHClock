@@ -7,7 +7,7 @@ function itStaff(user,rows){
   return matches.length===1&&str(matches[0].Status).toUpperCase()==='ACTIVE'&&str(matches[0].Department1).toUpperCase()==='IT'?matches[0]:null;
 }
 function leaveTypes(rows){
-  return rows.filter(r=>str(r['Leave Type'])).map(r=>({name:str(r['Leave Type']),documentRequired:str(r.Document).toUpperCase()==='Y'}));
+  return rows.filter(r=>str(r['Leave Type'])).map(r=>({name:str(r['Leave Type']),documentRequired:str(r.Document).toUpperCase()==='Y',entitlementRequired:str(r.Entitlement).toUpperCase()==='Y'}));
 }
 function dateSerial(date){return (Date.parse(date+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000}
 function validateLeave(body,staff,types){

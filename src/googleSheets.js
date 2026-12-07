@@ -65,9 +65,10 @@ class GoogleSheetsClient {
     return res.json();
   }
 
-  async update(range, row) {
+  async update(range, row, inputOption='USER_ENTERED') {
+    if(!['RAW','USER_ENTERED'].includes(inputOption))throw Error('Invalid input option');
     const token = await this.accessToken();
-    const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(this.spreadsheetId)}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`;
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(this.spreadsheetId)}/values/${encodeURIComponent(range)}?valueInputOption=${inputOption}`;
     const res = await fetch(url, {
       method: 'PUT',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },

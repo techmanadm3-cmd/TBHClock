@@ -1,0 +1,69 @@
+const {normalizeDate}=require('./attendance');
+const str=v=>String(v??'').trim();
+const ENT_HEADERS=['Year','Staff Name','Leave Type','Day2','BF','Staff ID'];
+const active=s=>str(s.Status).toUpperCase()==='ACTIVE';
+function hrStaff(user,rows){
+  if(!user||user.public||!str(user.staffCode))return null;
+  const found=rows.filter(s=>str(s.Key)===str(user.staffCode));
+  return found.length===1&&active(found[0])&&str(found[0].Department1).toUpperCase()==='HR'?found[0]:null;
+}
+function yearValue(v){const y=str(v);return /^(19|20|21)\d{2}$/.test(y)?y:''}
+function amount(v){if(v===''||v==null||typeof v==='boolean'||!(/^\d+(?:\.\d+)?$/.test(str(v))))return null;const n=Number(v);return Number.isFinite(n)&&n>=0&&n<=366&&Math.abs(n*100-Math.round(n*100))<1e-7?n:null}
+const round=n=>Math.round(n*100)/100;
+function parseEntitlements(raw){
+  if(!ENT_HEADERS.slice(0,5).every((h,i)=>str(raw[0]?.[i])===h)||!['','Staff ID'].includes(str(raw[0]?.[5])))throw Error('Leave Entitlement columns changed. Contact IT.');
+  if(!str(raw[0]?.[5])&&raw.slice(1).some(r=>str(r[5])))throw Error('Staff ID column has data but no header. Contact IT.');
+  return raw.slice(1).map((r,i)=>({row:i+2,year:yearValue(r[0]),name:str(r[1]),type:str(r[2]),entitlement:amount(r[3]),bf:amount(r[4]),staffId:str(r[5])})).filter(r=>r.year||r.name||r.type||r.staffId);
+}
+function uniqueName(staff,staffRows){return !!str(staff['Staff Name'])&&staffRows.filter(s=>str(s['Staff Name']).toUpperCase()===str(staff['Staff Name']).toUpperCase()).length===1}
+function matchingEntitlements(ent,staff,staffRows,year,type){
+  const id=str(staff.Key),name=str(staff['Staff Name']).toUpperCase();
+  return ent.filter(r=>r.year===year&&r.type===type&&(r.staffId?r.staffId===id:uniqueName(staff,staffRows)&&r.name.toUpperCase()===name));
+}
+function requestDate(v){const d=normalizeDate(v);if(d)return d;if(/^\d{5}(?:\.\d+)?$/.test(str(v))){return new Date(Date.UTC(1899,11,30)+Math.floor(Number(v))*86400000).toISOString().slice(0,10)}return ''}
+function usage(requestRows,staff,staffRows,year,type){
+  const result={approved:0,pending:0,bfApproved:0,bfPending:0,issue:''};
+  const id=str(staff.Key),name=str(staff['Staff Name']).toUpperCase(),un=uniqueName(staff,staffRows);
+  for(const r of requestRows){
+    if(str(r['Leave Type'])!==type)continue;
+    const status=str(r.Approval).toLowerCase();
+    if(!['approved','approve','pending'].includes(status))continue;
+    const by=str(r['Log By']),sameName=!!name&&str(r['Staff Name']).toUpperCase()===name;
+    // New self-service requests use Staff ID in Log By. Legacy entries use unique Staff Name.
+    const selfId=by===id&&/^L-[a-f0-9]{32}$/.test(str(r['Request id']));
+    if(!selfId&&!sameName)continue;
+    if(!selfId&&!un){result.issue='Ambiguous historical leave staff name. Contact HR.';continue}
+    const start=requestDate(r['Start date']),end=requestDate(r['End date']);
+    if(!start||!end){result.issue='Historical leave has invalid dates. Contact HR.';continue}
+    if(start.slice(0,4)!==year&&end.slice(0,4)!==year&&!(start.slice(0,4)<year&&end.slice(0,4)>year))continue;
+    if(start.slice(0,4)!==end.slice(0,4)){result.issue='Historical cross-year leave requires HR reconciliation.';continue}
+    const days=amount(r.Day);
+    if(days===null||days<=0){result.issue='Historical leave has invalid days. Contact HR.';continue}
+    const flag=str(r['Brought Forward Leave']).toUpperCase();
+    if(!['','N','Y'].includes(flag)){result.issue='Historical leave has invalid BF flag. Contact HR.';continue}
+    const field=flag==='Y'?(status==='pending'?'bfPending':'bfApproved'):(status==='pending'?'pending':'approved');
+    result[field]=round(result[field]+days);
+  }
+  return result;
+}
+function balance(ent,requests,staff,staffRows,year,type){
+  const matches=matchingEntitlements(ent,staff,staffRows,year,type);
+  const u=usage(requests,staff,staffRows,year,type);
+  // An unkeyed same-name row is not safe to assign when names are duplicated.
+  const ambiguous=!uniqueName(staff,staffRows)&&ent.some(r=>r.year===year&&r.type===type&&!r.staffId&&r.name.toUpperCase()===str(staff['Staff Name']).toUpperCase());
+  if(ambiguous||matches.length>1)return {...u,configured:false,issue:'Duplicate or ambiguous entitlement. Contact HR.'};
+  if(!matches.length)return {...u,configured:false,issue:u.issue||'Leave entitlement has not been set. Please contact HR.'};
+  const e=matches[0];
+  if(e.entitlement===null||e.bf===null)return {...u,configured:false,issue:'Invalid entitlement or BF. Contact HR.'};
+  return {...u,configured:!u.issue,entitlement:e.entitlement,bf:e.bf,available:round(e.entitlement-u.approved-u.pending),bfAvailable:round(e.bf-u.bfApproved-u.bfPending)};
+}
+function checkBalance(v,type,ent,requests,staff,staffRows){
+  if(!type.entitlementRequired)return;
+  const year=v.start.slice(0,4);
+  if(year!==v.end.slice(0,4))throw Error('Please submit separate leave applications for each year.');
+  const b=balance(ent,requests,staff,staffRows,year,type.name);
+  if(!b.configured)throw Error(b.issue||'Leave entitlement has not been set. Please contact HR.');
+  const available=v.broughtForward==='Y'?b.bfAvailable:b.available;
+  if(v.days>available+1e-8)throw Error('Insufficient leave balance. Available: '+Math.max(0,available)+' day(s).');
+}
+module.exports={hrStaff,yearValue,amount,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active};
