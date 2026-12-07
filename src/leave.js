@@ -30,7 +30,8 @@ function validateLeave(body,staff,types){
   if(!Array.isArray(body.attachments)||body.attachments.length>2)throw Error('Maximum 2 attachments.');
   if(type.documentRequired&&!body.attachments.length)throw Error('Supporting document is required for this Leave Type.');
   if(typeof body.requestId!=='string'||!/^L-[a-f0-9]{32}$/.test(body.requestId))throw Error('Invalid request reference. Reopen the form.');
-  return {id:body.requestId,type:type.name,start,end,portion,days,level:body.level,reason};
+  if(!['Y','N'].includes(body.broughtForward))throw Error('Select Yes or No for Brought Forward Leave.');
+  return {id:body.requestId,type:type.name,start,end,portion,days,level:body.level,reason,broughtForward:body.broughtForward};
 }
 function attachmentBytes(input){
   const m=typeof input==='string'&&input.match(/^data:(application\/pdf|image\/jpeg|image\/png);base64,([A-Za-z0-9+/]+={0,2})$/);
@@ -44,7 +45,7 @@ function attachmentBytes(input){
 function leaveRow(v,staff,user,files,now=new Date()){
   const my=malaysiaNow(now);
   const timestamp=dateSerial(my.date)+my.time.split(':').map(Number).reduce((sum,n,i)=>sum+n*[3600,60,1][i],0)/86400;
-  return [v.id,dateSerial(my.date),v.type,dateSerial(v.start),dateSerial(v.end),v.level,v.portion,v.days,v.reason,files[0]||'',files[1]||'','Pending','','',str(user.email),'','','','','',str(user.email),timestamp,str(staff['Staff Name']),''];
+  return [v.id,dateSerial(my.date),v.type,dateSerial(v.start),dateSerial(v.end),v.level,v.portion,v.days,v.reason,files[0]||'',files[1]||'','Pending','','',str(staff.Key),'',v.broughtForward,'','','',str(user.email),timestamp,str(staff['Staff Name']),''];
 }
 function validHeaders(row){return LEAVE_HEADERS.every((h,i)=>str(row?.[i])===h)}
 module.exports={itStaff,leaveTypes,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS};

@@ -8,7 +8,7 @@ assert.equal(itStaff({...user,public:true},[staff]),null);
 assert.equal(itStaff(user,[{...staff,Status:'Inactive'}]),null);
 assert.equal(itStaff(user,[staff,staff]),null);
 const types=leaveTypes([{'Leave Type':'Annual Leave',Document:'N'},{'Leave Type':'Sick Leave',Document:'Y'}]);
-const body={requestId:'L-'+'a'.repeat(32),type:'Annual Leave',start:'2026-12-07',end:'2026-12-08',level:'Normal',portion:'Full Day',days:2,reason:'=1+1',attachments:[]};
+const body={requestId:'L-'+'a'.repeat(32),type:'Annual Leave',start:'2026-12-07',end:'2026-12-08',level:'Normal',portion:'Full Day',days:2,broughtForward:'N',reason:'=1+1',attachments:[]};
 const v=validateLeave(body,staff,types);
 assert.throws(()=>validateLeave({...body,type:'Sick Leave'},staff,types),/document/);
 assert.throws(()=>validateLeave({...body,days:3},staff,types),/valid number/);
@@ -18,7 +18,9 @@ assert.equal(validateLeave({...body,end:body.start,portion:'Half Day',days:.5},s
 assert.throws(()=>attachmentBytes('data:application/pdf;base64,YWJj'),/content/);
 assert.equal(attachmentBytes('data:application/pdf;base64,'+Buffer.from('%PDF-1.4').toString('base64')).ext,'pdf');
 const row=leaveRow(v,staff,user,[],new Date('2026-12-07T04:00:00Z'));
-assert.equal(row.length,24);assert.equal(row[1],46363);assert.equal(row[3],46363);assert.equal(row[4],46364);assert.equal(row[8],'=1+1');assert.equal(row[11],'Pending');assert.equal(row[14],user.email);assert.equal(row[22],staff['Staff Name']);assert.deepEqual(row.slice(15,20),['','','','','']);
+assert.equal(row.length,24);assert.equal(row[1],46363);assert.equal(row[3],46363);assert.equal(row[4],46364);assert.equal(row[8],'=1+1');assert.equal(row[11],'Pending');assert.equal(row[14],staff.Key);assert.equal(row[20],user.email);assert.equal(row[22],staff['Staff Name']);assert.deepEqual(row.slice(15,20),['','N','','','']);
+assert.equal(leaveRow(validateLeave({...body,broughtForward:'Y'},staff,types),staff,user,[])[16],'Y');
+for(const bad of [undefined,null,'Yes','No','X',true])assert.throws(()=>validateLeave({...body,broughtForward:bad},staff,types),/Brought Forward/);
 assert(validHeaders(LEAVE_HEADERS));assert(!validHeaders(LEAVE_HEADERS.slice().reverse()));
 const s=fs.readFileSync('server.js','utf8'),a=fs.readFileSync('public/app.js','utf8'),h=fs.readFileSync('public/index.html','utf8');
 assert(s.includes("itStaff(user,rowsToObjects(await sheets.get('Staff!A:AI')))"));
@@ -26,3 +28,8 @@ assert(s.includes("leaveRow(v,staff,user,files),'RAW'"));
 assert(a.includes("view==='leave'&&!currentUser?.canUseLeave"));
 assert(h.indexOf('data-view="leave"')>h.indexOf('data-view="clock"'));
 console.log('IT-only Leave pilot, validation, date serialization, attachment rules and row mapping PASS');
+
+assert(h.includes('id="leaveBroughtForward"')&&h.includes('<option value="N" selected>No</option><option value="Y">Yes</option>'));
+assert(a.includes("broughtForward:$('#leaveBroughtForward').value"));
+assert(s.includes("[String(staff.Key||'').trim(),user.email].includes(existing[14])"));
+console.log('Log By Staff ID and Brought Forward Y/N mapping PASS');

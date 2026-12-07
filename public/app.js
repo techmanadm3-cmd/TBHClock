@@ -800,7 +800,7 @@ async function submitLeave(e){
   leaveSaving=true;$('#leaveSave').disabled=true;$('#leaveCancel').disabled=true;
   $('#leaveMessage').textContent='Saving...';
   try{
-    const body={requestId:leaveFormData.requestId,type:$('#leaveType').value,start:$('#leaveStart').value,end:$('#leaveEnd').value,level:$('#leaveLevel').value,portion:$('#leavePortion').value,days:Number($('#leaveDays').value),reason:$('#leaveReason').value,attachments:[]};
+    const body={requestId:leaveFormData.requestId,type:$('#leaveType').value,start:$('#leaveStart').value,end:$('#leaveEnd').value,level:$('#leaveLevel').value,portion:$('#leavePortion').value,days:Number($('#leaveDays').value),broughtForward:$('#leaveBroughtForward').value,reason:$('#leaveReason').value,attachments:[]};
     body.attachments=(await Promise.all([readLeaveAttachment($('#leaveAttachment1').files[0]),readLeaveAttachment($('#leaveAttachment2').files[0])])).filter(Boolean);
     const result=await api('/api/leave/submit',{method:'POST',body:JSON.stringify(body)});
     leaveFormData=null;

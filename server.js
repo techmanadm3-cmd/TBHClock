@@ -517,7 +517,7 @@ async function routeApi(req, res, url) {
       if(!validHeaders(rows[0]))return json(res,409,{error:'Leave Request columns changed. Contact IT.'});
       const existing=rows.slice(1).find(r=>r[0]===v.id);
       if(existing){
-        if(existing[14]!==user.email||existing[22]!==staff['Staff Name'])return json(res,409,{error:'Request reference already exists.'});
+        if(![String(staff.Key||'').trim(),user.email].includes(existing[14])||existing[22]!==staff['Staff Name'])return json(res,409,{error:'Request reference already exists.'});
         return json(res,200,{ok:true,id:v.id,approval:existing[11]||'Pending'});
       }
       const root=path.join(UPLOAD_ROOT,'leave-attachments');
