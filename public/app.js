@@ -1018,7 +1018,6 @@ function renderStaff(){
   reportPanel='staff';
   const q=$('#staffSearch').value.trim().toLowerCase();
   const columns=[
-    {key:'staffCode',label:'Staff ID'},
     {key:'name',label:'Staff Name'},
     {key:'email',label:'Email'},
     {key:'department',label:'Department'},
@@ -1032,8 +1031,8 @@ function renderStaff(){
   rows=applyReportTableState(rows);
   $('#staffMeta').textContent=`${rows.length} staff records`;
   $('#staffHead').innerHTML=reportHeader(columns);
-  $('#staffRows').innerHTML=rows.map(x=>`<tr class="staff-edit-row" data-staff-edit="${esc(x.staffCode)}" tabindex="0" title="Open staff details"><td>${esc(x.staffCode||'—')}</td><td><strong>${esc(x.name||'—')}</strong></td><td>${esc(x.email||'—')}</td><td>${esc(x.department||'—')}</td><td>${esc(x.position||'—')}</td><td>${esc(x.reportingToName||'—')}</td><td>${esc(x.permission||'—')}</td><td><span class="staff-status ${esc(String(x.status||'').toLowerCase())}">${esc(x.status||'—')}</span></td><td>${esc(x.joinDate||'—')}</td></tr>`).join('');
-  if(!$('#staffRows').innerHTML)$('#staffRows').innerHTML='<tr><td colspan="9" class="empty-cell">No staff records</td></tr>';
+  $('#staffRows').innerHTML=rows.map(x=>`<tr class="staff-edit-row" data-staff-edit="${esc(x.staffCode)}" tabindex="0" title="Open staff details"><td><strong>${esc(x.name||'—')}</strong></td><td>${esc(x.email||'—')}</td><td>${esc(x.department||'—')}</td><td>${esc(x.position||'—')}</td><td>${esc(x.reportingToName||'—')}</td><td>${esc(x.permission||'—')}</td><td><span class="staff-status ${esc(String(x.status||'').toLowerCase())}">${esc(x.status||'—')}</span></td><td>${esc(x.joinDate||'—')}</td></tr>`).join('');
+  if(!$('#staffRows').innerHTML)$('#staffRows').innerHTML='<tr><td colspan="8" class="empty-cell">No staff records</td></tr>';
 }
 function canEditStaffClient(item){
   // UI visibility follows the selected staff role, not the preview safety lock.

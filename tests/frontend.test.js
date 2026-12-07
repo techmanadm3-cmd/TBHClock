@@ -174,7 +174,9 @@ assert(app.includes("staff:{sortKey:'name',sortDir:'asc',filters:{status:'Active
 assert(app.includes("async function loadStaffList()"), 'Standalone Staff loader missing');
 assert(app.includes("await api('/api/staff-list')"), 'Standalone Staff API request missing');
 assert(app.includes("function renderStaff()"), 'Standalone Staff renderer missing');
-assert(app.includes("{key:'staffCode',label:'Staff ID'}"), 'Staff List Staff ID column missing');
+const staffRenderBlock=app.slice(app.indexOf('function renderStaff(){'),app.indexOf('function canEditStaffClient('));
+assert(!staffRenderBlock.includes("{key:'staffCode',label:'Staff ID'}")&&!staffRenderBlock.includes("<td>${esc(x.staffCode||'—')}</td>"), 'Staff ID must be hidden from Staff List table only');
+assert(app.includes("$('#staffEditCode').value=item.staffCode||''"), 'Staff ID must remain in Staff details');
 assert(app.includes("{key:'joinDate',label:'Join Date'}"), 'Staff List Join Date column missing');
 assert(app.includes("$('#staffSearch').oninput=renderStaff"), 'Staff Search live filtering missing');
 assert(app.includes("$('#staffHead').addEventListener('click'"), 'Staff Sort/Filter header actions missing');
