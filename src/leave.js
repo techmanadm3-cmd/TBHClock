@@ -28,7 +28,7 @@ function validateLeave(body,staff,types){
   const reason=str(body.reason);
   if(!reason||reason.length>2000)throw Error('Leave Reason is required (maximum 2000 characters).');
   if(!Array.isArray(body.attachments)||body.attachments.length>2)throw Error('Maximum 2 attachments.');
-  if(type.documentRequired&&!body.attachments.length)throw Error('Supporting document is required for this Leave Type.');
+  if(type.documentRequired&&!body.attachments[0])throw Error('Attachment-1 supporting document is required for this Leave Type.');
   if(typeof body.requestId!=='string'||!/^L-[a-f0-9]{32}$/.test(body.requestId))throw Error('Invalid request reference. Reopen the form.');
   if(!['Y','N'].includes(body.broughtForward))throw Error('Select Yes or No for Brought Forward Leave.');
   return {id:body.requestId,type:type.name,start,end,portion,days,level:body.level,reason,broughtForward:body.broughtForward};

@@ -768,6 +768,7 @@ function updateLeaveDays(){
 function updateLeaveDocument(){
   const required=!!leaveFormData?.types.find(t=>t.name===$('#leaveType').value)?.documentRequired;
   $('#leaveDocumentStar').classList.toggle('hidden',!required);
+  $('#leaveAttachment1').required=required;
 }
 async function loadLeaveForm(){
   if(leaveSaving||!currentUser?.canUseLeave)return;
@@ -801,7 +802,7 @@ async function submitLeave(e){
   $('#leaveMessage').textContent='Saving...';
   try{
     const body={requestId:leaveFormData.requestId,type:$('#leaveType').value,start:$('#leaveStart').value,end:$('#leaveEnd').value,level:$('#leaveLevel').value,portion:$('#leavePortion').value,days:Number($('#leaveDays').value),broughtForward:$('#leaveBroughtForward').value,reason:$('#leaveReason').value,attachments:[]};
-    body.attachments=(await Promise.all([readLeaveAttachment($('#leaveAttachment1').files[0]),readLeaveAttachment($('#leaveAttachment2').files[0])])).filter(Boolean);
+    body.attachments=await Promise.all([readLeaveAttachment($('#leaveAttachment1').files[0]),readLeaveAttachment($('#leaveAttachment2').files[0])]);
     const result=await api('/api/leave/submit',{method:'POST',body:JSON.stringify(body)});
     leaveFormData=null;
     $('#leaveForm').reset();

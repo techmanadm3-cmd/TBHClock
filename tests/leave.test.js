@@ -33,3 +33,13 @@ assert(h.includes('id="leaveBroughtForward"')&&h.includes('<option value="N" sel
 assert(a.includes("broughtForward:$('#leaveBroughtForward').value"));
 assert(s.includes("[String(staff.Key||'').trim(),user.email].includes(existing[14])"));
 console.log('Log By Staff ID and Brought Forward Y/N mapping PASS');
+
+const pdf='data:application/pdf;base64,'+Buffer.from('%PDF-1.4').toString('base64');
+assert.throws(()=>validateLeave({...body,type:'Sick Leave',attachments:[null,pdf]},staff,types),/Attachment-1/);
+assert.equal(validateLeave({...body,type:'Sick Leave',attachments:[pdf,null]},staff,types).type,'Sick Leave');
+assert.equal(validateLeave({...body,attachments:[null,pdf]},staff,types).type,'Annual Leave');
+const secondOnly=leaveRow(v,staff,user,[null,'leave-attachments/second.pdf']);
+assert.equal(secondOnly[9],'');assert.equal(secondOnly[10],'leave-attachments/second.pdf');
+assert(a.includes("$('#leaveAttachment1').required=required"));
+assert(s.includes("files[i]='leave-attachments/'+filename"));
+console.log('Document Y requires Attachment-1, attachment positions preserved PASS');

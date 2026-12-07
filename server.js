@@ -510,7 +510,7 @@ async function routeApi(req, res, url) {
     if(user.preview)return json(res,403,{error:'Preview is read-only.'});
     const body=await readJson(req);
     let v,attachments;
-    try{v=validateLeave(body,staff,types);attachments=body.attachments.map(attachmentBytes)}
+    try{v=validateLeave(body,staff,types);attachments=body.attachments.map(a=>a===null?null:attachmentBytes(a))}
     catch(e){return json(res,400,{error:e.message})}
     return await withClockSaveLock('leave-submit',async()=>{
       const rows=await sheets.get("'Leave Request'!A:X");
@@ -522,12 +522,13 @@ async function routeApi(req, res, url) {
       }
       const root=path.join(UPLOAD_ROOT,'leave-attachments');
       const files=[];
-      if(attachments.length)fs.mkdirSync(root,{recursive:true,mode:0o700});
+      if(attachments.some(Boolean))fs.mkdirSync(root,{recursive:true,mode:0o700});
       for(const [i,attachment] of attachments.entries()){
+        if(!attachment)continue;
         const filename=v.id+'-'+(i+1)+'-'+crypto.createHash('sha256').update(attachment.bytes).digest('hex').slice(0,16)+'.'+attachment.ext;
         const dest=path.join(root,filename);
         if(!fs.existsSync(dest))fs.writeFileSync(dest,attachment.bytes,{mode:0o600,flag:'wx'});
-        files.push('leave-attachments/'+filename);
+        files[i]='leave-attachments/'+filename;
       }
       // RAW protects reasons from formula injection; date fields are native Sheets serial values.
       await sheets.append("'Leave Request'!A:X",leaveRow(v,staff,user,files),'RAW');
