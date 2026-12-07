@@ -1,6 +1,7 @@
 let data=null,currentUser=null,selectedType='In',adjustment='No',clockContext=null,reportPanel='',approvalTab='late',approvalData={late:[],adjustments:[]},reportData={workingHours:[]},staffData=[],staffEditCurrent=null,staffEditMode='edit',workingDetailRows=[],capturedClockImage=null,cameraStream=null,clockLocation=null,clockLocationRequestSeq=0;
 const reportTableState={
   working:{sortKey:'',sortDir:'',filters:{}},
+  attendance:{sortKey:'date',sortDir:'asc',filters:{}},
   staff:{sortKey:'name',sortDir:'asc',filters:{status:'Active'}}
 };
 const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s));
@@ -736,7 +737,7 @@ function canUseApprovalClient(){return !!currentUser?.canOpenApproval}
 function setView(view){
   if(view==='leave'&&!currentUser?.canUseLeave)view='report';
   if(view==='approval'&&!canUseApprovalClient())view='report';
-  if(view!=='report'){reportRequestSeq++;reportPanel='';}
+  if(view!=='report'){reportRequestSeq++;reportPanel='';closeWorkingDetails();}
   if(view!=='clock')discardClockForm();
   $('#clockView').classList.toggle('hidden',view!=='clock');
   $('#reportView').classList.toggle('hidden',view!=='report');
@@ -881,6 +882,7 @@ async function loadReport(sourceDate){
 }
 function showReportMenu(){
   reportRequestSeq++;
+  closeWorkingDetails();
   reportPanel='';
   refreshTodayDate();
   closeReportFilter();
@@ -890,16 +892,27 @@ function showReportMenu(){
   $('#headerTitle').textContent='Report';
 }
 function setReportPanel(panel){
+  reportRequestSeq++;
+  closeWorkingDetails();
   reportPanel=panel;
   closeReportFilter();
   document.querySelectorAll('[data-report-panel]').forEach(b=>b.classList.toggle('active',b.dataset.reportPanel===panel));
   $('#reportMenuLayer').classList.add('hidden');
   $('#reportDataLayer').classList.remove('hidden');
   $('#reportDataLayer').dataset.panel=panel;
-  const title=panel==='working'?'Working Hours':'Today';
+  const title=panel==='attendance'?'Attendance':panel==='working'?'Working Hours':'Today';
   $('#reportDetailPageTitle').textContent=title;
   $('#headerTitle').textContent=title;
   $('#reportDetailActions').classList.toggle('hidden',panel==='today');
+  $('#attendanceDetail').classList.toggle('hidden',panel!=='attendance');
+  $('#reportDetail').classList.toggle('hidden',panel==='attendance');
+  if(panel==='attendance'){
+    $('#reportDetailActions').classList.add('hidden');
+    $('#attendanceMonth').max=todayMY().slice(0,7);
+    $('#attendanceMonth').value=todayMY().slice(0,7);
+    $('#attendanceStaff').innerHTML='';
+    loadMonthlyAttendance();return;
+  }
   $('#search').placeholder='Search staff / department';
   if(panel==='today'){
     const date=refreshTodayDate();
@@ -926,6 +939,7 @@ function reportColumnValue(row,key){
 }
 function reportSortToken(value,key){
   const s=String(value??'').trim();
+  if(reportPanel==='attendance'&&key==='durationMinutes')return value==null||value===''?-1:Number(value);
   if(key==='date'){
     let m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
     if(m)return Number(`${m[3]}${m[2].padStart(2,'0')}${m[1].padStart(2,'0')}`);
@@ -984,9 +998,11 @@ function cycleReportSort(key){
 }
 function renderActiveTable(){
   if(reportPanel==='staff')renderStaff();
+  else if(reportPanel==='attendance')renderMonthlyAttendance();
   else renderReport();
 }
 function reportFilterSourceRows(panel){
+  if(panel==='attendance')return attendanceData.rows||[];
   const q=(panel==='staff'?$('#staffSearch').value:$('#search').value).trim().toLowerCase();
   if(panel==='working'){
     return (reportData.workingHours||[]).filter(x=>!q||`${x.staffCode} ${x.name} ${x.department} ${x.otApproval}`.toLowerCase().includes(q));
@@ -1275,6 +1291,78 @@ function renderReport(){
   if(!$('#reportRows').innerHTML)$('#reportRows').innerHTML='<tr><td colspan="13" class="empty-cell">No working hour records</td></tr>';
 }
 
+let attendanceData={rows:[]},attendanceVisibleRows=[],attendancePhotoUrls=[],attendanceDetailEpoch=0;
+function attendanceTime(t){return String(t||'').slice(0,5)}
+function attendanceDuration(n){if(n==null||!Number.isFinite(n))return '';const m=Math.round(n);return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m'}
+async function loadMonthlyAttendance(){
+  const seq=++reportRequestSeq,month=$('#attendanceMonth').value,staffCode=$('#attendanceStaff').value;
+  closeWorkingDetails();
+  closeReportFilter();
+  reportTableState.attendance={sortKey:'date',sortDir:'asc',filters:{}};
+  attendanceData={rows:[]};attendanceVisibleRows=[];
+  $('#attendanceHead').innerHTML='';
+  $('#attendanceMeta').textContent='Loading...';
+  $('#attendanceRows').innerHTML='<tr><td colspan="6" class="empty-cell">Loading...</td></tr>';
+  $('#attendanceStaff').disabled=true;
+  try{
+    const q=new URLSearchParams({month});
+    if(staffCode)q.set('staffCode',staffCode);
+    const result=await api('/api/attendance/monthly?'+q.toString());
+    if(seq!==reportRequestSeq||reportPanel!=='attendance'||$('#attendanceMonth').value!==month)return;
+    attendanceData=result;
+    $('#attendanceStaff').innerHTML=result.staff.map(s=>'<option value="'+esc(s.staffCode)+'">'+esc(s.name+(String(s.status).toLowerCase()==='inactive'?' (Inactive)':''))+'</option>').join('');
+    $('#attendanceStaff').value=result.selectedStaff?.staffCode||'';
+    $('#attendanceStaff').disabled=String(currentUser?.permission||'').toUpperCase()==='STAFF'||!result.staff.length;
+    renderMonthlyAttendance();
+  }catch(e){
+    if(seq!==reportRequestSeq||reportPanel!=='attendance')return;
+    $('#attendanceMeta').textContent='Unable to load attendance';
+    $('#attendanceRows').innerHTML='<tr><td colspan="6" class="empty-cell">'+esc(e.message)+'</td></tr>';
+    $('#attendanceStaff').disabled=String(currentUser?.permission||'').toUpperCase()==='STAFF';
+  }
+}
+function renderMonthlyAttendance(){
+  if(reportPanel!=='attendance')return;
+  const columns=[{key:'date',label:'Date'},{key:'shift',label:'Shift'},{key:'clockIn',label:'In'},{key:'clockOut',label:'Out'},{key:'durationMinutes',label:'Duration'},{key:'status',label:'Status'}];
+  const rows=applyReportTableState(attendanceData.rows||[]);
+  attendanceVisibleRows=rows;
+  $('#attendanceHead').innerHTML=reportHeader(columns);
+  $('#attendanceMeta').textContent=rows.length+' daily records';
+  $('#attendanceRows').innerHTML=rows.map((x,i)=>{
+    const date=x.date.slice(8)+'/'+x.date.slice(5,7)+'/'+x.date.slice(0,4);
+    const weekday=new Intl.DateTimeFormat('en-GB',{weekday:'short',timeZone:'UTC'}).format(new Date(x.date+'T00:00:00Z'));
+    const statusClass=['Present','Approved Leave'].includes(x.status)?'good':['Late','In Progress','Not Clocked In','Half-day Leave / No Clock'].includes(x.status)?'warn':['Absent','Missing In','Missing Out'].includes(x.status)?'bad':'neutral';
+    const out=attendanceTime(x.clockOut)+(x.clockOut&&x.clockOutDate!==date?' +1':'');
+    return '<tr class="working-hours-row" data-attendance-row="'+i+'" tabindex="0"><td><strong>'+esc(date)+'</strong><small>'+esc(weekday)+'</small></td><td>'+esc(x.shift||'—')+'</td><td>'+esc(attendanceTime(x.clockIn)||'—')+'</td><td>'+esc(out||'—')+'</td><td>'+esc(attendanceDuration(x.durationMinutes)||'—')+'</td><td><span class="attendance-status '+statusClass+'">'+esc(x.status)+'</span></td></tr>';
+  }).join('')||'<tr><td colspan="6" class="empty-cell">No attendance records</td></tr>';
+}
+function openAttendanceDetails(index){
+  const row=attendanceVisibleRows[Number(index)],staff=attendanceData.selectedStaff;
+  if(!row||!staff)return;
+  closeWorkingDetails();
+  $('#workingDetailsTitle').textContent=staff.name;
+  $('#workingDetailsMeta').textContent=[row.date,row.shift,row.status,attendanceDuration(row.durationMinutes)].filter(Boolean).join(' · ');
+  const detail=(label,value)=>value?'<div class="attendance-event-meta"><strong>'+esc(label)+':</strong> '+esc(value)+'</div>':'';
+  $('#workingDetailsEvents').innerHTML=(row.leave?'<div class="attendance-event-meta">'+esc('Approved leave: '+row.leave)+'</div>':'')+(row.events.map((event,i)=>'<article class="attendance-event"><div class="working-detail-event"><span class="working-detail-date">'+esc(workingDetailDate(event.date))+'</span><span class="working-detail-type">'+esc(event.type)+'</span><strong>'+esc(event.time)+'</strong></div>'+detail('Location',event.location)+detail('Remarks',event.remarks)+detail('Adjustment',event.adjustment)+detail('Approval',event.approval)+detail('Approval By',event.approvalBy)+(event.photo?'<button type="button" class="btn outline attendance-photo-button" data-attendance-photo="'+i+'">View Photo</button>':'')+'</article>').join('')||'<div class="working-detail-empty">No clock events.</div>');
+  const epoch=attendanceDetailEpoch;
+  $('#workingDetailsEvents').querySelectorAll('[data-attendance-photo]').forEach(button=>button.onclick=async()=>{
+    const event=row.events[Number(button.dataset.attendancePhoto)];
+    if(!event?.photo||epoch!==attendanceDetailEpoch)return;
+    button.disabled=true;
+    try{
+      const q=new URLSearchParams({staffCode:staff.staffCode,name:event.photo});
+      const response=await fetch('/api/attendance/photo?'+q.toString(),{cache:'no-store',headers:previewEmail?{'x-tbh-preview-email':previewEmail}:{}});
+      if(!response.ok)throw Error('Photo not available.');
+      const blob=await response.blob();
+      if(epoch!==attendanceDetailEpoch||reportPanel!=='attendance')return;
+      const url=URL.createObjectURL(blob);
+      attendancePhotoUrls.push(url);
+      const image=document.createElement('img');image.src=url;image.alt='Clock photo';image.className='attendance-clock-photo';
+      button.replaceWith(image);
+    }catch(e){if(epoch===attendanceDetailEpoch){button.disabled=false;toast(e.message,'error')}}
+  });
+  $('#workingDetailsModal').classList.remove('hidden');
+}
 function workingDetailDate(value){
   const m=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if(!m)return String(value||'');
@@ -1295,6 +1383,8 @@ function openWorkingDetails(index){
   $('#workingDetailsModal').classList.remove('hidden');
 }
 function closeWorkingDetails(){
+  attendanceDetailEpoch++;
+  attendancePhotoUrls.forEach(url=>URL.revokeObjectURL(url));attendancePhotoUrls=[];
   $('#workingDetailsModal').classList.add('hidden');
 }
 
@@ -1414,6 +1504,11 @@ $('#dateInput').onchange=()=>loadReport($('#dateInput').value);
 $('#detailRefreshBtn').onclick=()=>loadReport($('#detailDateInput').value);
 $('#detailDateInput').onchange=()=>loadReport($('#detailDateInput').value);
 $('#reportBackBtn').onclick=showReportMenu;
+$('#attendanceStaff').onchange=loadMonthlyAttendance;
+$('#attendanceMonth').onchange=loadMonthlyAttendance;
+$('#attendanceHead').addEventListener('click',e=>{const sort=e.target.closest('[data-report-sort]');if(sort){cycleReportSort(sort.dataset.reportSort);return}const filter=e.target.closest('[data-report-filter]');if(filter)openReportFilter(filter,filter.dataset.reportFilter,filter.dataset.reportLabel||'Column')});
+$('#attendanceRows').addEventListener('click',e=>{const row=e.target.closest('[data-attendance-row]');if(row)openAttendanceDetails(row.dataset.attendanceRow)});
+$('#attendanceRows').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-attendance-row]')){e.preventDefault();openAttendanceDetails(e.target.dataset.attendanceRow)}});
 $('#search').oninput=renderReport;
 function resetStaffFilters(){
   reportTableState.staff={sortKey:'name',sortDir:'asc',filters:{status:'Active'}};

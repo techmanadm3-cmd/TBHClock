@@ -292,6 +292,7 @@ function approvalByText(action,actor,now=new Date()){
 }
 
 const {canViewStaff}=require('./src/access');
+const {monthBounds,visibleStaff,localPhotoName,buildMonthlyAttendance}=require('./src/monthlyAttendance');
 const {reportingTo,webRole,approvalRole,canOpenApproval,canApproveStaff,validateReportingTo}=require('./src/hierarchy');
 const {PREVIEW_HEADER,resolvePreview}=require('./src/preview');
 
@@ -705,6 +706,35 @@ async function routeApi(req, res, url) {
       }
     });
     });
+  }
+
+  if(req.method==='GET'&&url.pathname==='/api/attendance/monthly'){
+    const current=malaysiaNow(),month=url.searchParams.get('month')||current.date.slice(0,7);
+    if(!monthBounds(month,current.date))return json(res,400,{error:'Invalid attendance month.'});
+    const staffRows=await loadStaff(),visible=visibleStaff(user,staffRows);
+    const options=visible.map(s=>({staffCode:String(s.Key).trim(),name:String(s['Staff Name']||s.Key).trim(),status:String(s.Status||'').trim()})).sort((a,b)=>a.name.localeCompare(b.name));
+    const requested=url.searchParams.get('staffCode');
+    const code=requested===null?(options.find(s=>s.staffCode===String(user.staffCode||'').trim())||options.find(s=>s.status.toUpperCase()==='ACTIVE')||options[0])?.staffCode:String(requested).trim();
+    if(!code)return json(res,200,{month,staff:options,selectedStaff:null,rows:[]});
+    const matching=visible.filter(s=>String(s.Key).trim()===code);
+    if(matching.length!==1)return json(res,403,{error:'Staff attendance is not available to this account.'});
+    const [clockRows,dateDimRows,scheduleRules,scheduleAssignments,leaveRows]=await Promise.all([loadClock(),loadDateDim(),loadScheduleRules(),loadStaffSchedule(),cached('attendance-leave',60,async()=>rowsToObjects(await sheets.get("'Leave Request'!A:X")))]);
+    const selectedStaff=options.find(s=>s.staffCode===code);
+    const rows=buildMonthlyAttendance({month,current,staff:matching[0],staffRows,clockRows,leaveRows,dateDimRows,scheduleRules,scheduleAssignments});
+    return json(res,200,{month,staff:options,selectedStaff,rows});
+  }
+  if(req.method==='GET'&&url.pathname==='/api/attendance/photo'){
+    const code=String(url.searchParams.get('staffCode')||'').trim(),name=String(url.searchParams.get('name')||'');
+    if(!code||!name||name!==path.basename(name))return json(res,404,{error:'Photo not available.'});
+    const staffRows=await loadStaff();
+    if(visibleStaff(user,staffRows).filter(s=>String(s.Key).trim()===code).length!==1)return json(res,403,{error:'Staff attendance is not available to this account.'});
+    const rows=await loadClock();
+    if(!rows.some(r=>String(r['Staff Name']||'').trim()===code&&localPhotoName(r)===name))return json(res,404,{error:'Photo not available.'});
+    const file=path.join(CLOCK_IMAGE_ROOT,name),types={'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp'};
+    const mime=types[path.extname(name).toLowerCase()];
+    if(!mime||!fs.existsSync(file)||!fs.statSync(file).isFile())return json(res,404,{error:'Photo not available.'});
+    res.writeHead(200,{'content-type':mime,'cache-control':'private, no-store'});
+    return fs.createReadStream(file).pipe(res);
   }
 
   if (req.method === 'GET' && url.pathname === '/api/attendance/daily') {

@@ -231,6 +231,10 @@
               <span class="module-icon worker">◴</span>
               <span><strong>Working Hours</strong><small>Human Resource</small></span>
             </button>
+            <button class="module-card" data-report-panel="attendance">
+              <span class="module-icon attendance-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 3 3 5-5"/></svg></span>
+              <span><strong>Attendance</strong><small>Human Resource</small></span>
+            </button>
           </div>
         </section>
       </div>
@@ -250,6 +254,14 @@
           </div>
         </div>
 
+        <section id="attendanceDetail" class="report-card report-detail hidden">
+          <div class="attendance-controls">
+            <label>Staff Name<select id="attendanceStaff" class="control" aria-label="Staff Name"></select></label>
+            <label>Month<input id="attendanceMonth" class="control" type="month" aria-label="Attendance month"></label>
+          </div>
+          <div id="attendanceMeta" class="attendance-meta" role="status"></div>
+          <div class="table-wrap"><table class="attendance-table"><thead id="attendanceHead"></thead><tbody id="attendanceRows"></tbody></table></div>
+        </section>
         <section id="reportDetail" class="report-card report-detail">
           <div class="table-head">
             <div><h2 id="reportPanelTitle">Today</h2><p id="resultMeta"></p></div>
