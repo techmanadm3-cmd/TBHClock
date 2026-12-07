@@ -41,3 +41,8 @@ assert(footerCss.includes('#sidebar{display:flex;flex-direction:column;overflow-
 assert(footerCss.includes('.sidebar-collapsed .sidebar-powered-copy{display:none}'));
 assert.equal(logoBytes.toString('ascii',0,4),'RIFF');assert.equal(logoBytes.toString('ascii',8,12),'WEBP');assert.equal(logoBytes.readUInt32LE(4)+8,logoBytes.length);
 console.log('Sidebar footer: original Techman artwork, bottom alignment, responsive collapse and guide order PASS');
+
+assert(footer.includes('alt="Techman" width="64" height="64"'));
+assert(footerCss.includes('.sidebar-techman-logo{width:64px;height:64px;aspect-ratio:1/1;object-fit:contain'));
+assert(footerCss.includes('.sidebar-collapsed .sidebar-techman-logo{width:60px;height:60px'));
+console.log('Techman logo: square display, preserved artwork proportions, expanded and collapsed sidebar PASS');
