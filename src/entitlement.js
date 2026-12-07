@@ -5,7 +5,7 @@ const active=s=>str(s.Status).toUpperCase()==='ACTIVE';
 function hrStaff(user,rows){
   if(!user||user.public||!str(user.staffCode))return null;
   const found=rows.filter(s=>str(s.Key)===str(user.staffCode));
-  return found.length===1&&active(found[0])&&str(found[0].Department1).toUpperCase()==='HR'?found[0]:null;
+  return found.length===1&&active(found[0])&&str(found[0].Department1).toUpperCase()==='IT'?found[0]:null;
 }
 function yearValue(v){const y=str(v);return /^(19|20|21)\d{2}$/.test(y)?y:''}
 function amount(v){if(v===''||v==null||typeof v==='boolean'||!(/^\d+(?:\.\d+)?$/.test(str(v))))return null;const n=Number(v);return Number.isFinite(n)&&n>=0&&n<=366&&Math.abs(n*100-Math.round(n*100))<1e-7?n:null}

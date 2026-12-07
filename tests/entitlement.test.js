@@ -2,7 +2,7 @@ const assert=require('assert/strict'),fs=require('fs');
 const {hrStaff,yearValue,amount,parseEntitlements,balance,checkBalance,ENT_HEADERS}=require('../src/entitlement');
 const {leaveTypes}=require('../src/leave');
 const staff={Key:'IT1','Staff Name':'Alice',Status:'Active',Department1:'IT'},hr={Key:'HR1','Staff Name':'HR',Status:'Active',Department1:'HR'},all=[staff,hr];
-assert(hrStaff({staffCode:'HR1'},all));assert.equal(hrStaff({staffCode:'IT1',permission:'TOP'},all),null);assert.equal(hrStaff({staffCode:'HR1',public:true},all),null);
+assert(hrStaff({staffCode:'IT1',permission:'STAFF'},all));assert(hrStaff({staffCode:'IT1',permission:'TOP'},all));assert.equal(hrStaff({staffCode:'HR1',permission:'TOP'},all),null);assert.equal(hrStaff({staffCode:'IT1',public:true},all),null);assert.equal(hrStaff({staffCode:'IT1'},[{...staff,Status:'Inactive'},hr]),null);assert.equal(hrStaff({staffCode:'IT1'},[staff,staff,hr]),null);
 assert.equal(yearValue('2026'),'2026');assert.equal(amount(''),null);assert.equal(amount(-1),null);assert.equal(amount(0),0);
 const type=leaveTypes([{'Leave Type':'AL',Document:'N',Entitlement:'Y'}])[0];assert(type.entitlementRequired);
 const ent=parseEntitlements([ENT_HEADERS,[2026,'Alice','AL',12,3,'IT1']]);
@@ -22,6 +22,6 @@ assert.equal(balance(legacy,[],staff,[...all,{...staff,Key:'IT2'}],'2026','AL').
 const s=fs.readFileSync('server.js','utf8'),a=fs.readFileSync('public/app.js','utf8'),h=fs.readFileSync('public/index.html','utf8');
 assert(s.includes("!hrStaff(user,staffRows)"));assert(s.includes("withClockSaveLock('leave-submit'"));assert(s.includes('checkBalance(v,type,parseEntitlements'));
 assert(a.includes("view==='hr'&&!currentUser?.canUseHR"));assert(h.indexOf('data-view="hr"')>h.indexOf('data-view="leave"'));
-console.log('HR-only entitlement, year, pending reservation, BF, legacy identity, and fail-closed balance validation PASS');
+console.log('IT-only HR Management, year, pending reservation, BF, legacy identity, and fail-closed balance validation PASS');
 
 assert.equal(balance(ent,[{...req[0],'Request id':'L-'+'b'.repeat(32),'Log By':'HR1'}],staff,all,'2026','AL').available,12);

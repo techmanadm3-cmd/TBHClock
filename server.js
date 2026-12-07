@@ -500,10 +500,10 @@ async function routeApi(req, res, url) {
     return json(res,200,buildClockContext({dateYmd:date,time,staff,clockRows:rowsToObjects(rawClock),dateDimRows,assignments:scheduleAssignments,rules:scheduleRules}));
   }
 
-  // Entitlement data is private to HR; IT may retrieve only its own computed balances.
+  // IT-only pilot: HR Management is restricted to active IT staff, regardless of web role.
   if(url.pathname==='/api/hr/entitlements'||url.pathname==='/api/hr/entitlements/save'){
     const staffRows=rowsToObjects(await sheets.get('Staff!A:AI'));
-    if(AUTH_MODE!=='sso'||!hrStaff(user,staffRows))return json(res,403,{error:'HR Management is available only to HR staff.'});
+    if(AUTH_MODE!=='sso'||!hrStaff(user,staffRows))return json(res,403,{error:'HR Management is available only to IT staff.'});
     const types=leaveTypes(rowsToObjects(await sheets.get("'Leave Type'!A:C"))).filter(t=>t.entitlementRequired);
     if(req.method==='GET'&&url.pathname==='/api/hr/entitlements'){
       const year=yearValue(url.searchParams.get('year'));
