@@ -11,7 +11,7 @@ const types=leaveTypes([{'Leave Type':'Annual Leave',Document:'N'},{'Leave Type'
 const body={requestId:'L-'+'a'.repeat(32),type:'Annual Leave',start:'2026-12-07',end:'2026-12-08',level:'Normal',portion:'Full Day',days:2,broughtForward:'N',reason:'=1+1',attachments:[]};
 const v=validateLeave(body,staff,types);
 assert.throws(()=>validateLeave({...body,type:'Sick Leave'},staff,types),/document/);
-assert.throws(()=>validateLeave({...body,days:3},staff,types),/valid number/);
+assert.throws(()=>validateLeave({...body,days:3},staff,types),/match the selected dates/);
 assert.throws(()=>validateLeave({...body,portion:'Half Day'},staff,types),/Half Day/);
 assert.throws(()=>validateLeave({...body,start:'2024-01-01'},staff,types),/Join Date/);
 assert.equal(validateLeave({...body,end:body.start,portion:'Half Day',days:.5},staff,types).days,.5);
