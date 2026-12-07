@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const {issueClockForm,verifyClockForm,clockFormEvidenceValid}=require('./src/clockForm');
-const {itStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveRow,validHeaders}=require('./src/leave');
+const {itStaff,activeLeaveStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveRow,validHeaders}=require('./src/leave');
 const {hrStaff,yearValue,amount,futureAnnualType,isAdvance,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const {LoginAudit,makeEvent,realAccessAllowed}=require('./src/loginAudit');
@@ -486,7 +486,7 @@ async function routeApi(req, res, url) {
     const staffRows=await loadStaff();
     user.approvalPermission=approvalRole(user,staffRows);
     user.canOpenApproval=canOpenApproval(user,staffRows);
-    user.canUseLeave=AUTH_MODE==='sso'&&!!itStaff(user,staffRows);
+    user.canUseLeave=AUTH_MODE==='sso'&&!!activeLeaveStaff(user,staffRows);
     user.canUseHR=AUTH_MODE==='sso'&&!!hrStaff(user,staffRows);
     user.canViewLoginLog=AUTH_MODE==='sso'&&!user.preview&&!!itStaff(user,staffRows);
   }
@@ -583,10 +583,10 @@ async function routeApi(req, res, url) {
     });
   }
 
-  // Read-only report routes: retain the IT pilot and existing Staff/HOD/TOP data scope.
+  // Read-only leave reports for active staff; existing Staff/HOD/TOP data scope remains enforced.
   if(req.method==='GET'&&['/api/report/leave','/api/report/entitlement'].includes(url.pathname)){
     const staffRows=rowsToObjects(await sheets.get('Staff!A:AI'));
-    if(AUTH_MODE!=='sso'||!itStaff(user,staffRows))return json(res,403,{error:'Leave reports are available only to IT staff.'});
+    if(AUTH_MODE!=='sso'||!activeLeaveStaff(user,staffRows))return json(res,403,{error:'Leave reports require an active staff account.'});
     const year=yearValue(url.searchParams.get('year'));
     if(!year)return json(res,400,{error:'Select a valid year.'});
     const visible=visibleLeaveStaff(user,staffRows);
@@ -601,8 +601,8 @@ async function routeApi(req, res, url) {
 
   if(req.method==='GET'&&url.pathname==='/api/leave/balance'){
     const staffRows=rowsToObjects(await sheets.get('Staff!A:AI'));
-    const staff=AUTH_MODE==='sso'&&itStaff(user,staffRows);
-    if(!staff)return json(res,403,{error:'Leave is available only to IT staff.'});
+    const staff=AUTH_MODE==='sso'&&activeLeaveStaff(user,staffRows);
+    if(!staff)return json(res,403,{error:'Leave requires an active staff account.'});
     const year=yearValue(url.searchParams.get('year'));
     if(!year)return json(res,400,{error:'Select a valid year.'});
     const [typeRaw,raw,requestRaw]=await Promise.all([sheets.get("'Leave Type'!A:C"),sheets.get("'Leave Entitlement'!A:F"),sheets.get("'Leave Request'!A:X")]);
@@ -611,14 +611,14 @@ async function routeApi(req, res, url) {
     return json(res,200,{year,items:leaveTypes(rowsToObjects(typeRaw)).filter(t=>t.entitlementRequired&&leaveTypeForStaff(t,staff)).map(t=>({type:t.name,...balance(ent,requests,staff,staffRows,year,t.name)}))});
   }
 
-  // Leave pilot: only an active IT identity may access either route, irrespective of TOP/HOD role.
+  // Leave applications are open to all active authenticated staff; submission is always for self.
   if(url.pathname==='/api/leave/form'||url.pathname==='/api/leave/submit'){
-    if(AUTH_MODE!=='sso')return json(res,403,{error:'Leave is available only to IT staff.'});
-    const staff=itStaff(user,rowsToObjects(await sheets.get('Staff!A:AI')));
-    if(!staff)return json(res,403,{error:'Leave is available only to IT staff.'});
+    if(AUTH_MODE!=='sso')return json(res,403,{error:'Leave requires an active staff account.'});
+    const staff=activeLeaveStaff(user,rowsToObjects(await sheets.get('Staff!A:AI')));
+    if(!staff)return json(res,403,{error:'Leave requires an active staff account.'});
     const types=leaveTypes(rowsToObjects(await sheets.get("'Leave Type'!A:C")));
     if(req.method==='GET'&&url.pathname==='/api/leave/form'){
-      return json(res,200,{staffName:staff['Staff Name'],department:'IT',types:types.filter(t=>leaveTypeForStaff(t,staff)),requestId:'L-'+crypto.randomBytes(16).toString('hex'),readOnly:!!user.preview});
+      return json(res,200,{staffName:staff['Staff Name'],department:String(staff.Department1||'').trim(),types:types.filter(t=>leaveTypeForStaff(t,staff)),requestId:'L-'+crypto.randomBytes(16).toString('hex'),readOnly:!!user.preview});
     }
     if(req.method!=='POST'||url.pathname!=='/api/leave/submit')return json(res,405,{error:'Method not allowed.'});
     if(user.preview)return json(res,403,{error:'Preview is read-only.'});
@@ -636,8 +636,8 @@ async function routeApi(req, res, url) {
       }
       // Re-read entitlement and master data inside the same lock used by HR edits and other applications.
       const freshStaff=rowsToObjects(await sheets.get('Staff!A:AI'));
-      const freshSelf=itStaff(user,freshStaff);
-      if(!freshSelf)return json(res,403,{error:'Leave is available only to IT staff.'});
+      const freshSelf=activeLeaveStaff(user,freshStaff);
+      if(!freshSelf)return json(res,403,{error:'Leave requires an active staff account.'});
       const freshTypes=leaveTypes(rowsToObjects(await sheets.get("'Leave Type'!A:C")));
       try{
         validateLeave(body,freshSelf,freshTypes);

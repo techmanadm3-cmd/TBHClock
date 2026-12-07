@@ -1,10 +1,14 @@
 const {normalizeDate,malaysiaNow}=require('./attendance');
 const LEAVE_HEADERS=['Request id','Date Created','Leave Type','Start date','End date','Level','Full/Half Day','Day','Leave Reason','Attachment-1','Attachment-2','Approval','Remark','Approve By','Log By','YearX','Brought Forward Leave','Leave Ref Year','Leave Earn','Leave Balance','Last User Update','Last Date Update','Staff Name','Deduction'];
 const str=v=>String(v??'').trim();
-function itStaff(user,rows){
+function activeLeaveStaff(user,rows){
   if(!user||user.public||!str(user.staffCode))return null;
   const matches=rows.filter(r=>str(r.Key)===str(user.staffCode));
-  return matches.length===1&&str(matches[0].Status).toUpperCase()==='ACTIVE'&&str(matches[0].Department1).toUpperCase()==='IT'?matches[0]:null;
+  return matches.length===1&&str(matches[0].Status).toUpperCase()==='ACTIVE'?matches[0]:null;
+}
+function itStaff(user,rows){
+  const staff=activeLeaveStaff(user,rows);
+  return staff&&str(staff.Department1).toUpperCase()==='IT'?staff:null;
 }
 function leaveTypes(rows){
   return rows.filter(r=>str(r['Leave Type'])).map(r=>({name:str(r['Leave Type']),documentRequired:str(r.Document).toUpperCase()==='Y',entitlementRequired:str(r.Entitlement).toUpperCase()==='Y'}));
@@ -54,4 +58,4 @@ function leaveRow(v,staff,user,files,now=new Date()){
   return [v.id,dateSerial(my.date),v.type,dateSerial(v.start),dateSerial(v.end),v.level,v.portion,v.days,v.reason,files[0]||'',files[1]||'','Pending','','',str(staff.Key),'',v.broughtForward,'','','',str(user.email),timestamp,str(staff['Staff Name']),''];
 }
 function validHeaders(row){return LEAVE_HEADERS.every((h,i)=>str(row?.[i])===h)}
-module.exports={itStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS};
+module.exports={itStaff,activeLeaveStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS};

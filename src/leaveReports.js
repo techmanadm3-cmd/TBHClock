@@ -1,9 +1,9 @@
 const {canViewStaff}=require('./access');
-const {itStaff,leaveTypeForStaff}=require('./leave');
+const {activeLeaveStaff,leaveTypeForStaff}=require('./leave');
 const {balance,requestDate,active}=require('./entitlement');
 const str=v=>String(v??'').trim();
 function visibleLeaveStaff(user,rows){
-  if(!itStaff(user,rows))return [];
+  if(!activeLeaveStaff(user,rows))return [];
   return rows.filter(s=>str(s.Key)&&rows.filter(r=>str(r.Key)===str(s.Key)).length===1&&canViewStaff(user,s));
 }
 function ownerOfRequest(r,staffRows){

@@ -1112,7 +1112,7 @@ function setReportPanel(panel){
 function isLeaveReport(panel){return panel==='leavehistory'||panel==='leaveentitlement'}
 let leaveReportData=null,leaveReportPage=0,leaveReportSort='',leaveReportDir='asc';
 const leaveHistoryColumns=[['name','Staff Name'],['department','Department'],['created','Date Applied'],['type','Leave Type'],['start','Start Date'],['end','End Date'],['days','Day'],['portion','Full/Half Day'],['bf','BF'],['status','Status']];
-const leaveEntColumns=[['name','Staff Name'],['department','Department'],['type','Leave Type'],['entitlement','Entitlement'],['bf','BF'],['approved','Approved'],['pending','Pending'],['available','Available'],['bfAvailable','BF Available'],['status','Status']];
+const leaveEntColumns=[['name','Staff Name'],['department','Department'],['type','Leave Type'],['entitlement','Entitlement'],['bf','BF'],['approved','Approved'],['pending','Pending'],['available','Available'],['bfAvailable','BF Available']];
 function leaveReportValue(r,k,ent){
   if(ent&&k==='approved')return r.approved+r.bfApproved;
   if(ent&&k==='pending')return r.pending+r.bfPending;
@@ -1173,7 +1173,7 @@ async function loadLeaveReport(){
     leaveReportSelect('leaveReportType',[...new Set(data.items.map(r=>r.type).filter(Boolean))].map(x=>[x,x]),'All Leave Types');
     leaveReportSelect('leaveReportStatus',[...new Set(data.items.map(r=>r.status).filter(Boolean))].sort().map(x=>[x,x]),'All Statuses');
     renderLeaveReport();
-  }catch(e){if(seq===reportRequestSeq&&reportPanel===panel){$('#leaveReportMeta').textContent=e.message;$('#leaveReportRows').innerHTML='<tr><td colspan="10" class="empty-cell">Unable to load report</td></tr>'}}
+  }catch(e){if(seq===reportRequestSeq&&reportPanel===panel){$('#leaveReportMeta').textContent=e.message;$('#leaveReportRows').innerHTML='<tr><td colspan="'+(panel==='leaveentitlement'?leaveEntColumns.length:leaveHistoryColumns.length)+'" class="empty-cell">Unable to load report</td></tr>'}}
 }
 function openLeaveReport(panel){
   const ent=panel==='leaveentitlement';

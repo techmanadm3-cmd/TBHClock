@@ -1,5 +1,5 @@
 const assert=require('assert/strict'),fs=require('fs');
-const {itStaff,leaveTypes,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS}=require('../src/leave');
+const {itStaff,activeLeaveStaff,leaveTypes,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS}=require('../src/leave');
 const staff={Key:'IT1',Status:'Active',Department1:'IT','Staff Name':'IT Staff','Join Date':'01/01/2025'};
 const user={staffCode:'IT1',email:'it@example.test',permission:'STAFF'};
 assert.equal(itStaff(user,[staff]),staff);
@@ -23,11 +23,20 @@ assert.equal(leaveRow(validateLeave({...body,broughtForward:'Y'},staff,types),st
 for(const bad of [undefined,null,'Yes','No','X',true])assert.throws(()=>validateLeave({...body,broughtForward:bad},staff,types),/Brought Forward/);
 assert(validHeaders(LEAVE_HEADERS));assert(!validHeaders(LEAVE_HEADERS.slice().reverse()));
 const s=fs.readFileSync('server.js','utf8'),a=fs.readFileSync('public/app.js','utf8'),h=fs.readFileSync('public/index.html','utf8');
-assert(s.includes("itStaff(user,rowsToObjects(await sheets.get('Staff!A:AI')))"));
+assert(s.includes("activeLeaveStaff(user,rowsToObjects(await sheets.get('Staff!A:AI')))"));
+assert(s.includes("department:String(staff.Department1||'').trim()"));
+for(const department of ['HR','PROD','ACCOUNT','ADM','MANAGEMENT','IT']){
+  const target={...staff,Department1:department};
+  assert.equal(activeLeaveStaff(user,[target]),target);
+}
+assert.equal(activeLeaveStaff({...user,public:true},[staff]),null);
+assert.equal(activeLeaveStaff(user,[{...staff,Status:'Inactive'}]),null);
+assert.equal(activeLeaveStaff(user,[staff,staff]),null);
+assert(s.includes("user.canUseHR=AUTH_MODE==='sso'&&!!hrStaff(user,staffRows)"));
 assert(s.includes("leaveRow(v,staff,user,files),'RAW'"));
 assert(a.includes("view==='leave'&&!currentUser?.canUseLeave"));
 assert(h.indexOf('data-view="leave"')>h.indexOf('data-view="clock"'));
-console.log('IT-only Leave pilot, validation, date serialization, attachment rules and row mapping PASS');
+console.log('All active staff Leave, validation, date serialization, attachment rules and row mapping PASS');
 
 assert(h.includes('id="leaveBroughtForward"')&&h.includes('<option value="N" selected>No</option><option value="Y">Yes</option>'));
 assert(a.includes("broughtForward:$('#leaveBroughtForward').value"));
