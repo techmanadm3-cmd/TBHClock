@@ -43,7 +43,7 @@ assert.deepEqual(ids(ui.filterHRRows(sample,'HR','3','')),[]);
 assert.equal((h.match(/data-hr-sort=/g)||[]).length,10);
 assert(h.includes('id="hrStaffFilter"'));
 assert(h.includes('data-view="hr" title="HR Settings"'));
-assert(h.indexOf('data-view="leave"')<h.indexOf('data-view="hr"')&&h.indexOf('data-view="hr"')<h.indexOf('data-view="staff"'));
+assert(h.indexOf('data-view="leave"')<h.indexOf('data-view="staff"')&&h.indexOf('data-view="staff"')<h.indexOf('data-view="hr"')&&h.indexOf('data-view="hr"')<h.indexOf('class="sidebar-footer"'));
 assert(h.includes('id="hrAdd" class="btn primary" type="button" disabled>+ Add</button>'));
 console.log('Leave Entitlement UI sorting, staff filter, pagination order and menu PASS');
 
