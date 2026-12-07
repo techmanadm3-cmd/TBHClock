@@ -30,7 +30,9 @@ function usage(requestRows,staff,staffRows,year,type){
     if(!['approved','approve','pending'].includes(status))continue;
     const by=str(r['Log By']),sameName=!!name&&str(r['Staff Name']).toUpperCase()===name;
     // New self-service requests use Staff ID in Log By. Legacy entries use unique Staff Name.
-    const selfId=by===id&&/^L-[a-f0-9]{32}$/.test(str(r['Request id']));
+    const selfService=/^L-[a-f0-9]{32}$/.test(str(r['Request id']))&&staffRows.some(s=>str(s.Key)===by);
+    if(selfService&&by!==id)continue;
+    const selfId=selfService&&by===id;
     if(!selfId&&!sameName)continue;
     if(!selfId&&!un){result.issue='Ambiguous historical leave staff name. Contact HR.';continue}
     const start=requestDate(r['Start date']),end=requestDate(r['End date']);

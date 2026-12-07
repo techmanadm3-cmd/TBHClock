@@ -335,7 +335,8 @@ assert(server.split('if(!user.canOpenApproval) return json(res,403').length===4,
 assert(server.includes("Clock!I${resolvedSheetRow}:J${resolvedSheetRow}"), 'Approval actions must update Google Sheet columns I and J');
 assert(server.includes("const status=action==='approve'?'Approved':'Rejected'"), 'Approval status values missing');
 assert(server.includes("const prefix=action==='approve'?'Approve by':'Reject by'"), 'Approval audit text missing');
-assert(sheetsClient.includes('async update(range, row)'), 'Google Sheets update method missing');
+assert(sheetsClient.includes("async update(range, row, inputOption='USER_ENTERED')"), 'Google Sheets update method must preserve default USER_ENTERED behavior');
+assert(sheetsClient.includes('valueInputOption=${inputOption}'), 'Google Sheets update must honor explicit RAW option');
 assert(app.includes("approvalTab==='late'?9:7"), 'Approval empty row colspans must match rendered columns');
 
 // Public branding pages must be reachable without weakening the API auth gate.

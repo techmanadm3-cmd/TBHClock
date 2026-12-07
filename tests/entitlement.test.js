@@ -23,3 +23,5 @@ const s=fs.readFileSync('server.js','utf8'),a=fs.readFileSync('public/app.js','u
 assert(s.includes("!hrStaff(user,staffRows)"));assert(s.includes("withClockSaveLock('leave-submit'"));assert(s.includes('checkBalance(v,type,parseEntitlements'));
 assert(a.includes("view==='hr'&&!currentUser?.canUseHR"));assert(h.indexOf('data-view="hr"')>h.indexOf('data-view="leave"'));
 console.log('HR-only entitlement, year, pending reservation, BF, legacy identity, and fail-closed balance validation PASS');
+
+assert.equal(balance(ent,[{...req[0],'Request id':'L-'+'b'.repeat(32),'Log By':'HR1'}],staff,all,'2026','AL').available,12);
