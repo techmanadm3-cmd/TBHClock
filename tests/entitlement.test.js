@@ -46,3 +46,26 @@ assert(h.includes('data-view="hr" title="Leave Entitlement"'));
 assert(h.indexOf('data-view="leave"')<h.indexOf('data-view="staff"')&&h.indexOf('data-view="staff"')<h.indexOf('data-view="hr"'));
 assert(h.includes('id="hrAdd" class="btn primary" type="button" disabled>+ Add</button>'));
 console.log('Leave Entitlement UI sorting, staff filter, pagination order and menu PASS');
+
+const {leaveTypeForStaff,validateLeave}=require('../src/leave');
+const paternity={name:'Paternity Leave 陪产假'},maternity={name:'Maternity Leave 产假'},annual={name:'Annual Leave 年假'};
+for(const gender of ['MALE','Male',' male ']){
+  assert(leaveTypeForStaff(paternity,{Gender:gender}));
+  assert(!leaveTypeForStaff(maternity,{Gender:gender}));
+}
+for(const gender of ['FEMALE','Female',' female ']){
+  assert(leaveTypeForStaff(maternity,{Gender:gender}));
+  assert(!leaveTypeForStaff(paternity,{Gender:gender}));
+}
+for(const gender of ['',undefined,'unknown']){
+  assert(!leaveTypeForStaff(paternity,{Gender:gender}));
+  assert(!leaveTypeForStaff(maternity,{Gender:gender}));
+  assert(leaveTypeForStaff(annual,{Gender:gender}));
+}
+assert.throws(()=>validateLeave({type:paternity.name},{Gender:'FEMALE'},[paternity]),/applicable/);
+assert.throws(()=>validateLeave({type:maternity.name},{Gender:'MALE'},[maternity]),/applicable/);
+assert(s.includes('types.filter(t=>leaveTypeForStaff(t,record))'));
+assert(s.includes('t.name===body?.type&&leaveTypeForStaff(t,targets[0])'));
+assert(a.includes("hrSortKey='name',hrSortDir='asc'"));
+assert(a.includes("$('#hrEditStaff').onchange=()=>updateHREditTypes()"));
+console.log('Gender-specific parental leave and default Staff Name ascending PASS');

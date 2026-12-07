@@ -9,11 +9,17 @@ function itStaff(user,rows){
 function leaveTypes(rows){
   return rows.filter(r=>str(r['Leave Type'])).map(r=>({name:str(r['Leave Type']),documentRequired:str(r.Document).toUpperCase()==='Y',entitlementRequired:str(r.Entitlement).toUpperCase()==='Y'}));
 }
+function leaveTypeForStaff(type,staff){
+  const name=str(type?.name),gender=str(staff?.Gender).toUpperCase();
+  if(/^Paternity Leave(?:\s|$)/i.test(name))return gender==='MALE';
+  if(/^Maternity Leave(?:\s|$)/i.test(name))return gender==='FEMALE';
+  return true;
+}
 function dateSerial(date){return (Date.parse(date+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000}
 function validateLeave(body,staff,types){
   if(!body||typeof body!=='object')throw Error('Invalid leave request.');
   const type=types.find(t=>t.name===body.type);
-  if(!type)throw Error('Select a valid Leave Type.');
+  if(!type||!leaveTypeForStaff(type,staff))throw Error('Select an applicable Leave Type.');
   const start=normalizeDate(body.start),end=normalizeDate(body.end);
   if(!start||!end||end<start)throw Error('Select a valid Start and End Date.');
   const join=normalizeDate(staff['Join Date']);
@@ -48,4 +54,4 @@ function leaveRow(v,staff,user,files,now=new Date()){
   return [v.id,dateSerial(my.date),v.type,dateSerial(v.start),dateSerial(v.end),v.level,v.portion,v.days,v.reason,files[0]||'',files[1]||'','Pending','','',str(staff.Key),'',v.broughtForward,'','','',str(user.email),timestamp,str(staff['Staff Name']),''];
 }
 function validHeaders(row){return LEAVE_HEADERS.every((h,i)=>str(row?.[i])===h)}
-module.exports={itStaff,leaveTypes,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS};
+module.exports={itStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS};

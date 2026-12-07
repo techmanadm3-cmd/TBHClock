@@ -793,7 +793,7 @@ async function refreshLeaveBalance(){
   catch(e){if(seq===leaveBalanceSeq)leaveBalanceData=null}
   finally{if(seq===leaveBalanceSeq){leaveBalanceLoading=false;showLeaveBalance()}}
 }
-let hrData=null,hrPage=0,hrSeq=0,hrSaving=false,hrSortKey='',hrSortDir='asc';
+let hrData=null,hrPage=0,hrSeq=0,hrSaving=false,hrSortKey='name',hrSortDir='asc';
 function hrSortValue(row,key){
   if(key==='approved')return row.approved+row.bfApproved;
   if(key==='pending')return row.pending+row.bfPending;
@@ -848,6 +848,15 @@ async function loadHR(){
     renderHR();
   }catch(e){if(seq===hrSeq)$('#hrMeta').textContent=e.message}
 }
+function updateHREditTypes(preferred=''){
+  const staffId=$('#hrEditStaff').value,select=$('#hrEditType'),selected=preferred||select.value;
+  const allowed=new Set((hrData?.items||[]).filter(r=>r.staffId===staffId).map(r=>r.type));
+  const types=(hrData?.types||[]).filter(t=>allowed.has(t.name));
+  select.innerHTML=types.map(t=>'<option value="'+esc(t.name)+'">'+esc(t.name)+'</option>').join('');
+  if(types.some(t=>t.name===selected))select.value=selected;
+  $('#hrEditSave').disabled=!types.length||!!hrData?.readOnly||!!currentUser?.preview;
+  fillHREdit();
+}
 function fillHREdit(){
   const r=hrData?.items.find(x=>x.staffId===$('#hrEditStaff').value&&x.type===$('#hrEditType').value);
   $('#hrEditEnt').value=r?.entitlement??'';$('#hrEditBF').value=r?.bf??0;
@@ -856,9 +865,8 @@ function fillHREdit(){
 function openHREdit(id='',type=''){
   if(!hrData||hrData.readOnly||currentUser?.preview||hrSaving)return;
   $('#hrEditStaff').innerHTML=hrData.staff.map(s=>'<option value="'+esc(s.staffId)+'">'+esc(s.name+' · '+s.staffId+' · '+s.department)+'</option>').join('');
-  $('#hrEditType').innerHTML=hrData.types.map(t=>'<option value="'+esc(t.name)+'">'+esc(t.name)+'</option>').join('');
-  if(id)$('#hrEditStaff').value=id;if(type)$('#hrEditType').value=type;
-  fillHREdit();$('#hrEditDialog').showModal();
+  if(id)$('#hrEditStaff').value=id;
+  updateHREditTypes(type);$('#hrEditDialog').showModal();
 }
 async function saveHR(e){
   e.preventDefault();if(hrSaving||!hrData||hrData.readOnly||currentUser?.preview)return;
@@ -1257,6 +1265,7 @@ function openStaffEditor(staffCode){
   $('#staffEditCode').classList.add('readonly');
   $('#staffEditCode').value=item.staffCode||'';
   $('#staffEditName').value=item.name||'';
+  $('#staffEditGender').value=item.gender||'';
   $('#staffEditDepartment').value=item.department||'';
   $('#staffEditPosition').value=item.position||'';
   setReportingOptions(item);
@@ -1285,6 +1294,7 @@ function openAddStaff(){
   $('#staffEditCode').classList.remove('readonly');
   $('#staffEditCode').value='';
   $('#staffEditName').value='';
+  $('#staffEditGender').value='';
   $('#staffEditDepartment').value='';
   $('#staffEditPosition').value='';
   setReportingOptions();
@@ -1587,7 +1597,7 @@ $('#hrDept').onchange=()=>{hrPage=0;updateHRStaffFilter();renderHR()};$('#hrStaf
 $('#hrHead').onclick=e=>{const b=e.target.closest('[data-hr-sort]');if(!b)return;const key=b.dataset.hrSort;hrSortDir=hrSortKey===key&&hrSortDir==='asc'?'desc':'asc';hrSortKey=key;hrPage=0;renderHR()};
 $('#hrPrev').onclick=()=>{hrPage--;renderHR()};$('#hrNext').onclick=()=>{hrPage++;renderHR()};
 $('#hrAdd').onclick=()=>openHREdit();$('#hrRows').onclick=e=>{const b=e.target.closest('[data-hr-id]');if(b)openHREdit(b.dataset.hrId,b.dataset.hrType)};
-$('#hrEditStaff').onchange=fillHREdit;$('#hrEditType').onchange=fillHREdit;$('#hrEditForm').onsubmit=saveHR;
+$('#hrEditStaff').onchange=()=>updateHREditTypes();$('#hrEditType').onchange=fillHREdit;$('#hrEditForm').onsubmit=saveHR;
 $('#hrEditCancel').onclick=()=>{if(!hrSaving)$('#hrEditDialog').close()};$('#hrEditDialog').addEventListener('cancel',e=>{if(hrSaving)e.preventDefault()});
 $('#leaveStart').onchange=()=>{if($('#leaveEnd').value<$('#leaveStart').value)$('#leaveEnd').value=$('#leaveStart').value;updateLeaveDays()};
 $('#leaveEnd').onchange=updateLeaveDays;

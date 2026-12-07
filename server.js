@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const {issueClockForm,verifyClockForm,clockFormEvidenceValid}=require('./src/clockForm');
-const {itStaff,leaveTypes,validateLeave,attachmentBytes,leaveRow,validHeaders}=require('./src/leave');
+const {itStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveRow,validHeaders}=require('./src/leave');
 const {hrStaff,yearValue,amount,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const { CLOCK_TYPES, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate } = require('./src/attendance');
@@ -512,14 +512,17 @@ async function routeApi(req, res, url) {
       if(!validHeaders(requestRaw[0]))return json(res,409,{error:'Leave Request columns changed. Contact IT.'});
       const ent=parseEntitlements(raw),requests=rowsToObjects(requestRaw);
       const staff=staffRows.filter(s=>active(s)&&String(s.Key||'').trim()).map(s=>({staffId:String(s.Key).trim(),name:s['Staff Name'],department:s.Department1}));
-      const items=staff.flatMap(s=>types.map(t=>({ ...s,type:t.name,...balance(ent,requests,staffRows.find(r=>String(r.Key).trim()===s.staffId),staffRows,year,t.name)})));
+      const items=staff.flatMap(s=>{
+        const record=staffRows.find(r=>String(r.Key).trim()===s.staffId);
+        return types.filter(t=>leaveTypeForStaff(t,record)).map(t=>({...s,type:t.name,...balance(ent,requests,record,staffRows,year,t.name)}));
+      });
       return json(res,200,{year,staff,types,items,readOnly:!!user.preview});
     }
     if(req.method!=='POST'||url.pathname!=='/api/hr/entitlements/save')return json(res,405,{error:'Method not allowed.'});
     if(user.preview)return json(res,403,{error:'Preview is read-only.'});
     const body=await readJson(req),year=yearValue(body?.year),entitlement=amount(body?.entitlement),bf=amount(body?.bf);
     const targets=staffRows.filter(s=>active(s)&&String(s.Key||'').trim()===body?.staffId);
-    if(!year||targets.length!==1||!types.some(t=>t.name===body?.type)||entitlement===null||bf===null)return json(res,400,{error:'Select valid staff, year, leave type and non-negative entitlement/BF.'});
+    if(!year||targets.length!==1||!types.some(t=>t.name===body?.type&&leaveTypeForStaff(t,targets[0]))||entitlement===null||bf===null)return json(res,400,{error:'Select valid staff, year, leave type and non-negative entitlement/BF.'});
     const target=targets[0];
     return await withClockSaveLock('leave-submit',async()=>{
       const [raw,requestRaw]=await Promise.all([sheets.get("'Leave Entitlement'!A:F"),sheets.get("'Leave Request'!A:X")]);
@@ -547,7 +550,7 @@ async function routeApi(req, res, url) {
     const [typeRaw,raw,requestRaw]=await Promise.all([sheets.get("'Leave Type'!A:C"),sheets.get("'Leave Entitlement'!A:F"),sheets.get("'Leave Request'!A:X")]);
     if(!validHeaders(requestRaw[0]))return json(res,409,{error:'Leave Request columns changed. Contact IT.'});
     const ent=parseEntitlements(raw),requests=rowsToObjects(requestRaw);
-    return json(res,200,{year,items:leaveTypes(rowsToObjects(typeRaw)).filter(t=>t.entitlementRequired).map(t=>({type:t.name,...balance(ent,requests,staff,staffRows,year,t.name)}))});
+    return json(res,200,{year,items:leaveTypes(rowsToObjects(typeRaw)).filter(t=>t.entitlementRequired&&leaveTypeForStaff(t,staff)).map(t=>({type:t.name,...balance(ent,requests,staff,staffRows,year,t.name)}))});
   }
 
   // Leave pilot: only an active IT identity may access either route, irrespective of TOP/HOD role.
@@ -557,7 +560,7 @@ async function routeApi(req, res, url) {
     if(!staff)return json(res,403,{error:'Leave is available only to IT staff.'});
     const types=leaveTypes(rowsToObjects(await sheets.get("'Leave Type'!A:C")));
     if(req.method==='GET'&&url.pathname==='/api/leave/form'){
-      return json(res,200,{staffName:staff['Staff Name'],department:'IT',types,requestId:'L-'+crypto.randomBytes(16).toString('hex'),readOnly:!!user.preview});
+      return json(res,200,{staffName:staff['Staff Name'],department:'IT',types:types.filter(t=>leaveTypeForStaff(t,staff)),requestId:'L-'+crypto.randomBytes(16).toString('hex'),readOnly:!!user.preview});
     }
     if(req.method!=='POST'||url.pathname!=='/api/leave/submit')return json(res,405,{error:'Method not allowed.'});
     if(user.preview)return json(res,403,{error:'Preview is read-only.'});
@@ -609,6 +612,7 @@ async function routeApi(req, res, url) {
         staffCode:String(s.Key||'').trim(),
         name:String(s['Staff Name']||s.Key||'').trim(),
         email:String(s.Email||'').trim(),
+        gender:String(s.Gender||'').trim(),
         department:String(s.Department1||'').trim(),
         position:String(s['Job Title']||s.Department||'').trim(),
         reportingTo:reportingTo(s),
