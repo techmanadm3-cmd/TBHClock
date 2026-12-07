@@ -43,10 +43,10 @@
     <nav class="primary-nav">
       <button class="nav-item hidden" data-view="approval" title="Approval Center"><span>✓</span><em>Approval Center</em></button>
       <button class="nav-item" data-view="report" title="Report"><span>▥</span><em>Report</em></button>
-      <button class="nav-item" data-view="staff" title="Staff"><span class="nav-staff-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M16 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-8 1a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8 1c-2.67 0-8 1.34-8 4v2h14v-2c0-2.66-3.33-4-6-4ZM8 14c-3.11 0-6 1.56-6 4v1h4v-2c0-1.13.58-2.12 1.56-2.94A7.8 7.8 0 0 1 8 14Z"/></svg></span><em>Staff</em></button>
       <button class="nav-item active" data-view="clock" title="Clock"><span>◷</span><em>Clock</em></button>
       <button class="nav-item hidden" data-view="leave" title="Leave"><span aria-hidden="true">▦</span><em>Leave</em></button>
-      <button class="nav-item hidden" data-view="hr" title="HR Management"><span aria-hidden="true">▤</span><em>HR Management</em></button>
+      <button class="nav-item" data-view="staff" title="Staff"><span class="nav-staff-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M16 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-8 1a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8 1c-2.67 0-8 1.34-8 4v2h14v-2c0-2.66-3.33-4-6-4ZM8 14c-3.11 0-6 1.56-6 4v1h4v-2c0-1.13.58-2.12 1.56-2.94A7.8 7.8 0 0 1 8 14Z"/></svg></span><em>Staff</em></button>
+      <button class="nav-item hidden" data-view="hr" title="Leave Entitlement"><span aria-hidden="true">▤</span><em>Leave Entitlement</em></button>
     </nav>
   </aside>
 
@@ -219,16 +219,17 @@
       </form>
     </section>
     <section id="hrView" class="view hidden">
-      <div class="page-hero"><div><div class="page-title-line"><span class="page-icon square-icon">▤</span><h1>HR Management</h1></div><p>Leave Entitlement</p></div></div>
+      <div class="page-hero"><div><div class="page-title-line"><span class="page-icon square-icon">▤</span><h1>Leave Entitlement</h1></div></div></div>
       <section class="staff-card hr-ent-card">
-        <div class="table-head"><div><h2>Leave Entitlement</h2><p id="hrMeta" role="status"></p></div><button id="hrAdd" class="btn primary" type="button" disabled>+ Add / Edit</button></div>
+        <div class="table-head"><div><h2>Leave Entitlement</h2><p id="hrMeta" role="status"></p></div><button id="hrAdd" class="btn primary" type="button" disabled>+ Add</button></div>
         <div class="hr-filters">
           <label>Year <input id="hrYear" class="control" type="number" min="1900" max="2199" step="1"></label>
           <label>Department <select id="hrDept" class="control"><option value="">All Departments</option></select></label>
+          <label>Staff <select id="hrStaffFilter" class="control"><option value="">All Staff</option></select></label>
           <label>Search <input id="hrSearch" class="control" placeholder="Staff name / ID / leave type"></label>
           <button id="hrRefresh" class="btn outline" type="button">Refresh</button>
         </div>
-        <div class="table-wrap"><table><thead><tr><th>Staff Name</th><th>Department</th><th>Leave Type</th><th>Entitlement</th><th>BF</th><th>Approved</th><th>Pending</th><th>Available</th><th>BF Available</th><th>Action</th></tr></thead><tbody id="hrRows"></tbody></table></div>
+        <div class="table-wrap"><table><thead id="hrHead"><tr><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="name" aria-label="Sort Staff Name ascending">Staff Name<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="department" aria-label="Sort Department ascending">Department<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="type" aria-label="Sort Leave Type ascending">Leave Type<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="entitlement" aria-label="Sort Entitlement ascending">Entitlement<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="bf" aria-label="Sort BF ascending">BF<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="approved" aria-label="Sort Approved ascending">Approved<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="pending" aria-label="Sort Pending ascending">Pending<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="available" aria-label="Sort Available ascending">Available<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="bfAvailable" aria-label="Sort BF Available ascending">BF Available<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="action" aria-label="Sort Action ascending">Action<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th></tr></thead><tbody id="hrRows"></tbody></table></div>
         <div class="hr-paging"><button id="hrPrev" class="btn outline" type="button">Previous</button><span id="hrPage"></span><button id="hrNext" class="btn outline" type="button">Next</button></div>
       </section>
       <dialog id="hrEditDialog" class="hr-edit-dialog"><form id="hrEditForm">

@@ -748,7 +748,7 @@ function setView(view){
   $('#leaveView').classList.toggle('hidden',view!=='leave');
   $('#hrView').classList.toggle('hidden',view!=='hr');
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
-  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'HR Management'};
+  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'Leave Entitlement'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
   renderHeaderEmail();
   closeMenu();
@@ -793,10 +793,42 @@ async function refreshLeaveBalance(){
   catch(e){if(seq===leaveBalanceSeq)leaveBalanceData=null}
   finally{if(seq===leaveBalanceSeq){leaveBalanceLoading=false;showLeaveBalance()}}
 }
-let hrData=null,hrPage=0,hrSeq=0,hrSaving=false;
+let hrData=null,hrPage=0,hrSeq=0,hrSaving=false,hrSortKey='',hrSortDir='asc';
+function hrSortValue(row,key){
+  if(key==='approved')return row.approved+row.bfApproved;
+  if(key==='pending')return row.pending+row.bfPending;
+  if(key==='action')return row.configured?'Edit':'Set';
+  return row[key];
+}
+function sortHRRows(rows,key,dir){
+  const textKeys=['name','department','type','action'];
+  if(![...textKeys,'entitlement','bf','approved','pending','available','bfAvailable'].includes(key))return rows.slice();
+  const sign=dir==='desc'?-1:1;
+  return rows.slice().sort((a,b)=>{
+    const x=hrSortValue(a,key),y=hrSortValue(b,key);
+    const missing=v=>v==null||v===''||(typeof v==='number'&&!Number.isFinite(v));
+    if(missing(x)||missing(y))return missing(x)===missing(y)?0:missing(x)?1:-1;
+    return sign*(textKeys.includes(key)?String(x).localeCompare(String(y),undefined,{sensitivity:'base',numeric:true}):Number(x)-Number(y));
+  });
+}
+function filterHRRows(rows,dept,staffId,q){
+  return rows.filter(r=>(!dept||r.department===dept)&&(!staffId||r.staffId===staffId)&&(!q||(r.name+' '+r.staffId+' '+r.type).toLowerCase().includes(q)));
+}
+function updateHRStaffFilter(){
+  const dept=$('#hrDept').value,select=$('#hrStaffFilter'),selected=select.value;
+  const staff=(hrData?.staff||[]).filter(s=>!dept||s.department===dept).slice().sort((a,b)=>String(a.name).localeCompare(String(b.name),undefined,{sensitivity:'base',numeric:true})||String(a.staffId).localeCompare(String(b.staffId)));
+  select.innerHTML='<option value="">All Staff</option>'+staff.map(s=>'<option value="'+esc(s.staffId)+'">'+esc(s.name+' · '+s.staffId)+'</option>').join('');
+  select.value=staff.some(s=>s.staffId===selected)?selected:'';
+}
 function renderHR(){
-  const q=$('#hrSearch').value.trim().toLowerCase(),dept=$('#hrDept').value;
-  const rows=(hrData?.items||[]).filter(r=>(!dept||r.department===dept)&&(!q||(r.name+' '+r.staffId+' '+r.type).toLowerCase().includes(q)));
+  const q=$('#hrSearch').value.trim().toLowerCase(),dept=$('#hrDept').value,staffId=$('#hrStaffFilter').value;
+  const rows=sortHRRows(filterHRRows(hrData?.items||[],dept,staffId,q),hrSortKey,hrSortDir);
+  document.querySelectorAll('#hrHead [data-hr-sort]').forEach(b=>{
+    const selected=b.dataset.hrSort===hrSortKey,dir=selected?hrSortDir:'';
+    b.closest('th').setAttribute('aria-sort',selected?(dir==='asc'?'ascending':'descending'):'none');
+    b.querySelector('.hr-sort-indicator').textContent=selected?(dir==='asc'?'↑':'↓'):'↕';
+    b.setAttribute('aria-label','Sort '+b.firstChild.textContent.trim()+' '+(selected&&dir==='asc'?'descending':'ascending'));
+  });
   const pages=Math.max(1,Math.ceil(rows.length/10));hrPage=Math.max(0,Math.min(hrPage,pages-1));
   $('#hrRows').innerHTML=rows.slice(hrPage*10,hrPage*10+10).map(r=>'<tr><td><strong>'+esc(r.name)+'</strong><small>'+esc(r.staffId)+'</small></td><td>'+esc(r.department)+'</td><td>'+esc(r.type)+'</td><td>'+esc(r.entitlement??'—')+'</td><td>'+esc(r.bf??'—')+'</td><td>'+esc(r.approved+r.bfApproved)+'</td><td>'+esc(r.pending+r.bfPending)+'</td><td>'+esc(r.available??'—')+'</td><td>'+esc(r.bfAvailable??'—')+'</td><td><button type="button" class="btn outline" data-hr-id="'+esc(r.staffId)+'" data-hr-type="'+esc(r.type)+'" '+(hrData.readOnly?'disabled':'')+'>'+(r.configured?'Edit':'Set')+'</button></td></tr>').join('')||'<tr><td colspan="10" class="empty-cell">No records</td></tr>';
   $('#hrPage').textContent='Page '+(hrPage+1)+' / '+pages+' · '+rows.length+' records';
@@ -810,7 +842,8 @@ async function loadHR(){
     if(seq!==hrSeq)return;
     hrData=data;const old=$('#hrDept').value;
     $('#hrDept').innerHTML='<option value="">All Departments</option>'+[...new Set(data.staff.map(s=>s.department).filter(Boolean))].sort().map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>').join('');
-    $('#hrDept').value=old;$('#hrAdd').disabled=!!data.readOnly||!!currentUser?.preview;
+    $('#hrDept').value=[...$('#hrDept').options].some(o=>o.value===old)?old:'';
+    updateHRStaffFilter();$('#hrAdd').disabled=!!data.readOnly||!!currentUser?.preview;
     $('#hrMeta').textContent=data.readOnly?'Preview is read-only.':'Set annual entitlement and brought forward days.';
     renderHR();
   }catch(e){if(seq===hrSeq)$('#hrMeta').textContent=e.message}
@@ -1550,7 +1583,8 @@ $('#leaveType').onchange=updateLeaveDocument;
 $('#leaveBroughtForward').onchange=showLeaveBalance;
 $('#leaveDays').oninput=showLeaveBalance;
 $('#hrYear').onchange=loadHR;$('#hrRefresh').onclick=loadHR;
-$('#hrDept').onchange=()=>{hrPage=0;renderHR()};$('#hrSearch').oninput=()=>{hrPage=0;renderHR()};
+$('#hrDept').onchange=()=>{hrPage=0;updateHRStaffFilter();renderHR()};$('#hrStaffFilter').onchange=()=>{hrPage=0;renderHR()};$('#hrSearch').oninput=()=>{hrPage=0;renderHR()};
+$('#hrHead').onclick=e=>{const b=e.target.closest('[data-hr-sort]');if(!b)return;const key=b.dataset.hrSort;hrSortDir=hrSortKey===key&&hrSortDir==='asc'?'desc':'asc';hrSortKey=key;hrPage=0;renderHR()};
 $('#hrPrev').onclick=()=>{hrPage--;renderHR()};$('#hrNext').onclick=()=>{hrPage++;renderHR()};
 $('#hrAdd').onclick=()=>openHREdit();$('#hrRows').onclick=e=>{const b=e.target.closest('[data-hr-id]');if(b)openHREdit(b.dataset.hrId,b.dataset.hrType)};
 $('#hrEditStaff').onchange=fillHREdit;$('#hrEditType').onchange=fillHREdit;$('#hrEditForm').onsubmit=saveHR;

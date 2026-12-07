@@ -25,3 +25,24 @@ assert(a.includes("view==='hr'&&!currentUser?.canUseHR"));assert(h.indexOf('data
 console.log('IT-only HR Management, year, pending reservation, BF, legacy identity, and fail-closed balance validation PASS');
 
 assert.equal(balance(ent,[{...req[0],'Request id':'L-'+'b'.repeat(32),'Log By':'HR1'}],staff,all,'2026','AL').available,12);
+
+const vm=require('vm');
+const hrHelperStart=a.indexOf('function hrSortValue('),hrHelperEnd=a.indexOf('function updateHRStaffFilter(',hrHelperStart);
+assert(hrHelperStart>=0&&hrHelperEnd>hrHelperStart);
+const ui=vm.createContext({});
+vm.runInContext(a.slice(hrHelperStart,hrHelperEnd),ui);
+const sample=[{name:'Zoe',staffId:'2',department:'IT',type:'AL',entitlement:14,approved:1,bfApproved:2,configured:true},{name:'alice',staffId:'1',department:'HR',type:'SL',entitlement:2,approved:0,bfApproved:0,configured:false},{name:'Bob',staffId:'3',department:'IT',type:'AL',entitlement:null,approved:3,bfApproved:1,configured:false}];
+const ids=rows=>Array.from(rows,r=>r.staffId);
+assert.deepEqual(ids(ui.sortHRRows(sample,'name','asc')),['1','3','2']);
+assert.deepEqual(ids(ui.sortHRRows(sample,'name','desc')),['2','3','1']);
+assert.deepEqual(ids(ui.sortHRRows(sample,'entitlement','asc')),['1','2','3']);
+assert.deepEqual(ids(ui.sortHRRows(sample,'entitlement','desc')),['2','1','3']);
+assert.deepEqual(ids(ui.sortHRRows(sample,'approved','desc')),['3','2','1']);
+assert.deepEqual(ids(ui.filterHRRows(sample,'IT','3','al')),['3']);
+assert.deepEqual(ids(ui.filterHRRows(sample,'HR','3','')),[]);
+assert.equal((h.match(/data-hr-sort=/g)||[]).length,10);
+assert(h.includes('id="hrStaffFilter"'));
+assert(h.includes('data-view="hr" title="Leave Entitlement"'));
+assert(h.indexOf('data-view="leave"')<h.indexOf('data-view="staff"')&&h.indexOf('data-view="staff"')<h.indexOf('data-view="hr"'));
+assert(h.includes('id="hrAdd" class="btn primary" type="button" disabled>+ Add</button>'));
+console.log('Leave Entitlement UI sorting, staff filter, pagination order and menu PASS');
