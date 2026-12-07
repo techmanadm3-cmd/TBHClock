@@ -80,4 +80,4 @@ function checkBalance(v,type,ent,requests,staff,staffRows,currentYear=malaysiaNo
   const available=v.broughtForward==='Y'?b.bfAvailable:b.available;
   if(v.days>available+1e-8)throw Error('Insufficient leave balance. Available: '+Math.max(0,available)+' day(s).');
 }
-module.exports={hrStaff,yearValue,amount,isAnnual,isAdvance,futureAnnualType,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active};
+module.exports={hrStaff,yearValue,amount,requestDate,isAnnual,isAdvance,futureAnnualType,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active};

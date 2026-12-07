@@ -513,6 +513,7 @@ async function showApp(user){
   currentUser=user||PUBLIC_USER;
   $('[data-view="approval"]').classList.toggle('hidden',!canUseApprovalClient());
   $('[data-view="leave"]').classList.toggle('hidden',!currentUser?.canUseLeave);
+  $('#leaveReportSection').classList.toggle('hidden',!currentUser?.canUseLeave);
   $('[data-view="hr"]').classList.toggle('hidden',!currentUser?.canUseHR);
   $('[data-view="loginlog"]').classList.toggle('hidden',!currentUser?.canViewLoginLog||!!currentUser?.preview);
   renderHeaderEmail();
@@ -1072,6 +1073,7 @@ function showReportMenu(){
   $('#headerTitle').textContent='Report';
 }
 function setReportPanel(panel){
+  if(isLeaveReport(panel)&&!currentUser?.canUseLeave){showReportMenu();return}
   reportRequestSeq++;
   closeWorkingDetails();
   reportPanel=panel;
@@ -1080,12 +1082,18 @@ function setReportPanel(panel){
   $('#reportMenuLayer').classList.add('hidden');
   $('#reportDataLayer').classList.remove('hidden');
   $('#reportDataLayer').dataset.panel=panel;
-  const title=panel==='attendance'?'Attendance':panel==='working'?'Working Hours':'Today';
+  const title=panel==='leavehistory'?'Leave':panel==='leaveentitlement'?'Entitlement':panel==='attendance'?'Attendance':panel==='working'?'Working Hours':'Today';
+  $('#reportDetailSectionLabel').textContent=isLeaveReport(panel)?'Leave':'Human Resource';
   $('#reportDetailPageTitle').textContent=title;
   $('#headerTitle').textContent=title;
   $('#reportDetailActions').classList.toggle('hidden',panel==='today');
   $('#attendanceDetail').classList.toggle('hidden',panel!=='attendance');
-  $('#reportDetail').classList.toggle('hidden',panel==='attendance');
+  $('#reportDetail').classList.toggle('hidden',panel==='attendance'||isLeaveReport(panel));
+  $('#leaveReportDetail').classList.toggle('hidden',!isLeaveReport(panel));
+  if(isLeaveReport(panel)){
+    $('#reportDetailActions').classList.add('hidden');
+    openLeaveReport(panel);return;
+  }
   if(panel==='attendance'){
     $('#reportDetailActions').classList.add('hidden');
     $('#attendanceMonth').max=todayMY().slice(0,7);
@@ -1100,6 +1108,81 @@ function setReportPanel(panel){
     return;
   }
   loadReport($('#dateInput').value||todayMY());
+}
+function isLeaveReport(panel){return panel==='leavehistory'||panel==='leaveentitlement'}
+let leaveReportData=null,leaveReportPage=0,leaveReportSort='',leaveReportDir='asc';
+const leaveHistoryColumns=[['name','Staff Name'],['department','Department'],['created','Date Applied'],['type','Leave Type'],['start','Start Date'],['end','End Date'],['days','Day'],['portion','Full/Half Day'],['bf','BF'],['status','Status']];
+const leaveEntColumns=[['name','Staff Name'],['department','Department'],['type','Leave Type'],['entitlement','Entitlement'],['bf','BF'],['approved','Approved'],['pending','Pending'],['available','Available'],['bfAvailable','BF Available'],['status','Status']];
+function leaveReportValue(r,k,ent){
+  if(ent&&k==='approved')return r.approved+r.bfApproved;
+  if(ent&&k==='pending')return r.pending+r.bfPending;
+  if(ent&&k==='status')return r.configured?'Set':r.missing?'Not Set':'Check';
+  return r[k];
+}
+function filterLeaveReportRows(rows,dept,staff,type,status,search,ent){
+  return rows.filter(r=>(!dept||r.department===dept)&&(!staff||r.staffId===staff)&&(!type||r.type===type)&&(!status||leaveReportValue(r,'status',ent)===status)&&(!search||[r.name,r.staffId,r.department,r.type].join(' ').toLowerCase().includes(search)));
+}
+function sortLeaveReportRows(rows,key,dir,ent){
+  return rows.slice().sort((a,b)=>{
+    const x=leaveReportValue(a,key,ent),y=leaveReportValue(b,key,ent),missing=v=>v==null||v==='';
+    if(missing(x)||missing(y))return missing(x)===missing(y)?0:missing(x)?1:-1;
+    const result=typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),undefined,{numeric:true,sensitivity:'base'});
+    return dir==='desc'?-result:result;
+  });
+}
+function leaveReportSelect(id,options,placeholder){
+  const el=$('#'+id),old=el.value;
+  el.innerHTML='<option value="">'+esc(placeholder)+'</option>'+options.map(([v,l])=>'<option value="'+esc(v)+'">'+esc(l)+'</option>').join('');
+  el.value=options.some(x=>x[0]===old)?old:'';
+}
+function updateLeaveReportStaff(){
+  const dept=$('#leaveReportDept').value;
+  const staff=(leaveReportData?.staff||[]).filter(s=>!dept||s.department===dept).slice().sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:'base'}));
+  leaveReportSelect('leaveReportStaff',staff.map(s=>[s.staffId,s.name+' · '+s.staffId]),'All Staff');
+}
+function renderLeaveReport(){
+  if(!isLeaveReport(reportPanel))return;
+  const ent=reportPanel==='leaveentitlement',cols=ent?leaveEntColumns:leaveHistoryColumns;
+  const dept=$('#leaveReportDept').value,staff=$('#leaveReportStaff').value,type=$('#leaveReportType').value,status=ent?'':$('#leaveReportStatus').value,search=$('#leaveReportSearch').value.trim().toLowerCase();
+  const rows=sortLeaveReportRows(filterLeaveReportRows(leaveReportData?.items||[],dept,staff,type,status,search,ent),leaveReportSort,leaveReportDir,ent);
+  const pages=Math.max(1,Math.ceil(rows.length/10));leaveReportPage=Math.max(0,Math.min(leaveReportPage,pages-1));
+  $('#leaveReportHead').innerHTML='<tr>'+cols.map(([key,label])=>'<th aria-sort="'+(key===leaveReportSort?(leaveReportDir==='asc'?'ascending':'descending'):'none')+'"><button type="button" class="hr-sort-btn" data-leave-report-sort="'+key+'">'+esc(label)+'<span aria-hidden="true">'+(key===leaveReportSort?(leaveReportDir==='asc'?'↑':'↓'):'↕')+'</span></button></th>').join('')+'</tr>';
+  const dateLabel=v=>v&&/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split('-').reverse().join('/'):v;
+  $('#leaveReportRows').innerHTML=rows.slice(leaveReportPage*10,leaveReportPage*10+10).map(r=>'<tr>'+cols.map(([k])=>{
+    const v=leaveReportValue(r,k,ent);
+    if(k==='name')return '<td><strong>'+esc(r.name)+'</strong><small>'+esc(r.staffId)+'</small></td>';
+    if(k==='status')return '<td><span class="leave-report-status '+(['Approved','Set'].includes(v)?'good':['Rejected','Cancelled','Check'].includes(v)?'bad':'warn')+'"'+(ent&&r.issue?' title="'+esc(r.issue)+'"':'')+'>'+esc(v)+'</span></td>';
+    if(['created','start','end'].includes(k))return '<td>'+esc(dateLabel(v)||'—')+'</td>';
+    return '<td'+(typeof v==='number'&&v<0?' class="leave-negative"':'')+'>'+esc(v??'—')+'</td>';
+  }).join('')+'</tr>').join('')||'<tr><td colspan="'+cols.length+'" class="empty-cell">No records</td></tr>';
+  $('#leaveReportPage').textContent='Page '+(leaveReportPage+1)+' / '+pages+' · '+rows.length+' records';
+  $('#leaveReportPrev').disabled=leaveReportPage===0;$('#leaveReportNext').disabled=leaveReportPage>=pages-1;
+  $('#leaveReportMeta').textContent=ent?'Read-only annual and brought-forward balances · '+rows.length+' records':rows.length+' leave applications';
+}
+async function loadLeaveReport(){
+  const panel=reportPanel;if(!isLeaveReport(panel)||!currentUser?.canUseLeave)return;
+  const seq=++reportRequestSeq,year=$('#leaveReportYear').value;
+  leaveReportData=null;leaveReportPage=0;renderLeaveReport();$('#leaveReportMeta').textContent='Loading...';
+  try{
+    const route=panel==='leavehistory'?'leave':'entitlement';
+    const data=await api('/api/report/'+route+'?year='+encodeURIComponent(year));
+    if(seq!==reportRequestSeq||reportPanel!==panel)return;
+    leaveReportData=data;
+    leaveReportSelect('leaveReportDept',[...new Set(data.staff.map(s=>s.department).filter(Boolean))].sort().map(x=>[x,x]),'All Departments');
+    updateLeaveReportStaff();
+    leaveReportSelect('leaveReportType',[...new Set(data.items.map(r=>r.type).filter(Boolean))].map(x=>[x,x]),'All Leave Types');
+    leaveReportSelect('leaveReportStatus',[...new Set(data.items.map(r=>r.status).filter(Boolean))].sort().map(x=>[x,x]),'All Statuses');
+    renderLeaveReport();
+  }catch(e){if(seq===reportRequestSeq&&reportPanel===panel){$('#leaveReportMeta').textContent=e.message;$('#leaveReportRows').innerHTML='<tr><td colspan="10" class="empty-cell">Unable to load report</td></tr>'}}
+}
+function openLeaveReport(panel){
+  const ent=panel==='leaveentitlement';
+  $('#leaveReportTitle').textContent=ent?'Entitlement':'Leave';
+  $('#leaveReportStatusFilter').classList.toggle('hidden',ent);
+  $('#leaveReportYear').value=todayMY().slice(0,4);
+  for(const id of ['leaveReportDept','leaveReportStaff','leaveReportType','leaveReportStatus','leaveReportSearch'])$('#'+id).value='';
+  leaveReportSort=ent?'name':'created';leaveReportDir=ent?'asc':'desc';
+  loadLeaveReport();
 }
 function reportPanelState(){
   return reportTableState[reportPanel]||{sortKey:'',sortDir:'',filters:{}};
@@ -1704,6 +1787,12 @@ $('#dateInput').onchange=()=>loadReport($('#dateInput').value);
 $('#detailRefreshBtn').onclick=()=>loadReport($('#detailDateInput').value);
 $('#detailDateInput').onchange=()=>loadReport($('#detailDateInput').value);
 $('#reportBackBtn').onclick=showReportMenu;
+$('#leaveReportYear').onchange=loadLeaveReport;$('#leaveReportRefresh').onclick=loadLeaveReport;
+$('#leaveReportDept').onchange=()=>{leaveReportPage=0;updateLeaveReportStaff();renderLeaveReport()};
+for(const id of ['leaveReportStaff','leaveReportType','leaveReportStatus'])$('#'+id).onchange=()=>{leaveReportPage=0;renderLeaveReport()};
+$('#leaveReportSearch').oninput=()=>{leaveReportPage=0;renderLeaveReport()};
+$('#leaveReportPrev').onclick=()=>{leaveReportPage--;renderLeaveReport()};$('#leaveReportNext').onclick=()=>{leaveReportPage++;renderLeaveReport()};
+$('#leaveReportHead').onclick=e=>{const b=e.target.closest('[data-leave-report-sort]');if(!b)return;const key=b.dataset.leaveReportSort;leaveReportDir=leaveReportSort===key&&leaveReportDir==='asc'?'desc':'asc';leaveReportSort=key;leaveReportPage=0;renderLeaveReport()};
 $('#attendanceStaff').onchange=loadMonthlyAttendance;
 $('#attendanceMonth').onchange=loadMonthlyAttendance;
 $('#attendanceHead').addEventListener('click',e=>{const sort=e.target.closest('[data-report-sort]');if(sort){cycleReportSort(sort.dataset.reportSort);return}const filter=e.target.closest('[data-report-filter]');if(filter)openReportFilter(filter,filter.dataset.reportFilter,filter.dataset.reportLabel||'Column')});

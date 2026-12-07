@@ -7,6 +7,7 @@ const {itStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveR
 const {hrStaff,yearValue,amount,futureAnnualType,isAdvance,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const {LoginAudit,makeEvent,realAccessAllowed}=require('./src/loginAudit');
+const {visibleLeaveStaff,staffOption,leaveHistory,entitlementReport}=require('./src/leaveReports');
 const { CLOCK_TYPES, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate } = require('./src/attendance');
 
 const PORT = Number(process.env.PORT || 8080);
@@ -580,6 +581,22 @@ async function routeApi(req, res, url) {
       else await sheets.append("'Leave Entitlement'!A:F",row,'RAW');
       return json(res,200,{ok:true});
     });
+  }
+
+  // Read-only report routes: retain the IT pilot and existing Staff/HOD/TOP data scope.
+  if(req.method==='GET'&&['/api/report/leave','/api/report/entitlement'].includes(url.pathname)){
+    const staffRows=rowsToObjects(await sheets.get('Staff!A:AI'));
+    if(AUTH_MODE!=='sso'||!itStaff(user,staffRows))return json(res,403,{error:'Leave reports are available only to IT staff.'});
+    const year=yearValue(url.searchParams.get('year'));
+    if(!year)return json(res,400,{error:'Select a valid year.'});
+    const visible=visibleLeaveStaff(user,staffRows);
+    const raw=await sheets.get("'Leave Request'!A:X");
+    if(!validHeaders(raw[0]))return json(res,409,{error:'Leave Request columns changed. Contact IT.'});
+    const requests=rowsToObjects(raw);
+    if(url.pathname==='/api/report/leave')return json(res,200,{year,staff:visible.map(staffOption),items:leaveHistory(requests,staffRows,visible,year)});
+    const [typeRaw,entRaw]=await Promise.all([sheets.get("'Leave Type'!A:C"),sheets.get("'Leave Entitlement'!A:F")]);
+    const activeVisible=visible.filter(active);
+    return json(res,200,{year,staff:activeVisible.map(staffOption),items:entitlementReport(parseEntitlements(entRaw),requests,staffRows,activeVisible,leaveTypes(rowsToObjects(typeRaw)),year)});
   }
 
   if(req.method==='GET'&&url.pathname==='/api/leave/balance'){
