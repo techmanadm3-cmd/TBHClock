@@ -68,7 +68,11 @@ assert(app.includes("Please make adjustment for today In."),'Missing In adjustme
 assert(app.includes("function clientClockSequenceError(type,context=clockContext)"),'Client shared context error helper missing');
 assert(app.includes("await loadClockContext({preserveSelection:true,quiet:true})"),'Clock save must refresh context before POST');
 
-assert(!html.includes('type="file"'), 'Clock image must not expose a file upload control');
+const clockSection=html.slice(html.indexOf('<section id="clockView"'),html.indexOf('<section id="leaveView"'));
+assert(clockSection.includes('id="clockView"')&&clockSection.includes('id="clockCamera"'), 'Clock section must be present');
+assert(!/type\s*=\s*["']file["']/i.test(clockSection), 'Clock image must not expose a file upload control');
+const leaveSection=html.slice(html.indexOf('<section id="leaveView"'),html.indexOf('<section id="reportView"'));
+assert(leaveSection.includes('id="leaveAttachment1"')&&leaveSection.includes('id="leaveAttachment2"'), 'Leave supporting documents must remain available');
 assert(html.includes('id="clockCamera"'), 'Live camera video element missing');
 assert(html.includes('No gallery or file upload'), 'Camera-only guidance missing');
 assert(app.includes('navigator.mediaDevices.getUserMedia'), 'Live camera getUserMedia flow missing');
