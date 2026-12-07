@@ -457,6 +457,7 @@ const PUBLIC_USER={staffCode:'',name:'Public Access',department:'',permission:'T
 let authMode='public';
 
 function showAuthGate(message=''){
+  window.TBHUserGuide?.close();
   currentUser=null;
   $('#app').classList.add('hidden');
   $('#authGate').classList.remove('hidden');
@@ -511,6 +512,8 @@ async function init(){
 }
 async function showApp(user){
   currentUser=user||PUBLIC_USER;
+  $('[data-view="guide"]').classList.toggle('hidden',authMode!=='sso'||!!currentUser.public);
+  window.TBHUserGuide?.close();
   $('[data-view="approval"]').classList.toggle('hidden',!canUseApprovalClient());
   $('[data-view="leave"]').classList.toggle('hidden',!currentUser?.canUseLeave);
   $('#leaveReportSection').classList.toggle('hidden',!currentUser?.canUseLeave);
@@ -749,6 +752,7 @@ function resumeClockLocation(){
 
 function canUseApprovalClient(){return !!currentUser?.canOpenApproval}
 function setView(view){
+  if(view==='guide'&&(authMode!=='sso'||!currentUser||currentUser.public))view='report';
   if(view==='leave'&&!currentUser?.canUseLeave)view='report';
   if(view==='hr'&&!currentUser?.canUseHR)view='report';
   if(view==='loginlog'&&(!currentUser?.canViewLoginLog||currentUser?.preview))view='report';
@@ -762,8 +766,11 @@ function setView(view){
   $('#leaveView').classList.toggle('hidden',view!=='leave');
   $('#hrView').classList.toggle('hidden',view!=='hr');
   $('#loginLogView').classList.toggle('hidden',view!=='loginlog');
+  $('#guideView').classList.toggle('hidden',view!=='guide');
+  $('#quickGuideBtn').classList.toggle('hidden',authMode!=='sso'||!currentUser||currentUser.public||!['clock','leave'].includes(view));
+  $('#quickGuideBtn').dataset.guideMode=view==='clock'?'clock':'leave';
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
-  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'Leave Entitlement',loginlog:'User Login Log'};
+  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'Leave Entitlement',loginlog:'User Login Log',guide:'User Guide'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
   renderHeaderEmail();
   closeMenu();
@@ -774,6 +781,7 @@ function setView(view){
   if(view==='report'){showReportMenu();loadReport()}
   if(view==='staff'){reportPanel='staff';loadStaffList()}
   if(view==='approval')loadApprovals();
+  if(view==='guide')window.TBHUserGuide?.render();
   if(view==='leave')loadLeaveForm();
   if(view==='hr'){if(!$('#hrYear').value)$('#hrYear').value=todayMY().slice(0,4);loadHR()}
   if(view==='loginlog'){if(!$('#auditDate').value)$('#auditDate').value=todayMY();loadLoginLog(1)}
