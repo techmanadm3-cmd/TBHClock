@@ -28,3 +28,16 @@ assert(app.includes("view==='guide'&&(authMode!=='sso'||!currentUser||currentUse
 assert(!/\b(?:fetch|setView|refreshClockForm|discardClockForm|clearClockPhoto|loadLeaveForm)\s*\(/.test(guide));
 assert(!guide.includes('/api/'));
 console.log('User Guide: 8 topics, EN/ZH/MS, navigation, quick help isolation and no API writes PASS');
+
+const sidebar=html.slice(html.indexOf('<aside id="sidebar"'),html.indexOf('</aside>'));
+const footer=sidebar.slice(sidebar.indexOf('<div class="sidebar-footer">'));
+assert(sidebar.indexOf('</nav>')<sidebar.indexOf('<div class="sidebar-footer">'));
+assert(footer.indexOf('data-view="guide"')>=0&&footer.indexOf('data-view="guide"')<footer.indexOf('class="sidebar-powered"'));
+assert(footer.includes('src="/techman-logo.webp"')&&footer.includes('Powered by Techman')&&footer.includes('Transform Information(M) Sdn Bhd.'));
+assert.equal((sidebar.match(/data-view="guide"/g)||[]).length,1);
+const footerCss=fs.readFileSync('public/styles.css','utf8'),logoBytes=fs.readFileSync('public/techman-logo.webp');
+assert(footerCss.includes('.sidebar-footer{margin-top:auto;flex:0 0 auto'));
+assert(footerCss.includes('#sidebar{display:flex;flex-direction:column;overflow-y:auto'));
+assert(footerCss.includes('.sidebar-collapsed .sidebar-powered-copy{display:none}'));
+assert.equal(logoBytes.toString('ascii',0,4),'RIFF');assert.equal(logoBytes.toString('ascii',8,12),'WEBP');assert.equal(logoBytes.readUInt32LE(4)+8,logoBytes.length);
+console.log('Sidebar footer: original Techman artwork, bottom alignment, responsive collapse and guide order PASS');
