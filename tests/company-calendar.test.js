@@ -1,0 +1,16 @@
+const assert=require('assert/strict'),fs=require('fs');
+const {calendarRows,yearCalendar,holidayChange}=require('../src/companyCalendar');
+const raw=[['Date','Daynum','Day','PH'],['25/12/2026','5','PH','Christmas'],['27/12/2026','7','SUN'],['28/12/2026','1','WD']];
+assert.equal(calendarRows(raw)[0].day,'PH');assert.equal(calendarRows(raw)[1].day,'SUN');
+assert.equal(yearCalendar(raw,'2027').items.length,0);assert.equal(yearCalendar(raw,'2026').items.length,3);
+assert.equal(yearCalendar(raw,'2026').lastDate,'2026-12-28');
+assert.deepEqual(holidayChange(raw,{date:'2026-12-27',previous:'',holiday:'Replacement holiday'}),{row:3,holiday:'Replacement holiday'});
+assert.deepEqual(holidayChange(raw,{date:'2026-12-25',previous:'Christmas',holiday:''}),{row:2,holiday:''});
+assert.throws(()=>holidayChange(raw,{date:'2026-12-25',previous:'old',holiday:''}),/changed/);
+assert.throws(()=>holidayChange(raw,{date:'2027-01-01',previous:'',holiday:'New Year'}),/not been created/);
+assert.throws(()=>calendarRows([...raw,raw[1]]),/duplicate/);
+assert.throws(()=>calendarRows([['wrong'],...raw.slice(1)]),/columns changed/);
+const s=fs.readFileSync('server.js','utf8'),h=fs.readFileSync('public/index.html','utf8');
+assert(s.includes("sheets.update('DateDim!D'+change.row+':D'+change.row,[change.holiday],'RAW')"));assert(s.includes("cache.delete('datedim')"));
+assert(s.includes("!hrStaff(user,staffRows)"));assert(h.includes('id="hrOpenCalendar"')&&h.includes('id="hrOpenEntitlement"'));
+console.log('HR Settings Calendar: existing date rows, PH-only RAW write, duplicate and stale safeguards PASS');

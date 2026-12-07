@@ -7,6 +7,7 @@ const {itStaff,activeLeaveStaff,leaveTypes,leaveTypeForStaff,validateLeave,attac
 const {hrStaff,yearValue,amount,futureAnnualType,isAdvance,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const {LoginAudit,makeEvent,realAccessAllowed}=require('./src/loginAudit');
+const {yearCalendar,holidayChange}=require('./src/companyCalendar');
 const {visibleLeaveStaff,staffOption,leaveHistory,entitlementReport}=require('./src/leaveReports');
 const { CLOCK_TYPES, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate } = require('./src/attendance');
 
@@ -540,6 +541,27 @@ async function routeApi(req, res, url) {
     const staff=staffRows.find(s=>String(s.Key||'').trim()===staffCode&&String(s.Status||'').trim().toLowerCase()==='active');
     if(!staff)return json(res,404,{error:'Active staff record not found'});
     return json(res,200,buildClockContext({dateYmd:date,time,staff,clockRows:rowsToObjects(rawClock),dateDimRows,assignments:scheduleAssignments,rules:scheduleRules}));
+  }
+
+  // HR Settings Calendar: existing entitlement-management permission; only PH column is editable.
+  if(['/api/hr/calendar','/api/hr/calendar/save'].includes(url.pathname)){
+    const staffRows=rowsToObjects(await sheets.get('Staff!A:AI'));
+    if(AUTH_MODE!=='sso'||!hrStaff(user,staffRows))return json(res,403,{error:'HR Settings is restricted to authorized IT staff during the pilot.'});
+    if(req.method==='GET'&&url.pathname==='/api/hr/calendar'){
+      const year=yearValue(url.searchParams.get('year'));
+      if(!year)return json(res,400,{error:'Select a valid year.'});
+      return json(res,200,{...yearCalendar(await sheets.get('DateDim!A:D'),year),readOnly:!!user.preview});
+    }
+    if(req.method!=='POST'||url.pathname!=='/api/hr/calendar/save')return json(res,405,{error:'Method not allowed.'});
+    if(user.preview)return json(res,403,{error:'Preview is read-only.'});
+    const body=await readJson(req);
+    return await withClockSaveLock('company-calendar-write',async()=>{
+      let change;
+      try{change=holidayChange(await sheets.get('DateDim!A:D'),body)}catch(e){return json(res,409,{error:e.message})}
+      await sheets.update('DateDim!D'+change.row+':D'+change.row,[change.holiday],'RAW');
+      cache.delete('datedim');
+      return json(res,200,{ok:true});
+    });
   }
 
   // IT-only pilot: HR Management is restricted to active IT staff, regardless of web role.

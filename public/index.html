@@ -45,7 +45,7 @@
       <button class="nav-item" data-view="report" title="Report"><span>▥</span><em>Report</em></button>
       <button class="nav-item active" data-view="clock" title="Clock"><span>◷</span><em>Clock</em></button>
       <button class="nav-item hidden" data-view="leave" title="Leave"><span aria-hidden="true">▦</span><em>Leave</em></button>
-      <button class="nav-item hidden" data-view="hr" title="Leave Entitlement"><span aria-hidden="true">▤</span><em>Leave Entitlement</em></button>
+      <button class="nav-item hidden" data-view="hr" title="HR Settings"><span aria-hidden="true">⚙</span><em>HR Settings</em></button>
       <button class="nav-item" data-view="staff" title="Staff"><span class="nav-staff-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M16 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-8 1a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8 1c-2.67 0-8 1.34-8 4v2h14v-2c0-2.66-3.33-4-6-4ZM8 14c-3.11 0-6 1.56-6 4v1h4v-2c0-1.13.58-2.12 1.56-2.94A7.8 7.8 0 0 1 8 14Z"/></svg></span><em>Staff</em></button>
       <button class="nav-item hidden" data-view="loginlog" title="User Login Log"><span aria-hidden="true">◴</span><em>User Login Log</em></button>
     </nav>
@@ -233,8 +233,16 @@
       </form>
     </section>
     <section id="hrView" class="view hidden">
-      <div class="page-hero"><div><div class="page-title-line"><span class="page-icon square-icon">▤</span><h1>Leave Entitlement</h1></div></div></div>
-      <section class="staff-card hr-ent-card">
+      <div class="page-hero"><div><div class="page-title-line"><span class="page-icon square-icon">⚙</span><h1>HR Settings</h1></div><p>Manage company HR configurations</p></div></div>
+      <section id="hrSettingsMenu" class="module-section">
+        <div class="section-title">Settings</div><div class="module-grid">
+          <button type="button" id="hrOpenEntitlement" class="module-card"><span class="module-icon entitlement-report-icon" aria-hidden="true">▤</span><span><strong>Leave Entitlement</strong><small>Manage staff leave allowances</small></span></button>
+          <button type="button" id="hrOpenCalendar" class="module-card"><span class="module-icon leave-report-icon" aria-hidden="true">▦</span><span><strong>Calendar</strong><small>Manage company public holidays</small></span></button>
+        </div>
+      </section>
+      <div id="hrSettingsDetail" class="hidden">
+        <button type="button" id="hrSettingsBack" class="btn outline hr-settings-back">← Back to HR Settings</button>
+      <section id="hrEntitlementPanel" class="staff-card hr-ent-card">
         <div class="table-head"><div><h2>Leave Entitlement</h2><p id="hrMeta" role="status"></p></div><button id="hrAdd" class="btn primary" type="button" disabled>+ Add</button></div>
         <div class="hr-filters">
           <label>Year <input id="hrYear" class="control" type="number" min="1900" max="2199" step="1"></label>
@@ -246,6 +254,13 @@
         <div class="table-wrap"><table><thead id="hrHead"><tr><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="name" aria-label="Sort Staff Name ascending">Staff Name<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="department" aria-label="Sort Department ascending">Department<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="type" aria-label="Sort Leave Type ascending">Leave Type<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="entitlement" aria-label="Sort Entitlement ascending">Entitlement<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="bf" aria-label="Sort BF ascending">BF<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="approved" aria-label="Sort Approved ascending">Approved<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="pending" aria-label="Sort Pending ascending">Pending<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="available" aria-label="Sort Available ascending">Available<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="bfAvailable" aria-label="Sort BF Available ascending">BF Available<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="action" aria-label="Sort Action ascending">Action<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th></tr></thead><tbody id="hrRows"></tbody></table></div>
         <div class="hr-paging"><button id="hrPrev" class="btn outline" type="button">Previous</button><span id="hrPage"></span><button id="hrNext" class="btn outline" type="button">Next</button></div>
       </section>
+      <section id="hrCalendarPanel" class="staff-card hr-ent-card hidden">
+        <div class="table-head"><div><h2>Calendar</h2><p id="companyCalMeta" role="status">Company public holidays</p></div><button type="button" id="companyCalRefresh" class="btn outline">Refresh</button></div>
+        <div class="hr-filters company-cal-filters"><label>Year <input id="companyCalYear" class="control" type="number" min="1900" max="2199" step="1"></label><label>Month <select id="companyCalMonth" class="control"></select></label><button type="button" id="companyCalPrev" class="btn outline" aria-label="Previous month">←</button><button type="button" id="companyCalNext" class="btn outline" aria-label="Next month">→</button></div>
+        <div class="company-cal-layout"><div><div class="company-cal-legend"><span><i class="cal-dot ph"></i>Public Holiday</span><span><i class="cal-dot sun"></i>Sunday</span><span><i class="cal-dot wd"></i>Working Day</span></div><div id="companyCalGrid" class="company-cal-grid" aria-label="Monthly company calendar"></div></div><section class="company-cal-list"><h3>Public Holidays <span id="companyCalCount"></span></h3><p class="leave-hint">Selected year · Click a date to edit</p><div id="companyCalHolidays"></div></section></div>
+        <dialog id="companyCalDialog" class="hr-edit-dialog"><form id="companyCalForm"><h2>Public Holiday</h2><label class="field-label" for="companyCalDate">Date</label><input id="companyCalDate" class="control readonly" type="date" readonly><label class="field-label" for="companyCalName">Holiday Name</label><input id="companyCalName" class="control" maxlength="200" required placeholder="Enter company public holiday"><p id="companyCalMessage" role="status" class="leave-hint"></p><div class="hr-paging"><button type="button" id="companyCalRemove" class="btn outline">Remove PH</button><button type="button" id="companyCalCancel" class="btn outline">Cancel</button><button type="submit" id="companyCalSave" class="btn primary">Save</button></div></form></dialog>
+      </section>
+      </div>
       <dialog id="hrEditDialog" class="hr-edit-dialog"><form id="hrEditForm">
         <h2>Leave Entitlement</h2>
         <label class="field-label" for="hrEditStaff">Staff *</label><select id="hrEditStaff" class="control" required></select>

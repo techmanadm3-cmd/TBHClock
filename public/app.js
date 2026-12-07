@@ -770,7 +770,7 @@ function setView(view){
   $('#quickGuideBtn').classList.toggle('hidden',authMode!=='sso'||!currentUser||currentUser.public||!['clock','leave'].includes(view));
   $('#quickGuideBtn').dataset.guideMode=view==='clock'?'clock':'leave';
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
-  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'Leave Entitlement',loginlog:'User Login Log',guide:'User Guide'};
+  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'HR Settings',loginlog:'User Login Log',guide:'User Guide'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
   renderHeaderEmail();
   closeMenu();
@@ -783,8 +783,78 @@ function setView(view){
   if(view==='approval')loadApprovals();
   if(view==='guide')window.TBHUserGuide?.render();
   if(view==='leave')loadLeaveForm();
-  if(view==='hr'){if(!$('#hrYear').value)$('#hrYear').value=todayMY().slice(0,4);loadHR()}
+  if(view==='hr')openHRSettings('menu');
+  else {++companyCalSeq;if($('#companyCalDialog').open)$('#companyCalDialog').close()}
   if(view==='loginlog'){if(!$('#auditDate').value)$('#auditDate').value=todayMY();loadLoginLog(1)}
+}
+let companyCalData=null,companyCalSeq=0,companyCalSaving=false,companyCalSelected=null,hrSettingsPanel='menu';
+const companyMonths=['January','February','March','April','May','June','July','August','September','October','November','December'];
+function openHRSettings(panel){
+  if(!currentUser?.canUseHR)return;
+  hrSettingsPanel=panel;++companyCalSeq;
+  $('#hrSettingsMenu').classList.toggle('hidden',panel!=='menu');
+  $('#hrSettingsDetail').classList.toggle('hidden',panel==='menu');
+  $('#hrEntitlementPanel').classList.toggle('hidden',panel!=='entitlement');
+  $('#hrCalendarPanel').classList.toggle('hidden',panel!=='calendar');
+  if(panel==='entitlement'){if(!$('#hrYear').value)$('#hrYear').value=todayMY().slice(0,4);loadHR()}
+  if(panel==='calendar'){
+    if(!$('#companyCalYear').value){const today=todayMY();$('#companyCalYear').value=today.slice(0,4);$('#companyCalMonth').value=String(Number(today.slice(5,7)))}
+    loadCompanyCalendar();
+  }
+}
+function renderCompanyCalendar(){
+  const year=Number($('#companyCalYear').value),month=Number($('#companyCalMonth').value);
+  const items=companyCalData?.items||[],dates=new Map(items.map(r=>[r.date,r]));
+  if(!Number.isInteger(year)||year<1900||year>2199||month<1||month>12){$('#companyCalGrid').innerHTML='';return}
+  const start=(new Date(Date.UTC(year,month-1,1)).getUTCDay()+6)%7,days=new Date(Date.UTC(year,month,0)).getUTCDate();
+  let html=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<div class="company-cal-weekday">'+d+'</div>').join('');
+  html+='<div class="company-cal-blank"></div>'.repeat(start);
+  for(let d=1;d<=days;d++){
+    const date=String(year)+'-'+String(month).padStart(2,'0')+'-'+String(d).padStart(2,'0'),r=dates.get(date);
+    html+='<button type="button" class="company-cal-day '+(r?r.day.toLowerCase():'missing')+(date===todayMY()?' today':'')+'" '+(r?'data-cal-date="'+date+'"':'disabled')+' aria-label="'+esc(date+(r?.holiday?' '+r.holiday:''))+'"><strong>'+d+'</strong>'+(r?.holiday?'<small>'+esc(r.holiday)+'</small>':'')+'</button>';
+  }
+  $('#companyCalGrid').innerHTML=html;
+  const holidays=items.filter(r=>r.holiday);
+  $('#companyCalCount').textContent='('+holidays.length+')';
+  $('#companyCalHolidays').innerHTML=holidays.map(r=>'<button type="button" class="company-holiday-row" data-cal-date="'+r.date+'"><strong>'+esc(r.date.split('-').reverse().join('/'))+'</strong><span>'+esc(r.holiday)+'</span></button>').join('')||'<p class="leave-hint">No company public holidays recorded for this year.</p>';
+}
+async function loadCompanyCalendar(){
+  if(hrSettingsPanel!=='calendar'||!currentUser?.canUseHR)return;
+  const seq=++companyCalSeq,year=$('#companyCalYear').value;
+  companyCalData=null;renderCompanyCalendar();$('#companyCalMeta').textContent='Loading...';
+  try{
+    const data=await api('/api/hr/calendar?year='+encodeURIComponent(year));
+    if(seq!==companyCalSeq||hrSettingsPanel!=='calendar')return;
+    companyCalData=data;renderCompanyCalendar();
+    const coverage=data.items.length;
+    $('#companyCalMeta').textContent=(coverage?coverage+' calendar dates · '+data.items.filter(r=>r.holiday).length+' company public holidays':'No DateDim dates for '+year+' — contact IT to extend the calendar.')+(data.readOnly?' · Preview is read-only':'')+' · Source: '+(data.firstDate||'—')+' to '+(data.lastDate||'—');
+  }catch(e){if(seq===companyCalSeq)$('#companyCalMeta').textContent=e.message}
+}
+function changeCompanyMonth(delta){
+  const d=new Date(Date.UTC(Number($('#companyCalYear').value),Number($('#companyCalMonth').value)-1+delta,1));
+  const y=String(d.getUTCFullYear());if(Number(y)<1900||Number(y)>2199)return;
+  const changed=y!==$('#companyCalYear').value;$('#companyCalYear').value=y;$('#companyCalMonth').value=String(d.getUTCMonth()+1);
+  if(changed)loadCompanyCalendar();else renderCompanyCalendar();
+}
+function openCompanyDate(date){
+  const r=companyCalData?.items.find(x=>x.date===date);if(!r||companyCalSaving||!currentUser?.canUseHR)return;
+  companyCalSelected=r;$('#companyCalDate').value=r.date;$('#companyCalName').value=r.holiday;
+  const readonly=!!companyCalData.readOnly||!!currentUser.preview;
+  $('#companyCalName').readOnly=readonly;$('#companyCalSave').disabled=readonly;$('#companyCalRemove').disabled=readonly||!r.holiday;
+  $('#companyCalMessage').textContent=readonly?'Preview is read-only.':'Saving sets a company PH; removing it restores the original weekday/Sunday formula.';
+  $('#companyCalDialog').showModal();
+}
+async function saveCompanyHoliday(remove=false){
+  if(companyCalSaving||!companyCalSelected||!currentUser?.canUseHR||currentUser.preview||companyCalData?.readOnly)return;
+  const holiday=remove?'':$('#companyCalName').value.trim();
+  if(!remove&&!holiday){$('#companyCalMessage').textContent='Enter a holiday name.';return}
+  if(remove&&!window.confirm('Remove this company public holiday?'))return;
+  companyCalSaving=true;for(const id of ['companyCalSave','companyCalRemove','companyCalCancel'])$('#'+id).disabled=true;
+  try{
+    await api('/api/hr/calendar/save',{method:'POST',body:JSON.stringify({date:companyCalSelected.date,previous:companyCalSelected.holiday,holiday})});
+    $('#companyCalDialog').close();toast(remove?'Public holiday removed':'Public holiday saved');await loadCompanyCalendar();
+  }catch(e){$('#companyCalMessage').textContent=e.message}
+  finally{companyCalSaving=false;$('#companyCalCancel').disabled=false;$('#companyCalSave').disabled=false;$('#companyCalRemove').disabled=!companyCalSelected?.holiday}
 }
 let auditPage=1,auditSeq=0,auditRows=[];
 async function loadLoginLog(page=1){
@@ -1757,6 +1827,13 @@ $('#hrYear').onchange=loadHR;$('#hrRefresh').onclick=loadHR;
 $('#hrDept').onchange=()=>{hrPage=0;updateHRStaffFilter();renderHR()};$('#hrStaffFilter').onchange=()=>{hrPage=0;renderHR()};$('#hrSearch').oninput=()=>{hrPage=0;renderHR()};
 $('#hrHead').onclick=e=>{const b=e.target.closest('[data-hr-sort]');if(!b)return;const key=b.dataset.hrSort;hrSortDir=hrSortKey===key&&hrSortDir==='asc'?'desc':'asc';hrSortKey=key;hrPage=0;renderHR()};
 $('#hrPrev').onclick=()=>{hrPage--;renderHR()};$('#hrNext').onclick=()=>{hrPage++;renderHR()};
+$('#hrOpenEntitlement').onclick=()=>openHRSettings('entitlement');$('#hrOpenCalendar').onclick=()=>openHRSettings('calendar');$('#hrSettingsBack').onclick=()=>openHRSettings('menu');
+$('#companyCalMonth').innerHTML=companyMonths.map((m,i)=>'<option value="'+(i+1)+'">'+m+'</option>').join('');
+$('#companyCalYear').onchange=loadCompanyCalendar;$('#companyCalMonth').onchange=renderCompanyCalendar;$('#companyCalRefresh').onclick=loadCompanyCalendar;
+$('#companyCalPrev').onclick=()=>changeCompanyMonth(-1);$('#companyCalNext').onclick=()=>changeCompanyMonth(1);
+for(const id of ['companyCalGrid','companyCalHolidays'])$('#'+id).onclick=e=>{const b=e.target.closest('[data-cal-date]');if(b)openCompanyDate(b.dataset.calDate)};
+$('#companyCalForm').onsubmit=e=>{e.preventDefault();saveCompanyHoliday(false)};$('#companyCalRemove').onclick=()=>saveCompanyHoliday(true);
+$('#companyCalCancel').onclick=()=>{if(!companyCalSaving)$('#companyCalDialog').close()};$('#companyCalDialog').addEventListener('cancel',e=>{if(companyCalSaving)e.preventDefault()});
 $('#hrAdd').onclick=()=>openHREdit();$('#hrRows').onclick=e=>{const b=e.target.closest('[data-hr-id]');if(b)openHREdit(b.dataset.hrId,b.dataset.hrType)};
 $('#hrEditStaff').onchange=()=>updateHREditTypes();$('#hrEditType').onchange=fillHREdit;$('#hrEditForm').onsubmit=saveHR;
 $('#hrEditCancel').onclick=()=>{if(!hrSaving)$('#hrEditDialog').close()};$('#hrEditDialog').addEventListener('cancel',e=>{if(hrSaving)e.preventDefault()});
