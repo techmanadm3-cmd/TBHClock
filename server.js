@@ -546,7 +546,7 @@ async function routeApi(req, res, url) {
   // HR Settings Calendar: existing entitlement-management permission; only PH column is editable.
   if(['/api/hr/calendar','/api/hr/calendar/save'].includes(url.pathname)){
     const staffRows=rowsToObjects(await sheets.get('Staff!A:AI'));
-    if(AUTH_MODE!=='sso'||!hrStaff(user,staffRows))return json(res,403,{error:'HR Settings is restricted to authorized IT staff during the pilot.'});
+    if(AUTH_MODE!=='sso'||!hrStaff(user,staffRows))return json(res,403,{error:'HR Settings is available only to active HR and IT staff.'});
     if(req.method==='GET'&&url.pathname==='/api/hr/calendar'){
       const year=yearValue(url.searchParams.get('year'));
       if(!year)return json(res,400,{error:'Select a valid year.'});
@@ -564,10 +564,10 @@ async function routeApi(req, res, url) {
     });
   }
 
-  // IT-only pilot: HR Management is restricted to active IT staff, regardless of web role.
+  // HR Settings is restricted to active HR and IT staff, regardless of web role.
   if(url.pathname==='/api/hr/entitlements'||url.pathname==='/api/hr/entitlements/save'){
     const staffRows=rowsToObjects(await sheets.get('Staff!A:AI'));
-    if(AUTH_MODE!=='sso'||!hrStaff(user,staffRows))return json(res,403,{error:'HR Management is available only to IT staff.'});
+    if(AUTH_MODE!=='sso'||!hrStaff(user,staffRows))return json(res,403,{error:'HR Settings is available only to active HR and IT staff.'});
     const types=leaveTypes(rowsToObjects(await sheets.get("'Leave Type'!A:C"))).filter(t=>t.entitlementRequired);
     if(req.method==='GET'&&url.pathname==='/api/hr/entitlements'){
       const year=yearValue(url.searchParams.get('year'));

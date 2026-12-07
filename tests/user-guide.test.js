@@ -46,3 +46,7 @@ assert(footer.includes('alt="Techman" width="64" height="64"'));
 assert(footerCss.includes('.sidebar-techman-logo{width:64px;height:64px;aspect-ratio:1/1;object-fit:contain'));
 assert(footerCss.includes('.sidebar-collapsed .sidebar-techman-logo{width:60px;height:60px'));
 console.log('Techman logo: square display, preserved artwork proportions, expanded and collapsed sidebar PASS');
+
+assert(footer.indexOf('data-view="loginlog"')>=0&&footer.indexOf('data-view="loginlog"')<footer.indexOf('data-view="guide"'));
+assert.equal((sidebar.match(/data-view="loginlog"/g)||[]).length,1);
+console.log('User Login Log and User Guide share anchored sidebar footer PASS');
