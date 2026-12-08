@@ -1,5 +1,5 @@
 const assert=require('assert/strict'),fs=require('fs');
-const {itStaff,activeLeaveStaff,leaveTypes,leaveLevel,workingLeaveDays,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS}=require('../src/leave');
+const {itStaff,activeLeaveStaff,leaveTypes,leaveLevel,workingLeaveDays,isCalendarLeave,countLeaveDays,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS}=require('../src/leave');
 const staff={Key:'IT1',Status:'Active',Department1:'IT','Staff Name':'IT Staff','Join Date':'01/01/2025'};
 const user={staffCode:'IT1',email:'it@example.test',permission:'STAFF'};
 assert.equal(itStaff(user,[staff]),staff);
@@ -135,3 +135,39 @@ assert(a.includes("$('#leaveEnd').onchange=refreshLeaveCalendar;"));
 assert(a.includes('!leaveCalendarLoading&&!leaveCalendarError'));
 assert(require('../src/preview')&&fs.readFileSync('src/preview.js','utf8').includes("'/api/leave/calendar'"));
 console.log('Live calendar: actual DateDim New Year 2027 format, cross-year PH excluded, fresh form and date-change refresh guards PASS');
+
+
+const calendarTypes=leaveTypes([
+ {'Leave Type':'Hospitalization Leave 住院假',Document:'Y',Entitlement:'Y'},
+ {'Leave Type':'Maternity Leave 产假',Document:'Y',Entitlement:'Y'},
+ {'Leave Type':'Paternity Leave 陪产假',Document:'Y',Entitlement:'Y'}
+]);
+for(const t of calendarTypes){
+ const member={...staff,Gender:t.name.startsWith('Paternity')?'MALE':'FEMALE'};
+ const attachment='data:application/pdf;base64,'+Buffer.from('%PDF-1.4').toString('base64');
+ const req={...body,type:t.name,start:'2026-12-11',end:'2026-12-14',days:4,attachments:[attachment]};
+ assert.equal(isCalendarLeave(t.name),true);
+ assert.equal(countLeaveDays(t.name,req.start,req.end,ph),4);
+ assert.equal(ui.countLeaveDays(t.name,req.start,req.end,['2026-12-14','2026-12-13']),4);
+ const result=validateLeave(req,member,calendarTypes,asOf,ph);
+ assert.equal(result.days,4);
+ assert.equal(leaveRow(result,member,user,[],asOf,ph)[7],4);
+ assert.throws(()=>validateLeave({...req,days:2},member,calendarTypes,asOf,ph),/match the selected dates/);
+ assert.equal(validateLeave({...req,start:'2026-12-12',end:'2026-12-13',days:2},member,calendarTypes,asOf,ph).days,2);
+ assert.equal(validateLeave({...req,start:'2026-12-14',end:'2026-12-14',days:1},member,calendarTypes,asOf,ph).days,1);
+ assert.equal(validateLeave({...req,start:'2026-12-13',end:'2026-12-13',portion:'Half Day',days:.5},member,calendarTypes,asOf,ph).days,.5);
+ assert.equal(countLeaveDays(t.name,'2026-12-31','2027-01-04',crossYearDims),5);
+ assert.equal(ui.countLeaveDays(t.name,'2026-12-31','2027-01-04',excluded),5);
+ const {checkBalance}=require('../src/entitlement');
+ const allowance=[{year:'2026',name:member['Staff Name'],staffId:member.Key,type:t.name,entitlement:4,bf:0}];
+ assert.doesNotThrow(()=>checkBalance(result,t,allowance,[],member,[member],'2026'));
+ assert.throws(()=>checkBalance(result,t,[{...allowance[0],entitlement:3}],[],member,[member],'2026'),/Insufficient leave balance/);
+}
+for(const type of ['Annual Leave 年假','Sick Leave 病假','Compassionate Leave 丧假','Marriage Leave 婚假','Unpaid Leave 无薪假','Advance Leave 预支年假']){
+ assert.equal(isCalendarLeave(type),false);
+ assert.equal(countLeaveDays(type,'2026-12-11','2026-12-14',ph),1);
+ assert.equal(ui.countLeaveDays(type,'2026-12-11','2026-12-14',['2026-12-14','2026-12-13']),1);
+}
+assert(a.includes("const span=valid?countLeaveDays(type,a,b,leaveFormData?.nonWorkingDates||[]):0;"));
+assert(/function updateLeaveDocument\(\)\{[\s\S]*?updateLeaveDays\(\);\s*\}/.test(a));
+console.log('Calendar leave: three types, weekend and PH inclusive, stored Day, balance enforcement, client parity PASS');

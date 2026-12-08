@@ -1082,6 +1082,12 @@ function countLeaveWorkingDays(a,b,nonWorkingDates=[]){
   }
   return count;
 }
+function isCalendarLeave(type){return /^(Hospitalization Leave|Maternity Leave|Paternity Leave)(?:\s|$)/i.test(String(type||'').trim())}
+function countLeaveDays(type,a,b,nonWorkingDates=[]){
+  if(!isCalendarLeave(type))return countLeaveWorkingDays(a,b,nonWorkingDates);
+  const start=Date.parse(a+'T00:00:00Z'),end=Date.parse(b+'T00:00:00Z');
+  return Number.isFinite(start)&&Number.isFinite(end)&&end>=start?(end-start)/86400000+1:0;
+}
 function calculateLeaveLevel(a,todayDate,nonWorkingDates=[]){
   const today=Date.parse(todayDate+'T00:00:00Z'),start=Date.parse(a+'T00:00:00Z');
   const holidays=new Set(nonWorkingDates);
@@ -1100,10 +1106,11 @@ function updateLeaveDays(){
   const b=$('#leaveEnd').value;
   $('#leaveEnd').min=a;
   const valid=!!a&&!!b&&b>=a;
-  const span=valid?countLeaveWorkingDays(a,b,leaveFormData?.nonWorkingDates||[]):0;
+  const type=$('#leaveType').value,calendarDays=isCalendarLeave(type);
+  const span=valid?countLeaveDays(type,a,b,leaveFormData?.nonWorkingDates||[]):0;
   $('#leaveDays').max=span>0?span:'';
   $('#leaveDays').value=valid?(span>0?(half?0.5:span):0):'';
-  $('#leaveDayHint').textContent=leaveCalendarLoading?'Checking company public holidays...':leaveCalendarError|| (valid&&span===0?'No working days in the selected dates. Leave cannot be applied.':'Automatically calculated: Monday–Friday only, excluding company public holidays.');
+  $('#leaveDayHint').textContent=leaveCalendarLoading?'Checking company public holidays...':leaveCalendarError|| (calendarDays?'Automatically calculated: calendar days, including weekends and company public holidays.':valid&&span===0?'No working days in the selected dates. Leave cannot be applied.':'Automatically calculated: Monday–Friday only, excluding company public holidays.');
   if(leaveCalendarLoading||leaveCalendarError){$('#leaveDays').value='';$('#leaveLevel').value=''}
   refreshLeaveBalance();
 }
@@ -1129,7 +1136,7 @@ function updateLeaveDocument(){
   const required=!!leaveFormData?.types.find(t=>t.name===$('#leaveType').value)?.documentRequired;
   $('#leaveDocumentStar').classList.toggle('hidden',!required);
   $('#leaveAttachment1').required=required;
-  refreshLeaveBalance();
+  updateLeaveDays();
 }
 async function loadLeaveForm(){
   if(leaveSaving||!currentUser?.canUseLeave)return;
