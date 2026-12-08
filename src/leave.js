@@ -28,7 +28,7 @@ function leaveLevel(start,now=new Date(),dateDimRows=[]){
   const dims=new Map(dateDimRows.map(r=>[normalizeDate(r.Date),r]));
   let working=0;
   for(let d=shiftYmd(today,1);d<=date;d=shiftYmd(d,1)){
-    if(!isWeekend(d)&&!isExplicitNonWorkingDay(dims.get(d))&&++working>3)return 'Normal';
+    if(!isWeekend(d)&&!isExplicitNonWorkingDay(dims.get(d))&&++working>=3)return 'Normal';
   }
   return 'Emergency';
 }

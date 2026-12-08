@@ -59,12 +59,19 @@ assert.equal(validateLeave({...body,start:'2026-12-07',end:'2026-12-09',days:3},
 assert(h.includes('id="leaveDays" class="control readonly" type="number" min="0.5" step="0.5" readonly'));
 
 const asOf=new Date('2026-12-08T01:00:00Z');
-assert.equal(leaveLevel('2026-12-08',asOf),'Emergency');assert.equal(leaveLevel('2026-12-11',asOf),'Emergency');assert.equal(leaveLevel('2026-12-14',asOf),'Normal');assert.equal(leaveLevel('2026-12-07',asOf),'Emergency');
-assert.equal(leaveLevel('2026-12-11',new Date('2026-12-07T16:00:00Z')),'Emergency');assert.equal(leaveLevel('2026-12-14',asOf,[{Date:'10/12/2026',Day:'PH',PH:'Company holiday'}]),'Emergency');
+assert.equal(leaveLevel('2026-12-08',asOf),'Emergency');assert.equal(leaveLevel('2026-12-11',asOf),'Normal');assert.equal(leaveLevel('2026-12-14',asOf),'Normal');assert.equal(leaveLevel('2026-12-07',asOf),'Emergency');
+assert.equal(leaveLevel('2026-12-11',new Date('2026-12-07T16:00:00Z')),'Normal');
+assert.equal(leaveLevel('2026-12-10',asOf),'Emergency');
+assert.equal(leaveLevel('2026-12-12',asOf),'Normal');assert.equal(leaveLevel('2026-12-13',asOf),'Normal');
+const noticePH=[{Date:'10/12/2026',Day:'PH',PH:'Company holiday'}];
+assert.equal(leaveLevel('2026-12-11',asOf,noticePH),'Emergency');
+assert.equal(leaveLevel('2026-12-14',asOf,noticePH),'Normal');
+assert.equal(validateLeave({...body,start:'2026-12-11',end:'2026-12-11',days:1,level:'Emergency'},staff,types,asOf).level,'Normal');
+assert.equal(leaveRow(validateLeave({...body,start:'2026-12-11',end:'2026-12-11',days:1},staff,types,asOf),staff,user,[],asOf)[5],'Normal');
 assert.equal(validateLeave({...body,level:'Normal'},staff,types,asOf).level,'Emergency');
 assert.equal(leaveRow({...v,level:'Normal'},staff,user,[],asOf)[5],'Emergency');
 assert(h.includes('id="leaveLevel" class="control readonly" readonly'));
-console.log('Automatic leave level: Malaysia calendar dates, inclusive working day 3, past dates, server enforcement PASS');
+console.log('Automatic leave level: Malaysia calendar dates, 3 working days is Normal, past dates, server enforcement PASS');
 
 const {unpaidEligibility,checkUnpaid}=require('../src/entitlement');
 const annual=available=>({type:'Annual Leave 年假',configured:true,available,bfAvailable:0});
@@ -98,6 +105,11 @@ assert.throws(()=>validateLeave({...body,start:'2026-12-12',end:'2026-12-13',day
 assert.equal(leaveRow(validateLeave(weekendSpan,staff,types,asOf),staff,user,[],asOf)[7],2);
 const vm=require('vm'),ui=vm.createContext({});
 vm.runInContext(a.slice(a.indexOf('function countLeaveWorkingDays('),a.indexOf('function updateLeaveDays(){')),ui);
+for(const date of ['2026-12-07','2026-12-08','2026-12-09','2026-12-10','2026-12-11','2026-12-12','2026-12-13','2026-12-14']){
+  assert.equal(ui.calculateLeaveLevel(date,'2026-12-08',[]),leaveLevel(date,asOf));
+  assert.equal(ui.calculateLeaveLevel(date,'2026-12-08',['2026-12-10']),leaveLevel(date,asOf,noticePH));
+}
+assert.equal(ui.calculateLeaveLevel('','2026-12-08',[]),'');
 for(const [from,to,dates,dims] of [
  ['2026-12-11','2026-12-14',[],[]],['2026-12-11','2026-12-14',['2026-12-14','2026-12-13'],ph],
  ['2026-12-12','2026-12-13',[],[]],['2026-12-14','2026-12-14',['2026-12-14'],ph],

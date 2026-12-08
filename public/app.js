@@ -1082,15 +1082,18 @@ function countLeaveWorkingDays(a,b,nonWorkingDates=[]){
   }
   return count;
 }
-function updateLeaveDays(){
-  const a=$('#leaveStart').value;
-  const today=Date.parse(todayMY()+'T00:00:00Z'),start=Date.parse(a+'T00:00:00Z');
-  const holidays=new Set(leaveFormData?.nonWorkingDates||[]);
+function calculateLeaveLevel(a,todayDate,nonWorkingDates=[]){
+  const today=Date.parse(todayDate+'T00:00:00Z'),start=Date.parse(a+'T00:00:00Z');
+  const holidays=new Set(nonWorkingDates);
   let working=0;
-  for(let t=today+86400000;Number.isFinite(start)&&t<=start&&working<=3;t+=86400000){
+  for(let t=today+86400000;Number.isFinite(start)&&t<=start&&working<3;t+=86400000){
     const d=new Date(t);if(![0,6].includes(d.getUTCDay())&&!holidays.has(d.toISOString().slice(0,10)))working++;
   }
-  $('#leaveLevel').value=Number.isFinite(start)?(working<=3?'Emergency':'Normal'):'';
+  return Number.isFinite(start)?(working<3?'Emergency':'Normal'):'';
+}
+function updateLeaveDays(){
+  const a=$('#leaveStart').value;
+  $('#leaveLevel').value=calculateLeaveLevel(a,todayMY(),leaveFormData?.nonWorkingDates||[]);
   const half=$('#leavePortion').value==='Half Day';
   if(half&&a)$('#leaveEnd').value=a;
   $('#leaveEnd').disabled=half;
