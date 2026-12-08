@@ -1,5 +1,5 @@
 const assert=require('assert/strict'),fs=require('fs');
-const {itStaff,activeLeaveStaff,leaveTypes,leaveLevel,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS}=require('../src/leave');
+const {itStaff,activeLeaveStaff,leaveTypes,leaveLevel,workingLeaveDays,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS}=require('../src/leave');
 const staff={Key:'IT1',Status:'Active',Department1:'IT','Staff Name':'IT Staff','Join Date':'01/01/2025'};
 const user={staffCode:'IT1',email:'it@example.test',permission:'STAFF'};
 assert.equal(itStaff(user,[staff]),staff);
@@ -81,3 +81,29 @@ assert.throws(()=>checkUnpaid(unpaid,[annualType],[{...zero[0],entitlement:1}],[
 assert.throws(()=>checkUnpaid({...unpaid,broughtForward:'Y'},[annualType],zero,[],staff,[staff]),/cannot use BF/);
 assert.throws(()=>checkUnpaid(unpaid,[annualType],[],[],staff,[staff]),/configured/);
 console.log('Unpaid Leave: verified exhausted Annual Leave and BF, server-side gate PASS');
+
+const weekendSpan={...body,start:'2026-12-11',end:'2026-12-14',days:2};
+const ph=[{Date:'14/12/2026',Day:'PH',PH:'Test PH'},{Date:'13/12/2026',Day:'PH',PH:'Sunday PH'}];
+assert.equal(workingLeaveDays(weekendSpan.start,weekendSpan.end),2);
+assert.equal(workingLeaveDays(weekendSpan.start,weekendSpan.end,ph),1);
+assert.equal(workingLeaveDays('2026-12-11','2026-12-24'),10);
+assert.equal(validateLeave(weekendSpan,staff,types,asOf).days,2);
+assert.equal(validateLeave({...weekendSpan,days:1},staff,types,asOf,ph).days,1);
+assert.throws(()=>validateLeave({...weekendSpan,days:4},staff,types,asOf),/match the selected dates/);
+for(const portion of ['Full Day','Half Day']){
+  assert.throws(()=>validateLeave({...body,start:'2026-12-12',end:'2026-12-12',portion,days:portion==='Half Day'?.5:1},staff,types,asOf),/at least one working day/);
+  assert.throws(()=>validateLeave({...body,start:'2026-12-14',end:'2026-12-14',portion,days:portion==='Half Day'?.5:1},staff,types,asOf,ph),/at least one working day/);
+}
+assert.throws(()=>validateLeave({...body,start:'2026-12-12',end:'2026-12-13',days:0},staff,types,asOf),/at least one working day/);
+assert.equal(leaveRow(validateLeave(weekendSpan,staff,types,asOf),staff,user,[],asOf)[7],2);
+const vm=require('vm'),ui=vm.createContext({});
+vm.runInContext(a.slice(a.indexOf('function countLeaveWorkingDays('),a.indexOf('function updateLeaveDays(){')),ui);
+for(const [from,to,dates,dims] of [
+ ['2026-12-11','2026-12-14',[],[]],['2026-12-11','2026-12-14',['2026-12-14','2026-12-13'],ph],
+ ['2026-12-12','2026-12-13',[],[]],['2026-12-14','2026-12-14',['2026-12-14'],ph],
+ ['2026-12-11','2026-12-24',['2026-12-14'],ph],['2026-12-31','2027-01-04',[],[]]
+])assert.equal(ui.countLeaveWorkingDays(from,to,dates),workingLeaveDays(from,to,dims));
+assert(s.includes('validateLeave(body,staff,types,new Date(),initialDims)'));
+assert(s.includes('validateLeave(body,freshSelf,freshTypes,submittedAt,freshDims)'));
+assert(h.includes('id="leaveDayHint"'));
+console.log('Working leave days: Fri–Mon = 2, PH exclusion, zero-day rejection, frontend/backend parity PASS');

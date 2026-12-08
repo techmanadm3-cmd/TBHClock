@@ -32,6 +32,16 @@ function leaveLevel(start,now=new Date(),dateDimRows=[]){
   }
   return 'Emergency';
 }
+function workingLeaveDays(start,end,dateDimRows=[]){
+  const a=normalizeDate(start),b=normalizeDate(end);
+  if(!a||!b||b<a)return 0;
+  const dims=new Map(dateDimRows.map(r=>[normalizeDate(r.Date),r]));
+  const span=dateSerial(b)-dateSerial(a)+1;
+  let count=Math.floor(span/7)*5;
+  for(let i=0;i<span%7;i++)if(!isWeekend(shiftYmd(a,i)))count++;
+  for(const [d,r] of dims)if(d&&d>=a&&d<=b&&!isWeekend(d)&&isExplicitNonWorkingDay(r))count--;
+  return count;
+}
 function validateLeave(body,staff,types,now=new Date(),dateDimRows=[]){
   if(!body||typeof body!=='object')throw Error('Invalid leave request.');
   const type=types.find(t=>t.name===body.type);
@@ -40,11 +50,12 @@ function validateLeave(body,staff,types,now=new Date(),dateDimRows=[]){
   if(!start||!end||end<start)throw Error('Select a valid Start and End Date.');
   const join=normalizeDate(staff['Join Date']);
   if(join&&start<join)throw Error('Leave cannot start before your Join Date.');
-  const span=dateSerial(end)-dateSerial(start)+1;
+  const span=workingLeaveDays(start,end,dateDimRows);
   const portion=body.portion;
   if(!['Full Day','Half Day'].includes(portion))throw Error('Select Full or Half Day.');
   const level=leaveLevel(start,now,dateDimRows);
   if(portion==='Half Day'&&start!==end)throw Error('Half Day must be 0.5 day on one date.');
+  if(span<=0)throw Error('Leave must include at least one working day. Rest days and company public holidays cannot be taken as leave.');
   const days=portion==='Half Day'?0.5:span;
   if(body.days!==days)throw Error('Leave Days must match the selected dates and Full/Half Day.');
   const reason=str(body.reason);
@@ -70,4 +81,4 @@ function leaveRow(v,staff,user,files,now=new Date(),dateDimRows=[]){
   return [v.id,dateSerial(my.date),v.type,dateSerial(v.start),dateSerial(v.end),leaveLevel(v.start,now,dateDimRows),v.portion,v.days,v.reason,files[0]||'',files[1]||'','Pending','','',str(staff.Key),'',v.broughtForward,'','','',str(user.email),timestamp,str(staff['Staff Name']),''];
 }
 function validHeaders(row){return LEAVE_HEADERS.every((h,i)=>str(row?.[i])===h)}
-module.exports={itStaff,activeLeaveStaff,leaveTypes,leaveTypeForStaff,leaveLevel,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS};
+module.exports={itStaff,activeLeaveStaff,leaveTypes,leaveTypeForStaff,leaveLevel,workingLeaveDays,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS};

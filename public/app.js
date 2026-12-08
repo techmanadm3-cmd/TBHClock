@@ -1030,6 +1030,18 @@ async function saveHR(e){
   }catch(e){$('#hrEditMessage').textContent=e.message}
   finally{hrSaving=false;$('#hrEditSave').disabled=false;$('#hrEditCancel').disabled=false}
 }
+function countLeaveWorkingDays(a,b,nonWorkingDates=[]){
+  const start=Date.parse(a+'T00:00:00Z'),end=Date.parse(b+'T00:00:00Z');
+  if(!Number.isFinite(start)||!Number.isFinite(end)||end<start)return 0;
+  const span=(end-start)/86400000+1;
+  let count=Math.floor(span/7)*5;
+  for(let i=0;i<span%7;i++)if(![0,6].includes(new Date(start+i*86400000).getUTCDay()))count++;
+  for(const date of new Set(nonWorkingDates)){
+    const t=Date.parse(date+'T00:00:00Z');
+    if(t>=start&&t<=end&&![0,6].includes(new Date(t).getUTCDay()))count--;
+  }
+  return count;
+}
 function updateLeaveDays(){
   const a=$('#leaveStart').value;
   const today=Date.parse(todayMY()+'T00:00:00Z'),start=Date.parse(a+'T00:00:00Z');
@@ -1044,9 +1056,11 @@ function updateLeaveDays(){
   $('#leaveEnd').disabled=half;
   const b=$('#leaveEnd').value;
   $('#leaveEnd').min=a;
-  const span=(Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000+1;
-  $('#leaveDays').max=Number.isFinite(span)&&span>0?span:'';
-  $('#leaveDays').value=span>0?(half?0.5:span):'';
+  const valid=!!a&&!!b&&b>=a;
+  const span=valid?countLeaveWorkingDays(a,b,leaveFormData?.nonWorkingDates||[]):0;
+  $('#leaveDays').max=span>0?span:'';
+  $('#leaveDays').value=valid?(span>0?(half?0.5:span):0):'';
+  $('#leaveDayHint').textContent=valid&&span===0?'No working days in the selected dates. Leave cannot be applied.':'Automatically calculated: Monday–Friday only, excluding company public holidays.';
   refreshLeaveBalance();
 }
 function updateLeaveDocument(){

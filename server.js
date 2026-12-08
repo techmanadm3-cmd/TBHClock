@@ -650,7 +650,8 @@ async function routeApi(req, res, url) {
     if(user.preview)return json(res,403,{error:'Preview is read-only.'});
     const body=await readJson(req);
     let v,attachments;
-    try{v=validateLeave(body,staff,types);attachments=body.attachments.map(a=>a===null?null:attachmentBytes(a))}
+    const initialDims=rowsToObjects(await sheets.get('DateDim!A:D'));
+    try{v=validateLeave(body,staff,types,new Date(),initialDims);attachments=body.attachments.map(a=>a===null?null:attachmentBytes(a))}
     catch(e){return json(res,400,{error:e.message})}
     return await withClockSaveLock('leave-submit',async()=>{
       const rows=await sheets.get("'Leave Request'!A:X");
