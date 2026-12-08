@@ -88,20 +88,21 @@ class ActivityAudit{
       return r.rows[0]?.ok===true;
     }catch{return false}
   }
-  async list({day,module='',action='',staffId='',search='',result='',page=1}){
+  async list({day,module='',action='',staffId='',search='',result='',page=1,scopeIds=[]}){
     if(!this.enabled)throw Error('Activity log database is not configured.');
     if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day+'T00:00:00Z'))||new Date(day+'T00:00:00Z').toISOString().slice(0,10)!==day)throw Error('Select a valid date.');
     if(module&&!MODULES.includes(module)||action&&!ACTIONS.includes(action)||result&&!['Success','Unconfirmed','Intent'].includes(result))throw Error('Invalid filter.');
     page=Math.min(100000,Math.max(1,Math.floor(Number(page)||1)));
-    const p=[day,module,action,clean(staffId),clean(search),result];
+    if(scopeIds!==null&&(!Array.isArray(scopeIds)||scopeIds.some(id=>typeof id!=='string'||!id)))throw Error('Invalid history scope.');
+    const p=[day,module,action,clean(staffId),clean(search),result,scopeIds];
     // One row per operation. Terminal event wins even if flush order is reversed.
-    const cte="WITH latest AS (SELECT DISTINCT ON(operation_id) * FROM public.user_activity_log WHERE local_day=$1::date ORDER BY operation_id, CASE result WHEN 'Success' THEN 2 WHEN 'Unconfirmed' THEN 1 ELSE 0 END DESC), filtered AS (SELECT * FROM latest WHERE ($2='' OR module=$2) AND ($3='' OR action=$3) AND ($4='' OR staff_id=$4) AND ($5='' OR strpos(lower(concat_ws(' ',staff_name,staff_id,email,record_id,target_staff_id)),lower($5))>0) AND ($6='' OR result=$6)) ";
+    const cte="WITH latest AS (SELECT DISTINCT ON(operation_id) * FROM public.user_activity_log WHERE local_day=$1::date ORDER BY operation_id, CASE result WHEN 'Success' THEN 2 WHEN 'Unconfirmed' THEN 1 ELSE 0 END DESC), filtered AS (SELECT * FROM latest WHERE ($2='' OR module=$2) AND ($3='' OR action=$3) AND ($4='' OR staff_id=$4) AND ($5='' OR strpos(lower(concat_ws(' ',staff_name,staff_id,email,record_id,target_staff_id)),lower($5))>0) AND ($6='' OR result=$6) AND ($7::text[] IS NULL OR COALESCE(NULLIF(target_staff_id,''),staff_id)=ANY($7::text[]))) ";
     const [summary,rows,options]=await Promise.all([
       this.pool.query(cte+"SELECT count(*)::int AS total FROM filtered",p),
-      this.pool.query(cte+"SELECT * FROM filtered ORDER BY occurred_at DESC,operation_id DESC LIMIT 10 OFFSET $7",[...p,(page-1)*10]),
-      this.pool.query("SELECT DISTINCT staff_id,staff_name FROM public.user_activity_log WHERE local_day=$1::date ORDER BY staff_name,staff_id",[day])
+      this.pool.query(cte+"SELECT * FROM filtered ORDER BY occurred_at DESC,operation_id DESC LIMIT 10 OFFSET $8",[...p,(page-1)*10]),
+      this.pool.query("SELECT DISTINCT staff_id,staff_name FROM public.user_activity_log WHERE local_day=$1::date AND ($2::text[] IS NULL OR COALESCE(NULLIF(target_staff_id,''),staff_id)=ANY($2::text[])) ORDER BY staff_name,staff_id",[day,scopeIds])
     ]);
-    return {day,page,total:summary.rows[0].total,items:rows.rows,options:options.rows,pendingSync:this.pending(),syncWarning:this.lastError};
+    return {day,page,total:summary.rows[0].total,items:rows.rows,options:options.rows,pendingSync:scopeIds===null?this.pending():0,syncWarning:scopeIds===null&&this.lastError};
   }
 }
 module.exports={ActivityAudit,makeActivity,changedFields,MODULES,ACTIONS};

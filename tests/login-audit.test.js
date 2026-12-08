@@ -22,11 +22,11 @@ assert.equal(deviceInfo('Mozilla Windows NT Chrome Edg/130').browser,'Edge');
 const server=fs.readFileSync('server.js','utf8'),app=fs.readFileSync('public/app.js','utf8'),html=fs.readFileSync('public/index.html','utf8');
 assert(server.includes("logAuth(req,'Login',staffUser(staff,email),deviceId)"));
 assert(server.includes("realAccessAllowed(actor,req.headers[PREVIEW_HEADER],await readJson(req))"));
-const auditStaff={Key:'S1',Status:'Active',Department1:'HR'};
-for(const department of ['HR','IT',' hr ']){
+const auditStaff={Key:'S1',Status:'Active',Department1:'IT'};
+for(const department of ['IT',' it ']){
   assert.equal(canReadAudit(user,[{...auditStaff,Department1:department}],undefined),true);
 }
-for(const department of ['PROD','ADM','ACCOUNT','MANAGEMENT','']){
+for(const department of ['HR','PROD','ADM','ACCOUNT','MANAGEMENT','']){
   assert.equal(canReadAudit({...user,permission:'TOP'},[{...auditStaff,Department1:department}],undefined),false);
 }
 assert.equal(canReadAudit(user,[{...auditStaff,Status:'Inactive'}],undefined),false);
@@ -38,12 +38,12 @@ assert.equal(canReadAudit({...user,public:true},[auditStaff],undefined),false);
 assert.equal(canReadAudit(user,[auditStaff],'other@example.test'),false);
 assert.equal(canReadAudit(user,[auditStaff],''),false);
 assert(server.includes("user.canViewLoginLog=AUTH_MODE==='sso'&&canReadAudit(actor,staffRows,req.headers[PREVIEW_HEADER],user)"));
-assert.equal((server.match(/!canReadAudit\(actor,rowsToObjects\(await sheets\.get\('Staff!A:AI'\)\),req\.headers\[PREVIEW_HEADER\],user\)/g)||[]).length,2);
+assert.equal((server.match(/!canReadAudit\(actor,rowsToObjects\(await sheets\.get\('Staff!A:AI'\)\),req\.headers\[PREVIEW_HEADER\],user\)/g)||[]).length,1);
 const admin={staffCode:'ADMIN',email:'techmanstudies@gmail.com'};
 const hr={staffCode:'HR1',email:'hr@example.test',preview:true};
 const adminRow={Key:'ADMIN',Status:'Active',Department1:'IT'},hrRow={Key:'HR1',Status:'Active',Department1:'HR'};
 const roster=[adminRow,hrRow];
-assert.equal(canReadAudit(admin,roster,hr.email,hr),true);
+assert.equal(canReadAudit(admin,roster,hr.email,hr),false);
 assert.equal(canReadAudit(admin,[adminRow,{...hrRow,Department1:'IT'}],hr.email,hr),true);
 for(const dep of ['PROD','ADM','ACCOUNT',''])assert.equal(canReadAudit(admin,[adminRow,{...hrRow,Department1:dep}],hr.email,hr),false);
 assert.equal(canReadAudit(admin,[adminRow,{...hrRow,Status:'Inactive'}],hr.email,hr),false);
@@ -55,7 +55,7 @@ assert.equal(canReadAudit(admin,roster,undefined,hr),false);
 assert.equal(canReadAudit(admin,[...roster,hrRow],hr.email,hr),false);
 assert.equal(realAccessAllowed(admin,hr.email,{}),false);
 assert.equal(makeEvent({...opts,user:hr}),null);
-assert(app.includes("const activityAllowed=()=>!!currentUser?.canViewLoginLog;"));
+assert(app.includes("const auditAllowed=()=>!!currentUser?.canViewLoginLog;"));
 assert(html.includes('id="auditPreviewNotice"'));
 assert(app.includes("sessionStorage.setItem('tbhhr-audit-skip-boot','1')"));
 assert(app.includes('currentUser.preview||previewEmail||previewSwitching'));
@@ -72,5 +72,5 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'tbh-audit-'));
   assert.equal(fs.readdirSync(root).filter(n=>n.endsWith('.json')).length,1);
   fail=false;await audit.flush();assert.equal(inserted,1);assert.equal(fs.readdirSync(root).length,0);
   clearInterval(audit.timer);fs.rmSync(root,{recursive:true,force:true});
-  console.log('Real login-only event, daily dedup, device, preview exclusion, HR/IT read-only API, durable SQL retry PASS');
+  console.log('Real login-only event, daily dedup, device, preview exclusion, IT-only read-only API, durable SQL retry PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});

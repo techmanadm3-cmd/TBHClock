@@ -8,6 +8,7 @@ const {hrStaff,yearValue,amount,futureAnnualType,isAdvance,isUnpaid,unpaidEligib
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const {LoginAudit,makeEvent,realAccessAllowed,canReadAudit}=require('./src/loginAudit');
 const {ActivityAudit}=require('./src/activityAudit');
+const {historyScope}=require('./src/historyAccess');
 const {yearCalendar,holidayChange}=require('./src/companyCalendar');
 const {visibleLeaveStaff,staffOption,leaveHistory,entitlementReport}=require('./src/leaveReports');
 const {canOpenLeaveApproval,pendingItems,resolvePending,approvalUpdate,attachmentName}=require('./src/leaveApproval');
@@ -497,6 +498,7 @@ async function routeApi(req, res, url) {
     user.canUseLeave=AUTH_MODE==='sso'&&!!activeLeaveStaff(user,staffRows);
     user.canUseHR=AUTH_MODE==='sso'&&!!hrStaff(user,staffRows);
     user.canViewLoginLog=AUTH_MODE==='sso'&&canReadAudit(actor,staffRows,req.headers[PREVIEW_HEADER],user);
+    user.canViewHistory=AUTH_MODE==='sso'&&!!historyScope(actor,staffRows,req.headers[PREVIEW_HEADER],user);
   }
   if(req.method==='GET'&&url.pathname==='/api/auth/me'){
     if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
@@ -514,12 +516,13 @@ async function routeApi(req, res, url) {
     return json(res,200,{ok:true},{'set-cookie':auditDeviceCookie(deviceId)});
   }
   if(req.method==='GET'&&url.pathname==='/api/activity-log'){
-    if(AUTH_MODE!=='sso'||!canReadAudit(actor,rowsToObjects(await sheets.get('Staff!A:AI')),req.headers[PREVIEW_HEADER],user))return json(res,403,{error:'Audit Log is restricted to active authenticated HR and IT staff.'});
-    try{return json(res,200,await activityAudit.list({day:url.searchParams.get('day')||malaysiaNow().date,module:url.searchParams.get('module')||'',action:url.searchParams.get('action')||'',staffId:url.searchParams.get('staffId')||'',search:url.searchParams.get('search')||'',result:url.searchParams.get('result')||'',page:url.searchParams.get('page')}),{'cache-control':'private, no-store'})}
+    const scope=AUTH_MODE==='sso'&&historyScope(actor,rowsToObjects(await sheets.get('Staff!A:AI')),req.headers[PREVIEW_HEADER],user);
+    if(!scope)return json(res,403,{error:'History requires an active authenticated staff identity.'});
+    try{return json(res,200,await activityAudit.list({scopeIds:scope.ids,day:url.searchParams.get('day')||malaysiaNow().date,module:url.searchParams.get('module')||'',action:url.searchParams.get('action')||'',staffId:url.searchParams.get('staffId')||'',search:url.searchParams.get('search')||'',result:url.searchParams.get('result')||'',page:url.searchParams.get('page')}),{'cache-control':'private, no-store'})}
     catch{return json(res,503,{error:'Activity log is temporarily unavailable or the filter is invalid.'})}
   }
   if(req.method==='GET'&&url.pathname==='/api/login-log'){
-    if(AUTH_MODE!=='sso'||!canReadAudit(actor,rowsToObjects(await sheets.get('Staff!A:AI')),req.headers[PREVIEW_HEADER],user))return json(res,403,{error:'Login log is restricted to active authenticated HR and IT staff.'});
+    if(AUTH_MODE!=='sso'||!canReadAudit(actor,rowsToObjects(await sheets.get('Staff!A:AI')),req.headers[PREVIEW_HEADER],user))return json(res,403,{error:'Login log is restricted to active authenticated IT staff.'});
     try{return json(res,200,await loginAudit.list({day:url.searchParams.get('day')||malaysiaNow().date,department:url.searchParams.get('department')||'',staffId:url.searchParams.get('staffId')||'',event:url.searchParams.get('event')||'',page:url.searchParams.get('page')}),{'cache-control':'private, no-store'})}
     catch{return json(res,503,{error:'Login log is temporarily unavailable or the filter is invalid.'})}
   }
