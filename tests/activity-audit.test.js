@@ -30,7 +30,7 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'tbh-activity-'));
   const server=fs.readFileSync('server.js','utf8'),sql=fs.readFileSync('ops/vps2/activity-audit.sql','utf8'),html=fs.readFileSync('public/index.html','utf8'),deploy=fs.readFileSync('ops/vps2/tbhclock-deploy.sh','utf8');
   assert.equal((server.match(/activityAudit\.run\(user,/g)||[]).length,9);
   for(const m of ['Clock','Clock Late Approval','Clock Adjustment Approval','Leave','Leave Approval','Staff','Leave Entitlement','Calendar'])assert(server.includes("module:'"+m+"'"));
-  assert(server.includes("url.pathname==='/api/activity-log'")&&server.includes("user.preview||req.headers[PREVIEW_HEADER]!==undefined||!itStaff(actor"));
+  assert(server.includes("url.pathname==='/api/activity-log'")&&server.includes("user.preview||!canReadAudit(actor,rowsToObjects(await sheets.get('Staff!A:AI')),req.headers[PREVIEW_HEADER])"));
   assert(sql.includes('GRANT SELECT, INSERT')&&!sql.includes('GRANT UPDATE')&&!sql.includes('GRANT DELETE'));
   assert(html.includes('Login History')&&html.includes('Activity History'));assert(deploy.includes('DEPLOY_ACTIVITY_AUDIT=PASS'));
   console.log('Activity Audit: actor, field diff, privacy, durable intent, retry, ambiguous outcome, write guard, all current mutation routes and deployment gate PASS');
