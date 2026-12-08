@@ -892,6 +892,7 @@ function showAuditDetail(i){
   $('#auditDetailDialog').showModal();
 }
 let leaveFormData=null,leaveSaving=false,leaveLoadSeq=0,leaveBalanceSeq=0,leaveBalanceData=null,leaveBalanceLoading=false;
+let leaveCalendarSeq=0,leaveCalendarLoading=false,leaveCalendarError='';
 function selectedLeaveChargeType(){
   const type=leaveFormData?.types.find(t=>t.name===$('#leaveType').value);
   const year=$('#leaveStart').value.slice(0,4),nextYear=Number(todayMY().slice(0,4))+1;
@@ -919,7 +920,7 @@ function showLeaveBalance(){
   $('#leaveBalance').classList.toggle('hidden',!required);
   const start=$('#leaveStart').value,end=$('#leaveEnd').value,year=start.slice(0,4),days=Number($('#leaveDays').value);
   let ok=!!leaveFormData&&!leaveSaving&&!currentUser?.preview&&!leaveFormData?.readOnly&&!!start&&!!end&&end>=start&&days>0&&($('#leavePortion').value!=='Half Day'||start===end);
-  ok=ok&&!!$('#leaveType').value;
+  ok=ok&&!!$('#leaveType').value&&!leaveCalendarLoading&&!leaveCalendarError;
   if(isUnpaidLeaveType($('#leaveType').value))ok=ok&&!leaveBalanceLoading&&leaveBalanceData?.year===year&&!!leaveBalanceData?.unpaid?.allowed&&year===end.slice(0,4)&&$('#leaveBroughtForward').value==='N';
   if(required){
     const row=type&&leaveBalanceData?.year===year&&leaveBalanceData.items.find(x=>x.type===type.name);
@@ -1060,8 +1061,24 @@ function updateLeaveDays(){
   const span=valid?countLeaveWorkingDays(a,b,leaveFormData?.nonWorkingDates||[]):0;
   $('#leaveDays').max=span>0?span:'';
   $('#leaveDays').value=valid?(span>0?(half?0.5:span):0):'';
-  $('#leaveDayHint').textContent=valid&&span===0?'No working days in the selected dates. Leave cannot be applied.':'Automatically calculated: Monday–Friday only, excluding company public holidays.';
+  $('#leaveDayHint').textContent=leaveCalendarLoading?'Checking company public holidays...':leaveCalendarError|| (valid&&span===0?'No working days in the selected dates. Leave cannot be applied.':'Automatically calculated: Monday–Friday only, excluding company public holidays.');
+  if(leaveCalendarLoading||leaveCalendarError){$('#leaveDays').value='';$('#leaveLevel').value=''}
   refreshLeaveBalance();
+}
+async function refreshLeaveCalendar(){
+  if(!leaveFormData||leaveSaving)return;
+  const form=leaveFormData,seq=++leaveCalendarSeq;
+  leaveCalendarLoading=true;leaveCalendarError='';updateLeaveDays();
+  try{
+    const result=await api('/api/leave/calendar',{cache:'no-store'});
+    if(seq!==leaveCalendarSeq||form!==leaveFormData)return;
+    if(!Array.isArray(result.nonWorkingDates))throw Error('Calendar data is unavailable.');
+    form.nonWorkingDates=result.nonWorkingDates;
+  }catch(e){
+    if(seq===leaveCalendarSeq&&form===leaveFormData)leaveCalendarError='Unable to verify company calendar. Change the date or refresh to retry.';
+  }finally{
+    if(seq===leaveCalendarSeq&&form===leaveFormData){leaveCalendarLoading=false;updateLeaveDays()}
+  }
 }
 function updateLeaveDocument(){
   const unpaid=isUnpaidLeaveType($('#leaveType').value);
@@ -1076,6 +1093,7 @@ async function loadLeaveForm(){
   if(leaveSaving||!currentUser?.canUseLeave)return;
   const seq=++leaveLoadSeq;
   leaveFormData=null;leaveBalanceData=null;leaveBalanceLoading=false;++leaveBalanceSeq;
+  ++leaveCalendarSeq;leaveCalendarLoading=false;leaveCalendarError='';
   $('#leaveForm').reset();
   $('#leaveSave').disabled=true;
   $('#leaveMessage').textContent='Loading...';
@@ -1100,7 +1118,7 @@ async function readLeaveAttachment(file){
 }
 async function submitLeave(e){
   e.preventDefault();
-  if(leaveSaving||!leaveFormData||!currentUser?.canUseLeave||currentUser?.preview||leaveFormData.readOnly)return;
+  if(leaveSaving||leaveCalendarLoading||leaveCalendarError||!leaveFormData||!currentUser?.canUseLeave||currentUser?.preview||leaveFormData.readOnly)return;
   leaveSaving=true;$('#leaveSave').disabled=true;$('#leaveCancel').disabled=true;
   $('#leaveMessage').textContent='Saving...';
   try{
@@ -1961,9 +1979,9 @@ $('#companyCalCancel').onclick=()=>{if(!companyCalSaving)$('#companyCalDialog').
 $('#hrAdd').onclick=()=>openHREdit();$('#hrRows').onclick=e=>{const b=e.target.closest('[data-hr-id]');if(b)openHREdit(b.dataset.hrId,b.dataset.hrType)};
 $('#hrEditStaff').onchange=()=>updateHREditTypes();$('#hrEditType').onchange=fillHREdit;$('#hrEditForm').onsubmit=saveHR;
 $('#hrEditCancel').onclick=()=>{if(!hrSaving)$('#hrEditDialog').close()};$('#hrEditDialog').addEventListener('cancel',e=>{if(hrSaving)e.preventDefault()});
-$('#leaveStart').onchange=()=>{if($('#leaveEnd').value<$('#leaveStart').value)$('#leaveEnd').value=$('#leaveStart').value;updateLeaveDays()};
-$('#leaveEnd').onchange=updateLeaveDays;
-$('#leavePortion').onchange=()=>{if($('#leavePortion').value==='Half Day')$('#leaveEnd').value=$('#leaveStart').value;updateLeaveDays()};
+$('#leaveStart').onchange=()=>{if($('#leaveEnd').value<$('#leaveStart').value)$('#leaveEnd').value=$('#leaveStart').value;refreshLeaveCalendar()};
+$('#leaveEnd').onchange=refreshLeaveCalendar;
+$('#leavePortion').onchange=()=>{if($('#leavePortion').value==='Half Day')$('#leaveEnd').value=$('#leaveStart').value;refreshLeaveCalendar()};
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;
 $$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));

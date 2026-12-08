@@ -636,6 +636,13 @@ async function routeApi(req, res, url) {
     return json(res,200,{year,items,unpaid:unpaidEligibility(items)});
   }
 
+  // Read the full live calendar on date changes, independently of the attendance cache.
+  if(req.method==='GET'&&url.pathname==='/api/leave/calendar'){
+    if(AUTH_MODE!=='sso'||!activeLeaveStaff(user,rowsToObjects(await sheets.get('Staff!A:AI'))))return json(res,403,{error:'Leave requires an active staff account.'});
+    const dims=rowsToObjects(await sheets.get('DateDim!A:D'));
+    return json(res,200,{nonWorkingDates:dims.filter(isExplicitNonWorkingDay).map(r=>normalizeDate(r.Date)).filter(Boolean)});
+  }
+
   // Leave applications are open to all active authenticated staff; submission is always for self.
   if(url.pathname==='/api/leave/form'||url.pathname==='/api/leave/submit'){
     if(AUTH_MODE!=='sso')return json(res,403,{error:'Leave requires an active staff account.'});
@@ -643,7 +650,7 @@ async function routeApi(req, res, url) {
     if(!staff)return json(res,403,{error:'Leave requires an active staff account.'});
     const types=leaveTypes(rowsToObjects(await sheets.get("'Leave Type'!A:C")));
     if(req.method==='GET'&&url.pathname==='/api/leave/form'){
-      const dims=await loadDateDim();
+      const dims=rowsToObjects(await sheets.get('DateDim!A:D'));
       return json(res,200,{staffName:staff['Staff Name'],department:String(staff.Department1||'').trim(),types:types.filter(t=>leaveTypeForStaff(t,staff)),nonWorkingDates:dims.filter(isExplicitNonWorkingDay).map(r=>normalizeDate(r.Date)).filter(Boolean),requestId:'L-'+crypto.randomBytes(16).toString('hex'),readOnly:!!user.preview});
     }
     if(req.method!=='POST'||url.pathname!=='/api/leave/submit')return json(res,405,{error:'Method not allowed.'});
