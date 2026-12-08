@@ -117,7 +117,7 @@ assert.equal(ui.countLeaveWorkingDays('2026-12-31','2027-01-04',excluded),2);
 assert.equal(validateLeave({...body,start:'2026-12-31',end:'2027-01-04',days:2},staff,types,asOf,crossYearDims).days,2);
 assert.throws(()=>validateLeave({...body,start:'2026-12-31',end:'2027-01-04',days:3},staff,types,asOf,crossYearDims),/match the selected dates/);
 assert(s.includes("if(req.method==='GET'&&url.pathname==='/api/leave/calendar')"));
-assert(s.includes("if(req.method==='GET'&&url.pathname==='/api/leave/form'){\n      const dims=rowsToObjects(await sheets.get('DateDim!A:D'));"));
+assert(/if\(req\.method==='GET'&&url\.pathname==='\/api\/leave\/form'\)\{\s*const dims=rowsToObjects\(await sheets\.get\('DateDim!A:D'\)\);/.test(s),'Leave form must read live full DateDim, independent of CRLF/LF');
 assert(a.includes("api('/api/leave/calendar',{cache:'no-store'})"));
 assert(a.includes("$('#leaveEnd').onchange=refreshLeaveCalendar;"));
 assert(a.includes('!leaveCalendarLoading&&!leaveCalendarError'));
