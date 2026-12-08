@@ -22,6 +22,7 @@ function matchingEntitlements(ent,staff,staffRows,year,type){
 }
 function requestDate(v){const d=normalizeDate(v);if(d)return d;if(/^\d{5}(?:\.\d+)?$/.test(str(v))){return new Date(Date.UTC(1899,11,30)+Math.floor(Number(v))*86400000).toISOString().slice(0,10)}return ''}
 const isAnnual=name=>/^Annual Leave(?:\s|$)/i.test(str(name));
+const isUnpaid=name=>/^Unpaid Leave(?:\s|$)/i.test(str(name));
 const isAdvance=name=>/^Advance Leave(?:\s|$)/i.test(str(name));
 function futureAnnualType(type,year,types,currentYear=malaysiaNow().date.slice(0,4)){
   if(!type||Number(year)!==Number(currentYear)+1)return type;
@@ -69,6 +70,20 @@ function balance(ent,requests,staff,staffRows,year,type){
   if(e.entitlement===null||e.bf===null)return {...u,configured:false,issue:'Invalid entitlement or BF. Contact HR.'};
   return {...u,configured:!u.issue,entitlement:e.entitlement,bf:e.bf,available:round(e.entitlement-u.approved-u.pending),bfAvailable:round(e.bf-u.bfApproved-u.bfPending)};
 }
+function unpaidEligibility(items){
+  const annual=items.filter(x=>isAnnual(x.type));
+  if(annual.length!==1||!annual[0].configured||!Number.isFinite(annual[0].available)||!Number.isFinite(annual[0].bfAvailable))return {allowed:false,reason:'Annual Leave balance must be configured and verified by HR.'};
+  const a=annual[0];
+  return a.available<=0&&a.bfAvailable<=0?{allowed:true,reason:''}:{allowed:false,reason:'Use your available Annual Leave and BF before applying Unpaid Leave.'};
+}
+function checkUnpaid(v,types,ent,requests,staff,staffRows){
+  if(!isUnpaid(v.type))return;
+  if(v.start.slice(0,4)!==v.end.slice(0,4))throw Error('Please submit separate leave applications for each year.');
+  if(v.broughtForward!=='N')throw Error('Unpaid Leave cannot use BF.');
+  const year=v.start.slice(0,4);
+  const eligibility=unpaidEligibility(types.filter(t=>isAnnual(t.name)&&t.entitlementRequired).map(t=>({type:t.name,...balance(ent,requests,staff,staffRows,year,t.name)})));
+  if(!eligibility.allowed)throw Error(eligibility.reason);
+}
 function checkBalance(v,type,ent,requests,staff,staffRows,currentYear=malaysiaNow().date.slice(0,4)){
   if(!type.entitlementRequired)return;
   const year=v.start.slice(0,4);
@@ -80,4 +95,4 @@ function checkBalance(v,type,ent,requests,staff,staffRows,currentYear=malaysiaNo
   const available=v.broughtForward==='Y'?b.bfAvailable:b.available;
   if(v.days>available+1e-8)throw Error('Insufficient leave balance. Available: '+Math.max(0,available)+' day(s).');
 }
-module.exports={hrStaff,yearValue,amount,requestDate,isAnnual,isAdvance,futureAnnualType,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active};
+module.exports={hrStaff,yearValue,amount,requestDate,isAnnual,isAdvance,isUnpaid,unpaidEligibility,checkUnpaid,futureAnnualType,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active};

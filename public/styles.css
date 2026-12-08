@@ -590,3 +590,5 @@ body{background:#f3f6fb}
   #app .workspace-info-footer,.sidebar-collapsed #app .workspace-info-footer{left:0;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px))}
   #app .workspace-info-footer .public-links{font-size:11px;gap:6px 12px}
 }
+
+.company-cal-day.rest{background:#f1f4f8;color:#64748b}#unpaidLeaveHint{display:block;margin-top:4px}

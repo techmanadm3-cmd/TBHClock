@@ -11,7 +11,7 @@ function calendarRows(raw){
     const daynum=(new Date(date+'T00:00:00Z').getUTCDay()+6)%7+1;
     const holiday=str(r[3]);
     // Column D is authoritative; B and C are existing sheet array formulas.
-    items.push({row:i+1,date,daynum,day:holiday?'PH':daynum===7?'SUN':'WD',holiday});
+    items.push({row:i+1,date,daynum,day:holiday?'PH':daynum>=6?'REST':'WD',holiday});
   }
   return items.sort((a,b)=>a.date.localeCompare(b.date));
 }

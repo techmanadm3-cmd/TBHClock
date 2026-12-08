@@ -1,7 +1,7 @@
 const assert=require('assert/strict'),fs=require('fs');
 const {calendarRows,yearCalendar,holidayChange}=require('../src/companyCalendar');
 const raw=[['Date','Daynum','Day','PH'],['25/12/2026','5','PH','Christmas'],['27/12/2026','7','SUN'],['28/12/2026','1','WD']];
-assert.equal(calendarRows(raw)[0].day,'PH');assert.equal(calendarRows(raw)[1].day,'SUN');
+assert.equal(calendarRows(raw)[0].day,'PH');assert.equal(calendarRows(raw)[1].day,'REST');assert.equal(calendarRows([raw[0],['26/12/2026','6','WD']])[0].day,'REST');
 assert.equal(yearCalendar(raw,'2027').items.length,0);assert.equal(yearCalendar(raw,'2026').items.length,3);
 assert.equal(yearCalendar(raw,'2026').lastDate,'2026-12-28');
 assert.deepEqual(holidayChange(raw,{date:'2026-12-27',previous:'',holiday:'Replacement holiday'}),{row:3,holiday:'Replacement holiday'});

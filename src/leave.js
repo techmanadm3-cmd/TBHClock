@@ -1,4 +1,4 @@
-const {normalizeDate,malaysiaNow}=require('./attendance');
+const {normalizeDate,malaysiaNow,shiftYmd,isWeekend,isExplicitNonWorkingDay}=require('./attendance');
 const LEAVE_HEADERS=['Request id','Date Created','Leave Type','Start date','End date','Level','Full/Half Day','Day','Leave Reason','Attachment-1','Attachment-2','Approval','Remark','Approve By','Log By','YearX','Brought Forward Leave','Leave Ref Year','Leave Earn','Leave Balance','Last User Update','Last Date Update','Staff Name','Deduction'];
 const str=v=>String(v??'').trim();
 function activeLeaveStaff(user,rows){
@@ -20,12 +20,19 @@ function leaveTypeForStaff(type,staff){
   return true;
 }
 function dateSerial(date){return (Date.parse(date+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000}
-function leaveLevel(start,now=new Date()){
+function leaveLevel(start,now=new Date(),dateDimRows=[]){
   const date=normalizeDate(start);
   if(!date)throw Error('Select a valid Start Date.');
-  return dateSerial(date)-dateSerial(malaysiaNow(now).date)<=7?'Emergency':'Normal';
+  const today=malaysiaNow(now).date;
+  if(date<=today)return 'Emergency';
+  const dims=new Map(dateDimRows.map(r=>[normalizeDate(r.Date),r]));
+  let working=0;
+  for(let d=shiftYmd(today,1);d<=date;d=shiftYmd(d,1)){
+    if(!isWeekend(d)&&!isExplicitNonWorkingDay(dims.get(d))&&++working>3)return 'Normal';
+  }
+  return 'Emergency';
 }
-function validateLeave(body,staff,types,now=new Date()){
+function validateLeave(body,staff,types,now=new Date(),dateDimRows=[]){
   if(!body||typeof body!=='object')throw Error('Invalid leave request.');
   const type=types.find(t=>t.name===body.type);
   if(!type||!leaveTypeForStaff(type,staff))throw Error('Select an applicable Leave Type.');
@@ -36,7 +43,7 @@ function validateLeave(body,staff,types,now=new Date()){
   const span=dateSerial(end)-dateSerial(start)+1;
   const portion=body.portion;
   if(!['Full Day','Half Day'].includes(portion))throw Error('Select Full or Half Day.');
-  const level=leaveLevel(start,now);
+  const level=leaveLevel(start,now,dateDimRows);
   if(portion==='Half Day'&&start!==end)throw Error('Half Day must be 0.5 day on one date.');
   const days=portion==='Half Day'?0.5:span;
   if(body.days!==days)throw Error('Leave Days must match the selected dates and Full/Half Day.');
@@ -57,10 +64,10 @@ function attachmentBytes(input){
   if(!valid)throw Error('Attachment content does not match its file type.');
   return {bytes,ext:({'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png'})[mime]};
 }
-function leaveRow(v,staff,user,files,now=new Date()){
+function leaveRow(v,staff,user,files,now=new Date(),dateDimRows=[]){
   const my=malaysiaNow(now);
   const timestamp=dateSerial(my.date)+my.time.split(':').map(Number).reduce((sum,n,i)=>sum+n*[3600,60,1][i],0)/86400;
-  return [v.id,dateSerial(my.date),v.type,dateSerial(v.start),dateSerial(v.end),leaveLevel(v.start,now),v.portion,v.days,v.reason,files[0]||'',files[1]||'','Pending','','',str(staff.Key),'',v.broughtForward,'','','',str(user.email),timestamp,str(staff['Staff Name']),''];
+  return [v.id,dateSerial(my.date),v.type,dateSerial(v.start),dateSerial(v.end),leaveLevel(v.start,now,dateDimRows),v.portion,v.days,v.reason,files[0]||'',files[1]||'','Pending','','',str(staff.Key),'',v.broughtForward,'','','',str(user.email),timestamp,str(staff['Staff Name']),''];
 }
 function validHeaders(row){return LEAVE_HEADERS.every((h,i)=>str(row?.[i])===h)}
 module.exports={itStaff,activeLeaveStaff,leaveTypes,leaveTypeForStaff,leaveLevel,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS};

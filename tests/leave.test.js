@@ -33,7 +33,7 @@ assert.equal(activeLeaveStaff({...user,public:true},[staff]),null);
 assert.equal(activeLeaveStaff(user,[{...staff,Status:'Inactive'}]),null);
 assert.equal(activeLeaveStaff(user,[staff,staff]),null);
 assert(s.includes("user.canUseHR=AUTH_MODE==='sso'&&!!hrStaff(user,staffRows)"));
-assert(s.includes("leaveRow(v,staff,user,files),'RAW'"));
+assert(s.includes("leaveRow(v,freshSelf,user,files,submittedAt,freshDims),'RAW'"));
 assert(a.includes("view==='leave'&&!currentUser?.canUseLeave"));
 assert(h.indexOf('data-view="leave"')>h.indexOf('data-view="clock"'));
 console.log('All active staff Leave, validation, date serialization, attachment rules and row mapping PASS');
@@ -59,9 +59,25 @@ assert.equal(validateLeave({...body,start:'2026-12-07',end:'2026-12-09',days:3},
 assert(h.includes('id="leaveDays" class="control readonly" type="number" min="0.5" step="0.5" readonly'));
 
 const asOf=new Date('2026-12-08T01:00:00Z');
-assert.equal(leaveLevel('2026-12-08',asOf),'Emergency');assert.equal(leaveLevel('2026-12-15',asOf),'Emergency');assert.equal(leaveLevel('2026-12-16',asOf),'Normal');assert.equal(leaveLevel('2026-12-07',asOf),'Emergency');
-assert.equal(leaveLevel('2026-12-15',new Date('2026-12-07T16:00:00Z')),'Emergency');
+assert.equal(leaveLevel('2026-12-08',asOf),'Emergency');assert.equal(leaveLevel('2026-12-11',asOf),'Emergency');assert.equal(leaveLevel('2026-12-14',asOf),'Normal');assert.equal(leaveLevel('2026-12-07',asOf),'Emergency');
+assert.equal(leaveLevel('2026-12-11',new Date('2026-12-07T16:00:00Z')),'Emergency');assert.equal(leaveLevel('2026-12-14',asOf,[{Date:'10/12/2026',Day:'PH',PH:'Company holiday'}]),'Emergency');
 assert.equal(validateLeave({...body,level:'Normal'},staff,types,asOf).level,'Emergency');
 assert.equal(leaveRow({...v,level:'Normal'},staff,user,[],asOf)[5],'Emergency');
 assert(h.includes('id="leaveLevel" class="control readonly" readonly'));
-console.log('Automatic leave level: Malaysia calendar dates, inclusive day 7, past dates, server enforcement PASS');
+console.log('Automatic leave level: Malaysia calendar dates, inclusive working day 3, past dates, server enforcement PASS');
+
+const {unpaidEligibility,checkUnpaid}=require('../src/entitlement');
+const annual=available=>({type:'Annual Leave 年假',configured:true,available,bfAvailable:0});
+assert.equal(unpaidEligibility([annual(0)]).allowed,true);
+assert.equal(unpaidEligibility([annual(0.5)]).allowed,false);
+assert.equal(unpaidEligibility([{...annual(0),bfAvailable:1}]).allowed,false);
+assert.equal(unpaidEligibility([{...annual(0),configured:false}]).allowed,false);
+assert.equal(unpaidEligibility([]).allowed,false);
+const annualType={name:'Annual Leave 年假',entitlementRequired:true};
+const unpaid={type:'Unpaid Leave 无薪假',start:'2026-12-08',end:'2026-12-08',broughtForward:'N'};
+const zero=[{year:'2026',name:staff['Staff Name'],staffId:staff.Key,type:annualType.name,entitlement:0,bf:0}];
+assert.doesNotThrow(()=>checkUnpaid(unpaid,[annualType],zero,[],staff,[staff]));
+assert.throws(()=>checkUnpaid(unpaid,[annualType],[{...zero[0],entitlement:1}],[],staff,[staff]),/available Annual Leave/);
+assert.throws(()=>checkUnpaid({...unpaid,broughtForward:'Y'},[annualType],zero,[],staff,[staff]),/cannot use BF/);
+assert.throws(()=>checkUnpaid(unpaid,[annualType],[],[],staff,[staff]),/configured/);
+console.log('Unpaid Leave: verified exhausted Annual Leave and BF, server-side gate PASS');

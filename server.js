@@ -4,13 +4,13 @@ const path = require('path');
 const crypto = require('crypto');
 const {issueClockForm,verifyClockForm,clockFormEvidenceValid}=require('./src/clockForm');
 const {itStaff,activeLeaveStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveRow,validHeaders}=require('./src/leave');
-const {hrStaff,yearValue,amount,futureAnnualType,isAdvance,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
+const {hrStaff,yearValue,amount,futureAnnualType,isAdvance,isUnpaid,unpaidEligibility,checkUnpaid,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const {LoginAudit,makeEvent,realAccessAllowed}=require('./src/loginAudit');
 const {yearCalendar,holidayChange}=require('./src/companyCalendar');
 const {visibleLeaveStaff,staffOption,leaveHistory,entitlementReport}=require('./src/leaveReports');
 const {canOpenLeaveApproval,pendingItems,resolvePending,approvalUpdate,attachmentName}=require('./src/leaveApproval');
-const { CLOCK_TYPES, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate } = require('./src/attendance');
+const { CLOCK_TYPES, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate, isExplicitNonWorkingDay } = require('./src/attendance');
 
 const PORT = Number(process.env.PORT || 8080);
 const APP_SECRET = process.env.APP_SECRET || 'dev-secret-change-me';
@@ -235,7 +235,7 @@ async function resolveUser(req){
 async function loadStaff() { return rowsToObjects(await cached('staff', 60, () => sheets.get('Staff!A:AI'))); }
 async function loadClock() { return rowsToObjects(await cached('clock', CACHE_SECONDS, () => sheets.get('Clock!A:T'))); }
 async function loadOT() { return rowsToObjects(await cached('ot', CACHE_SECONDS, () => sheets.get('OT!A:Y'))); }
-async function loadDateDim() { return rowsToObjects(await cached('datedim', 3600, () => sheets.get('DateDim!A1:D1281'))); }
+async function loadDateDim() { return rowsToObjects(await cached('datedim', 3600, () => sheets.get('DateDim!A:D'))); }
 async function loadScheduleRules() { return rowsToObjects(await cached('schedrules', 60, () => sheets.get('HR_ScheduleRules!A1:N500'))); }
 async function loadStaffSchedule() { return rowsToObjects(await cached('staffsched', 60, () => sheets.get('HR_StaffSchedule!A1:J1000'))); }
 
@@ -348,7 +348,7 @@ function normalizeApprovalItem(r,staffByKey,sheetRow=null,assignments=[],rules=[
     approvalBy:r['Approvel By']||'',
     position:r.Position||s.Position||s['Job Title']||s.Department||'',
     permission:r.Permission||s.Permission||'',
-    lateTime:knownLate?computed.schedule.rule['Start Time']:(r['Late Time']||''),
+    lateTime:knownLate?(computed.schedule?.rule?.['Start Time']||''):(r['Late Time']||''),
     lateResult:knownLate?(computed.lateMinutes>0?'Late':''):(r['Late Result']||''),
     totalLate:knownLate?computed.lateMinutes:(r['Total Late']||'')
   };
@@ -632,7 +632,8 @@ async function routeApi(req, res, url) {
     const [typeRaw,raw,requestRaw]=await Promise.all([sheets.get("'Leave Type'!A:C"),sheets.get("'Leave Entitlement'!A:F"),sheets.get("'Leave Request'!A:X")]);
     if(!validHeaders(requestRaw[0]))return json(res,409,{error:'Leave Request columns changed. Contact IT.'});
     const ent=parseEntitlements(raw),requests=rowsToObjects(requestRaw);
-    return json(res,200,{year,items:leaveTypes(rowsToObjects(typeRaw)).filter(t=>t.entitlementRequired&&leaveTypeForStaff(t,staff)).map(t=>({type:t.name,...balance(ent,requests,staff,staffRows,year,t.name)}))});
+    const items=leaveTypes(rowsToObjects(typeRaw)).filter(t=>t.entitlementRequired&&leaveTypeForStaff(t,staff)).map(t=>({type:t.name,...balance(ent,requests,staff,staffRows,year,t.name)}));
+    return json(res,200,{year,items,unpaid:unpaidEligibility(items)});
   }
 
   // Leave applications are open to all active authenticated staff; submission is always for self.
@@ -642,7 +643,8 @@ async function routeApi(req, res, url) {
     if(!staff)return json(res,403,{error:'Leave requires an active staff account.'});
     const types=leaveTypes(rowsToObjects(await sheets.get("'Leave Type'!A:C")));
     if(req.method==='GET'&&url.pathname==='/api/leave/form'){
-      return json(res,200,{staffName:staff['Staff Name'],department:String(staff.Department1||'').trim(),types:types.filter(t=>leaveTypeForStaff(t,staff)),requestId:'L-'+crypto.randomBytes(16).toString('hex'),readOnly:!!user.preview});
+      const dims=await loadDateDim();
+      return json(res,200,{staffName:staff['Staff Name'],department:String(staff.Department1||'').trim(),types:types.filter(t=>leaveTypeForStaff(t,staff)),nonWorkingDates:dims.filter(isExplicitNonWorkingDay).map(r=>normalizeDate(r.Date)).filter(Boolean),requestId:'L-'+crypto.randomBytes(16).toString('hex'),readOnly:!!user.preview});
     }
     if(req.method!=='POST'||url.pathname!=='/api/leave/submit')return json(res,405,{error:'Method not allowed.'});
     if(user.preview)return json(res,403,{error:'Preview is read-only.'});
@@ -663,13 +665,19 @@ async function routeApi(req, res, url) {
       const freshSelf=activeLeaveStaff(user,freshStaff);
       if(!freshSelf)return json(res,403,{error:'Leave requires an active staff account.'});
       const freshTypes=leaveTypes(rowsToObjects(await sheets.get("'Leave Type'!A:C")));
+      const submittedAt=new Date();
+      const freshDims=rowsToObjects(await sheets.get('DateDim!A:D'));
       try{
-        validateLeave(body,freshSelf,freshTypes);
+        v=validateLeave(body,freshSelf,freshTypes,submittedAt,freshDims);
         const type=freshTypes.find(t=>t.name===v.type);
         const chargeType=futureAnnualType(type,v.start.slice(0,4),freshTypes);
         if(!chargeType)throw Error('Next-year Annual Leave is not configured in Leave Type Master. Contact HR.');
         if(isAdvance(type.name)&&chargeType!==type&&v.broughtForward==='Y')throw Error('Next-year Advance Leave cannot use BF.');
-        if(chargeType.entitlementRequired)checkBalance(v,chargeType,parseEntitlements(await sheets.get("'Leave Entitlement'!A:F")),rowsToObjects(rows),freshSelf,freshStaff);
+        if(chargeType.entitlementRequired||isUnpaid(v.type)){
+          const ent=parseEntitlements(await sheets.get("'Leave Entitlement'!A:F")),requests=rowsToObjects(rows);
+          checkUnpaid(v,freshTypes,ent,requests,freshSelf,freshStaff);
+          if(chargeType.entitlementRequired)checkBalance(v,chargeType,ent,requests,freshSelf,freshStaff,malaysiaNow(submittedAt).date.slice(0,4));
+        }
       }catch(e){return json(res,409,{error:e.message})}
       const root=path.join(UPLOAD_ROOT,'leave-attachments');
       const files=[];
@@ -682,7 +690,7 @@ async function routeApi(req, res, url) {
         files[i]='leave-attachments/'+filename;
       }
       // RAW protects reasons from formula injection; date fields are native Sheets serial values.
-      await sheets.append("'Leave Request'!A:X",leaveRow(v,staff,user,files),'RAW');
+      await sheets.append("'Leave Request'!A:X",leaveRow(v,freshSelf,user,files,submittedAt,freshDims),'RAW');
       return json(res,200,{ok:true,id:v.id,approval:'Pending'});
     });
   }
@@ -951,7 +959,7 @@ async function routeApi(req, res, url) {
       })
       .sort((a,b)=>(a.department||'').localeCompare(b.department||'') || (a.name||'').localeCompare(b.name||''));
 
-    return json(res,200,{date,dateDmy,dayType:dayDim.Day||'',workingHours});
+    return json(res,200,{date,dateDmy,dayType:daily.dayType,workingHours});
   }
 
   // Separate leave queue so a Sheets issue cannot prevent clock approvals.

@@ -138,7 +138,7 @@ assert.equal(findPreviousScheduledWorkDate({
     {Date:'29/11/2026',Day:'SUN'},
     {Date:'30/11/2026',Day:'MON'}
   ]
-}),'2026-11-28','explicit Saturday schedule must override Mon-Fri fallback');
+}),'','Saturday schedule cannot override company weekend rest policy');
 console.log('schedule-driven previous workday tests PASS');
 
  

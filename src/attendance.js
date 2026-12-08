@@ -87,9 +87,11 @@ function lateForIn(staff,inRow,assignments=[],rules=[]){
   if(!dateYmd)return {schedule:null,lateMinutes:null};
   const schedule=shiftSchedule(staff,dateYmd,inRow,assignments,rules);
   const actual=parseTime(inRow.Time),start=parseTime(schedule?.rule?.['Start Time']);
+  if(isWeekend(dateYmd))return {schedule,lateMinutes:actual!=null?0:null};
   return {schedule,lateMinutes:actual!=null&&start!=null?Math.max(0,Math.ceil(actual-start-1e-9)):null};
 }
 function isBeforeJoinDate(staff,dateYmd){const join=normalizeJoinDate(staff?.['Join Date']);return !!join&&normalizeDate(dateYmd)<join}
+function isWeekend(date){return [0,6].includes(weekday(date))}
 function isExplicitNonWorkingDay(dim){
   const day=String(dim?.Day||'').trim().toUpperCase(),holiday=String(dim?.PH||'').trim().toUpperCase();
   return ['PH','PUBLIC HOLIDAY','REST DAY','OFF','OFF DAY'].includes(day)||!!holiday&&!['FALSE','NO','0'].includes(holiday);
@@ -99,7 +101,7 @@ function findPreviousScheduledWorkDate({dateYmd,staff,assignments=[],rules=[],da
   for(let i=1;i<=maxDays;i++){
     const candidate=shiftYmd(dateYmd,-i);
     if(isBeforeJoinDate(staff,candidate))break;
-    if(isExplicitNonWorkingDay(dims.get(candidate)))continue;
+    if(isWeekend(candidate)||isExplicitNonWorkingDay(dims.get(candidate)))continue;
     if(activeAssignments(staff,candidate,assignments).length){
       if(resolveAssignedSchedule(staff,candidate,assignments,rules))return candidate;
     }else if(weekday(candidate)>=1&&weekday(candidate)<=5)return candidate;
@@ -257,14 +259,14 @@ function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[
     const lunch=lunchOut&&lunchIn?(lunchIn.at-lunchOut.at)/60000:0;
     const durationMinutes=firstIn&&selectedOut?Math.max(0,(selectedOut.at-firstIn.at)/60000-lunch):null;
     const endAt=scheduledEnd?stamp(night?shiftYmd(dateYmd,1):dateYmd,scheduledEnd):NaN;
-    const actualOTMinutes=selectedOut&&Number.isFinite(endAt)?Math.max(0,(selectedOut.at-endAt)/60000):null;
+    const actualOTMinutes=isWeekend(dateYmd)?durationMinutes:selectedOut&&Number.isFinite(endAt)?Math.max(0,(selectedOut.at-endAt)/60000):null;
     let status='Absent';
     if(firstIn&&selectedOut)status=lateMinutes>0?'Late':'Complete';
     else if(firstIn)status='Missing Out';
     else if(owned.length)status='Missing In';
     else if(continuation)status='Overnight Continuation';
     else if(isExplicitNonWorkingDay(dateDim))status=String(dateDim?.Day||'').toUpperCase()==='PH'||dateDim?.PH?'Public Holiday':'Rest Day';
-    else if([0,6].includes(weekday(dateYmd))&&!resolveAssignedSchedule(staff,dateYmd,scheduleAssignments,scheduleRules))status='Rest Day';
+    else if(isWeekend(dateYmd))status='Rest Day';
     return {
       staffCode:staff.Key,name:staff['Staff Name'],department:staff.Department1||'',position:staff['Job Title']||staff.Department||'',
       schedule:schedule?.rule?.['Schedule Name']||'',scheduleSource:schedule?.source||'Unassigned',
@@ -282,7 +284,7 @@ function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[
   const kpi={total:items.length,present:items.filter(x=>['Complete','Late','Missing Out'].includes(x.status)).length,
     late:items.filter(x=>x.status==='Late').length,missing:items.filter(x=>['Missing In','Missing Out'].includes(x.status)).length,
     absent:items.filter(x=>x.status==='Absent').length,unassignedSchedule:items.filter(x=>x.scheduleSource==='Unassigned').length};
-  return {date:dateYmd,dayType:dateDim?.Day||'',holiday:dateDim?.PH||'',kpi,items,...(Number.isFinite(asOfAt)?{currentWorkingItems}:{})};
+  return {date:dateYmd,dayType:dateDim?.PH||['PH','PUBLIC HOLIDAY'].includes(String(dateDim?.Day||'').toUpperCase())?'PH':isWeekend(dateYmd)?'Rest Day':dateDim?.Day||'',holiday:dateDim?.PH||'',kpi,items,...(Number.isFinite(asOfAt)?{currentWorkingItems}:{})};
 }
 module.exports={CLOCK_TYPES,rowsToObjects,normalizeDate,normalizeTime,parseTime,ymdToDmy,shiftYmd,malaysiaNow,normalizeJoinDate,isBeforeJoinDate,
-  findPreviousScheduledWorkDate,isMissingOutFromPrevious,isAutoNightShift,lateForIn,eventsForStaff,pairShifts,validateClockEvent,buildClockContext,buildDailyAttendance};
+  findPreviousScheduledWorkDate,isMissingOutFromPrevious,isAutoNightShift,isWeekend,isExplicitNonWorkingDay,lateForIn,eventsForStaff,pairShifts,validateClockEvent,buildClockContext,buildDailyAttendance};

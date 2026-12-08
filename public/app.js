@@ -843,7 +843,7 @@ function openCompanyDate(date){
   companyCalSelected=r;$('#companyCalDate').value=r.date;$('#companyCalName').value=r.holiday;
   const readonly=!!companyCalData.readOnly||!!currentUser.preview;
   $('#companyCalName').readOnly=readonly;$('#companyCalSave').disabled=readonly;$('#companyCalRemove').disabled=readonly||!r.holiday;
-  $('#companyCalMessage').textContent=readonly?'Preview is read-only.':'Saving sets a company PH; removing it restores the original weekday/Sunday formula.';
+  $('#companyCalMessage').textContent=readonly?'Preview is read-only.':'Saving sets a company PH; removing it restores the weekday/weekend classification.';
   $('#companyCalDialog').showModal();
 }
 async function saveCompanyHoliday(remove=false){
@@ -899,12 +899,28 @@ function selectedLeaveChargeType(){
   const charge=advance?leaveFormData.types.find(t=>/^Annual Leave(?:\s|$)/i.test(t.name)&&t.entitlementRequired):type;
   return {type:charge,advance,required:advance||!!charge?.entitlementRequired,nextYear};
 }
+function isUnpaidLeaveType(name){return /^Unpaid Leave(?:\s|$)/i.test(name||'')}
+function renderLeaveTypeOptions(){
+  const select=$('#leaveType'),previous=select.value,year=$('#leaveStart').value.slice(0,4);
+  const verified=leaveBalanceData?.year===year&&!leaveBalanceLoading,allowed=verified&&leaveBalanceData.unpaid?.allowed;
+  const types=(leaveFormData?.types||[]).filter(t=>!isUnpaidLeaveType(t.name)||allowed);
+  select.innerHTML='<option value="">Select Leave Type</option>'+types.map(t=>'<option value="'+esc(t.name)+'">'+esc(t.name)+'</option>').join('');
+  select.value=types.some(t=>t.name===previous)?previous:'';
+  $('#unpaidLeaveHint').textContent=!leaveFormData?'':!verified?'Checking Annual Leave balance before enabling Unpaid Leave.':allowed?'Unpaid Leave available — Annual Leave and BF exhausted.':leaveBalanceData.unpaid?.reason||'Unpaid Leave is unavailable.';
+  if(select.value!==previous){
+    $('#leaveBroughtForward').disabled=isUnpaidLeaveType(select.value);
+    const required=!!types.find(t=>t.name===select.value)?.documentRequired;
+    $('#leaveDocumentStar').classList.toggle('hidden',!required);$('#leaveAttachment1').required=required;
+  }
+}
 function showLeaveBalance(){
   const {type,advance,required,nextYear}=selectedLeaveChargeType();
   $('#leaveBalanceLabel').classList.toggle('hidden',!required);
   $('#leaveBalance').classList.toggle('hidden',!required);
   const start=$('#leaveStart').value,end=$('#leaveEnd').value,year=start.slice(0,4),days=Number($('#leaveDays').value);
   let ok=!!leaveFormData&&!leaveSaving&&!currentUser?.preview&&!leaveFormData?.readOnly&&!!start&&!!end&&end>=start&&days>0&&($('#leavePortion').value!=='Half Day'||start===end);
+  ok=ok&&!!$('#leaveType').value;
+  if(isUnpaidLeaveType($('#leaveType').value))ok=ok&&!leaveBalanceLoading&&leaveBalanceData?.year===year&&!!leaveBalanceData?.unpaid?.allowed&&year===end.slice(0,4)&&$('#leaveBroughtForward').value==='N';
   if(required){
     const row=type&&leaveBalanceData?.year===year&&leaveBalanceData.items.find(x=>x.type===type.name);
     const bf=$('#leaveBroughtForward').value==='Y';
@@ -923,13 +939,13 @@ function showLeaveBalance(){
   $('#leaveSave').disabled=!ok;
 }
 async function refreshLeaveBalance(){
-  const {required}=selectedLeaveChargeType(),year=$('#leaveStart').value.slice(0,4);
-  if(!required||!year){showLeaveBalance();return}
-  if(leaveBalanceData?.year===year){showLeaveBalance();return}
-  const seq=++leaveBalanceSeq;leaveBalanceLoading=true;showLeaveBalance();
+  const year=$('#leaveStart').value.slice(0,4);
+  if(!leaveFormData||!year){++leaveBalanceSeq;leaveBalanceLoading=false;leaveBalanceData=null;renderLeaveTypeOptions();showLeaveBalance();return}
+  if(leaveBalanceData?.year===year&&!leaveBalanceLoading){renderLeaveTypeOptions();showLeaveBalance();return}
+  const seq=++leaveBalanceSeq;leaveBalanceLoading=true;renderLeaveTypeOptions();showLeaveBalance();
   try{const data=await api('/api/leave/balance?year='+encodeURIComponent(year));if(seq===leaveBalanceSeq)leaveBalanceData=data}
   catch(e){if(seq===leaveBalanceSeq)leaveBalanceData=null}
-  finally{if(seq===leaveBalanceSeq){leaveBalanceLoading=false;showLeaveBalance()}}
+  finally{if(seq===leaveBalanceSeq){leaveBalanceLoading=false;renderLeaveTypeOptions();showLeaveBalance()}}
 }
 let hrData=null,hrPage=0,hrSeq=0,hrSaving=false,hrSortKey='name',hrSortDir='asc';
 function hrSortValue(row,key){
@@ -1016,8 +1032,13 @@ async function saveHR(e){
 }
 function updateLeaveDays(){
   const a=$('#leaveStart').value;
-  const notice=(Date.parse(a+'T00:00:00Z')-Date.parse(todayMY()+'T00:00:00Z'))/86400000;
-  $('#leaveLevel').value=Number.isFinite(notice)?(notice<=7?'Emergency':'Normal'):'';
+  const today=Date.parse(todayMY()+'T00:00:00Z'),start=Date.parse(a+'T00:00:00Z');
+  const holidays=new Set(leaveFormData?.nonWorkingDates||[]);
+  let working=0;
+  for(let t=today+86400000;Number.isFinite(start)&&t<=start&&working<=3;t+=86400000){
+    const d=new Date(t);if(![0,6].includes(d.getUTCDay())&&!holidays.has(d.toISOString().slice(0,10)))working++;
+  }
+  $('#leaveLevel').value=Number.isFinite(start)?(working<=3?'Emergency':'Normal'):'';
   const half=$('#leavePortion').value==='Half Day';
   if(half&&a)$('#leaveEnd').value=a;
   $('#leaveEnd').disabled=half;
@@ -1029,6 +1050,9 @@ function updateLeaveDays(){
   refreshLeaveBalance();
 }
 function updateLeaveDocument(){
+  const unpaid=isUnpaidLeaveType($('#leaveType').value);
+  if(unpaid)$('#leaveBroughtForward').value='N';
+  $('#leaveBroughtForward').disabled=unpaid;
   const required=!!leaveFormData?.types.find(t=>t.name===$('#leaveType').value)?.documentRequired;
   $('#leaveDocumentStar').classList.toggle('hidden',!required);
   $('#leaveAttachment1').required=required;
@@ -1047,7 +1071,8 @@ async function loadLeaveForm(){
     leaveFormData=result;
     $('#leaveStaff').value=result.staffName;
     $('#leaveDepartment').value=result.department;
-    $('#leaveType').innerHTML='<option value="">Select Leave Type</option>'+result.types.map(t=>'<option value="'+esc(t.name)+'">'+esc(t.name)+'</option>').join('');
+    $('#leaveType').innerHTML='<option value="">Select Leave Type</option>';
+    renderLeaveTypeOptions();
     $('#leaveStart').value=$('#leaveEnd').value=todayMY();
     updateLeaveDays();updateLeaveDocument();
     showLeaveBalance();

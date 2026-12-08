@@ -80,7 +80,7 @@ const newcomer={...staff,'Join Date':'1/12/2026'};
 assert.equal(context('2026-12-01','08:00',[],newcomer).missingOut,false);
 assert.equal(verdict('In','2026-11-30','08:00',[],newcomer).code,'BEFORE_JOIN_DATE');
 assert.match(verdict('Overnight Out','2026-12-01','06:00',missingPair,newcomer).error,/No valid Night Shift/);
-assert.equal(lateForIn(staff,event('29/11/2026','20:00:01','In'),assignments,rules).lateMinutes,1);
+assert.equal(lateForIn(staff,event('29/11/2026','20:00:01','In'),assignments,rules).lateMinutes,0);
 assert.equal(lateForIn(staff,event('29/11/2026','19:48','In'),assignments,rules).lateMinutes,0);
 assert.equal(lateForIn(staff,event('30/11/2026','07:08','In'),assignments,rules).lateMinutes,8);
 // Read-only production reference pattern, identifiers anonymized. No source writes.
@@ -126,3 +126,6 @@ assert.equal(liveAt('01:40').currentWorkingItems[0].currentStatus,'Back from Lun
 assert.equal(liveAt('01:40').currentWorkingItems[0].shiftDate,'2026-11-26');
 assert.equal(liveAt('06:01').currentWorkingItems.length,0);
 console.log('27 Nov Overnight Out -> 29 Nov In and overnight live attendance PASS');
+
+assert.equal(daily('2026-11-29',resumed).actualOTMinutes,600);assert.equal(daily('2026-11-28',[]).status,'Rest Day');
+console.log('Weekend: rest day, actual clock shift preserved, full net duration as OT PASS');
