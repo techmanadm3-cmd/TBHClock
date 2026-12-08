@@ -492,7 +492,7 @@ body{background:#f3f6fb}
 .public-links a{color:#075aaa;text-decoration:underline;text-underline-offset:3px}
 .public-links a:focus-visible{outline:2px solid #075aaa;outline-offset:3px}
 .login-panel>.public-links{margin-top:20px;padding-top:16px;border-top:1px solid #dce5ed}
-.workspace-info-footer{margin-top:20px;padding:12px 0}
+.workspace-info-footer{margin:0}
 .public-no-js{max-width:600px;margin:32px auto;padding:24px;background:white}
 
 /* Account identity and mobile clock confirmation */
@@ -577,3 +577,16 @@ body{background:#f3f6fb}
 
 /* Authorized leave document preview, with no forced download. */
 .leave-document-dialog{width:min(900px,calc(100% - 24px));max-height:90vh;max-height:90dvh;padding:16px;border:1px solid #dce5ef;border-radius:14px;background:#fff;color:#173b68;overflow:auto}.leave-document-dialog::backdrop{background:#092b5c88}.leave-document-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.leave-document-head h2{font-size:18px;margin:0}.leave-document-body{display:grid;place-items:center;min-height:60px;overflow:auto;background:#f4f8fc;border-radius:8px}.leave-document-body img{display:block;max-width:100%;max-height:72vh;object-fit:contain}.leave-document-body iframe{width:100%;height:70vh;border:0;background:white}#leaveLevelHint{display:block;margin-top:4px}
+
+/* Shared fixed workspace footer: align links with the sidebar's Techman logo.
+   Reserve its space so the last table row and form controls remain reachable. */
+:root{--workspace-footer-height:92px}
+#app .workspace{padding-bottom:calc(var(--workspace-footer-height) + 24px + env(safe-area-inset-bottom,0px))}
+#app .workspace-info-footer{position:fixed;left:var(--sidebar-expanded);right:0;bottom:0;z-index:20;min-height:calc(var(--workspace-footer-height) + env(safe-area-inset-bottom,0px));display:flex;align-items:center;justify-content:center;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));background:#f3f6fb;border-top:1px solid #dce5ef;transition:left .2s ease}
+.sidebar-collapsed #app .workspace-info-footer{left:var(--sidebar-collapsed)}
+#app .workspace-info-footer .public-links{gap:8px 16px;text-align:center}
+@media(max-width:760px){
+  :root{--workspace-footer-height:64px}
+  #app .workspace-info-footer,.sidebar-collapsed #app .workspace-info-footer{left:0;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px))}
+  #app .workspace-info-footer .public-links{font-size:11px;gap:6px 12px}
+}

@@ -435,3 +435,11 @@ assert(!server.includes('Staff!A:AJ')&&server.includes("sheets.get('Staff!A:AI')
 assert(app.includes("{key:'email',label:'Email'}")&&app.includes("${esc(x.email||'—')}"),'Staff email column and cell required');
 assert(server.includes("email:String(s.Email||'').trim()"),'Staff List must read primary Email column E');
 assert(html.includes('id="resetStaffFiltersBtn"')&&app.includes("reportTableState.staff={sortKey:'name',sortDir:'asc',filters:{status:'Active'}}"),'Staff reset must restore Active only');
+
+assert.equal((html.match(/class="workspace-info-footer"/g)||[]).length,1,'One shared footer for all authenticated views');
+const sharedFooterCss=require('fs').readFileSync('public/styles.css','utf8');
+assert(sharedFooterCss.includes('#app .workspace-info-footer{position:fixed;left:var(--sidebar-expanded);right:0;bottom:0;'));
+assert(sharedFooterCss.includes('.sidebar-collapsed #app .workspace-info-footer{left:var(--sidebar-collapsed)}'));
+assert(sharedFooterCss.includes('#app .workspace{padding-bottom:calc(var(--workspace-footer-height) + 24px'));
+assert(sharedFooterCss.includes('#app .workspace-info-footer,.sidebar-collapsed #app .workspace-info-footer{left:0'));
+console.log('Shared fixed workspace footer: bottom alignment, collapsed and mobile layout, reserved content space PASS');
