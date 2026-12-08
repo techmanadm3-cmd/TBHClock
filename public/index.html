@@ -219,7 +219,7 @@
           <label for="leaveType">Leave Type <b>*</b></label><select id="leaveType" class="control" required><option value="">Select Leave Type</option></select>
           <label for="leaveStart">Start Date <b>*</b></label><input id="leaveStart" type="date" class="control" required>
           <label for="leaveEnd">End Date <b>*</b></label><input id="leaveEnd" type="date" class="control" required>
-          <label for="leaveLevel">Level <b>*</b></label><select id="leaveLevel" class="control" required><option value="Normal">Normal</option><option value="Emergency">Emergency</option></select>
+          <label for="leaveLevel">Level <b>*</b></label><div><input id="leaveLevel" class="control readonly" readonly aria-describedby="leaveLevelHint"><small id="leaveLevelHint" class="leave-hint">Automatic: within 7 calendar days = Emergency.</small></div>
           <label for="leavePortion">Full/Half Day <b>*</b></label><select id="leavePortion" class="control" required><option>Full Day</option><option>Half Day</option></select>
           <label for="leaveDays">Day <b>*</b></label><div><input id="leaveDays" class="control readonly" type="number" min="0.5" step="0.5" readonly><small class="leave-hint">Automatically calculated from Start Date and End Date (inclusive). Public holidays and rest days are included.</small></div>
           <label for="leaveBroughtForward">Brought Forward Leave <b>*</b></label><select id="leaveBroughtForward" class="control" required><option value="N" selected>No</option><option value="Y">Yes</option></select>
@@ -406,6 +406,11 @@
           <p id="leaveApprovalActionMessage" class="leave-hint" role="status"></p>
           <div class="hr-paging"><button type="button" id="leaveApprovalCancel" class="btn outline">Cancel</button><button type="submit" id="leaveApprovalConfirm" class="btn primary">Confirm</button></div>
         </form></dialog>
+        <dialog id="leaveDocumentDialog" class="leave-document-dialog" aria-labelledby="leaveDocumentTitle">
+          <div class="leave-document-head"><h2 id="leaveDocumentTitle">Supporting Document</h2><button id="leaveDocumentClose" type="button" class="btn outline">Close</button></div>
+          <p id="leaveDocumentStatus" role="status" class="leave-hint"></p>
+          <div id="leaveDocumentBody" class="leave-document-body"></div>
+        </dialog>
       </section>
     </section>
     <section id="guideView" class="view hidden">

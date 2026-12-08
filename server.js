@@ -9,7 +9,7 @@ const { GoogleSheetsClient } = require('./src/googleSheets');
 const {LoginAudit,makeEvent,realAccessAllowed}=require('./src/loginAudit');
 const {yearCalendar,holidayChange}=require('./src/companyCalendar');
 const {visibleLeaveStaff,staffOption,leaveHistory,entitlementReport}=require('./src/leaveReports');
-const {pendingItems,resolvePending,approvalUpdate,attachmentName}=require('./src/leaveApproval');
+const {canOpenLeaveApproval,pendingItems,resolvePending,approvalUpdate,attachmentName}=require('./src/leaveApproval');
 const { CLOCK_TYPES, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate } = require('./src/attendance');
 
 const PORT = Number(process.env.PORT || 8080);
@@ -488,6 +488,7 @@ async function routeApi(req, res, url) {
     const staffRows=await loadStaff();
     user.approvalPermission=approvalRole(user,staffRows);
     user.canOpenApproval=canOpenApproval(user,staffRows);
+    user.canOpenLeaveApproval=AUTH_MODE==='sso'&&canOpenLeaveApproval(user,staffRows);
     user.canUseLeave=AUTH_MODE==='sso'&&!!activeLeaveStaff(user,staffRows);
     user.canUseHR=AUTH_MODE==='sso'&&!!hrStaff(user,staffRows);
     user.canViewLoginLog=AUTH_MODE==='sso'&&!user.preview&&!!itStaff(user,staffRows);
@@ -955,9 +956,9 @@ async function routeApi(req, res, url) {
 
   // Separate leave queue so a Sheets issue cannot prevent clock approvals.
   if(['/api/approval-center/leave','/api/approval-center/leave-action','/api/approval-center/leave-attachment'].includes(url.pathname)){
-    if(AUTH_MODE!=='sso'||!user.canOpenApproval)return json(res,403,{error:'Leave Approval requires an authorized approver.'});
+    if(AUTH_MODE!=='sso')return json(res,403,{error:'Leave Approval requires an authorized approver.'});
     const staffRows=rowsToObjects(await sheets.get('Staff!A:AI'));
-    if(!canOpenApproval(user,staffRows))return json(res,403,{error:'Leave Approval requires an authorized approver.'});
+    if(!canOpenLeaveApproval(user,staffRows))return json(res,403,{error:'Leave Approval requires the assigned staff approver or HR.'});
     if(req.method==='GET'&&url.pathname==='/api/approval-center/leave'){
       return json(res,200,{items:pendingItems(await sheets.get("'Leave Request'!A:X"),staffRows,user),readOnly:!!user.preview},{'cache-control':'no-store'});
     }
@@ -969,7 +970,7 @@ async function routeApi(req, res, url) {
       const file=path.join(UPLOAD_ROOT,'leave-attachments',name);
       if(!fs.existsSync(file)||!fs.statSync(file).isFile())return json(res,404,{error:'Supporting document is unavailable.'});
       const mime={'.pdf':'application/pdf','.jpg':'image/jpeg','.png':'image/png'}[path.extname(name)];
-      res.writeHead(200,{'content-type':mime,'content-disposition':'attachment; filename="'+name+'"','cache-control':'private, no-store','x-content-type-options':'nosniff'});
+      res.writeHead(200,{'content-type':mime,'content-disposition':'inline; filename="'+name+'"','cache-control':'private, no-store','x-content-type-options':'nosniff'});
       return fs.createReadStream(file).pipe(res);
     }
     if(req.method!=='POST'||url.pathname!=='/api/approval-center/leave-action')return json(res,405,{error:'Method not allowed.'});

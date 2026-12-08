@@ -457,6 +457,7 @@ const PUBLIC_USER={staffCode:'',name:'Public Access',department:'',permission:'T
 let authMode='public';
 
 function showAuthGate(message=''){
+  closeLeaveDocument();
   window.TBHUserGuide?.close();
   currentUser=null;
   $('#app').classList.add('hidden');
@@ -750,7 +751,7 @@ function resumeClockLocation(){
   captureClockLocation({silent:true,force:true});
 }
 
-function canUseApprovalClient(){return !!currentUser?.canOpenApproval}
+function canUseApprovalClient(){return !!currentUser?.canOpenApproval||!!currentUser?.canOpenLeaveApproval}
 function setView(view){
   if(view==='guide'&&(authMode!=='sso'||!currentUser||currentUser.public))view='report';
   if(view==='leave'&&!currentUser?.canUseLeave)view='report';
@@ -781,7 +782,7 @@ function setView(view){
   if(view==='report'){showReportMenu();loadReport()}
   if(view==='staff'){reportPanel='staff';loadStaffList()}
   if(view==='approval')loadApprovals();
-  else {++approvalLoadSeq;leaveApprovalData=null;leaveApprovalSelected=null;if($('#leaveApprovalDialog').open)$('#leaveApprovalDialog').close()}
+  else {++approvalLoadSeq;leaveApprovalData=null;leaveApprovalSelected=null;closeLeaveDocument();if($('#leaveApprovalDialog').open)$('#leaveApprovalDialog').close()}
   if(view==='guide')window.TBHUserGuide?.render();
   if(view==='leave')loadLeaveForm();
   if(view==='hr')openHRSettings('menu');
@@ -1015,6 +1016,8 @@ async function saveHR(e){
 }
 function updateLeaveDays(){
   const a=$('#leaveStart').value;
+  const notice=(Date.parse(a+'T00:00:00Z')-Date.parse(todayMY()+'T00:00:00Z'))/86400000;
+  $('#leaveLevel').value=Number.isFinite(notice)?(notice<=7?'Emergency':'Normal'):'';
   const half=$('#leavePortion').value==='Half Day';
   if(half&&a)$('#leaveEnd').value=a;
   $('#leaveEnd').disabled=half;
@@ -1062,7 +1065,7 @@ async function submitLeave(e){
   leaveSaving=true;$('#leaveSave').disabled=true;$('#leaveCancel').disabled=true;
   $('#leaveMessage').textContent='Saving...';
   try{
-    const body={requestId:leaveFormData.requestId,type:$('#leaveType').value,start:$('#leaveStart').value,end:$('#leaveEnd').value,level:$('#leaveLevel').value,portion:$('#leavePortion').value,days:Number($('#leaveDays').value),broughtForward:$('#leaveBroughtForward').value,reason:$('#leaveReason').value,attachments:[]};
+    const body={requestId:leaveFormData.requestId,type:$('#leaveType').value,start:$('#leaveStart').value,end:$('#leaveEnd').value,portion:$('#leavePortion').value,days:Number($('#leaveDays').value),broughtForward:$('#leaveBroughtForward').value,reason:$('#leaveReason').value,attachments:[]};
     body.attachments=await Promise.all([readLeaveAttachment($('#leaveAttachment1').files[0]),readLeaveAttachment($('#leaveAttachment2').files[0])]);
     const result=await api('/api/leave/submit',{method:'POST',body:JSON.stringify(body)});
     leaveFormData=null;
@@ -1736,12 +1739,17 @@ function closeWorkingDetails(){
 let leaveApprovalData=null,leaveApprovalError='',approvalLoadSeq=0,leaveApprovalSelected=null,leaveApprovalSaving=false;
 async function loadApprovals(){
   const seq=++approvalLoadSeq,identity=currentUser;
+  const clock=!!identity?.canOpenApproval,leave=!!identity?.canOpenLeaveApproval;
+  $$('[data-approval-tab]').forEach(b=>b.classList.toggle('hidden',b.dataset.approvalTab==='leave'?!leave:!clock));
+  if(approvalTab==='leave'&&!leave)approvalTab='late';
+  if(approvalTab!=='leave'&&!clock)approvalTab='leave';
+  $$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===approvalTab));
   approvalData={late:[],adjustments:[]};leaveApprovalData=null;leaveApprovalError='';
   $('#lateCount').textContent='—';$('#adjustmentCount').textContent='—';$('#leaveApprovalCount').textContent='—';renderApprovals();
   const same=()=>seq===approvalLoadSeq&&identity===currentUser&&!$('#approvalView').classList.contains('hidden');
   await Promise.allSettled([
-    api('/api/approval-center').then(data=>{if(!same())return;approvalData=data;$('#lateCount').textContent=data.late.length;$('#adjustmentCount').textContent=data.adjustments.length;if(approvalTab!=='leave')renderApprovals()}).catch(e=>{if(same())toast(e.message,'error')}),
-    api('/api/approval-center/leave').then(data=>{if(!same())return;leaveApprovalData=data;$('#leaveApprovalCount').textContent=data.items.length;if(approvalTab==='leave')renderApprovals()}).catch(e=>{if(!same())return;leaveApprovalError=e.message;if(approvalTab==='leave')renderApprovals()})
+    clock?api('/api/approval-center').then(data=>{if(!same())return;approvalData=data;$('#lateCount').textContent=data.late.length;$('#adjustmentCount').textContent=data.adjustments.length;if(approvalTab!=='leave')renderApprovals()}).catch(e=>{if(same())toast(e.message,'error')}):Promise.resolve(),
+    leave?api('/api/approval-center/leave').then(data=>{if(!same())return;leaveApprovalData=data;$('#leaveApprovalCount').textContent=data.items.length;if(approvalTab==='leave')renderApprovals()}).catch(e=>{if(!same())return;leaveApprovalError=e.message;if(approvalTab==='leave')renderApprovals()}):Promise.resolve()
   ]);
 }
 function renderLeaveApprovals(q){
@@ -1776,19 +1784,40 @@ async function saveLeaveApproval(e){
   }catch(e){$('#leaveApprovalActionMessage').textContent=e.message}
   finally{leaveApprovalSaving=false;$('#leaveApprovalConfirm').disabled=$('#leaveApprovalCancel').disabled=false}
 }
-async function downloadLeaveDocument(button){
+let leaveDocumentUrl='',leaveDocumentSeq=0;
+function clearLeaveDocument(){
+  ++leaveDocumentSeq;
+  $('#leaveDocumentBody').replaceChildren();
+  if(leaveDocumentUrl){URL.revokeObjectURL(leaveDocumentUrl);leaveDocumentUrl=''}
+}
+function closeLeaveDocument(){
+  clearLeaveDocument();
+  if($('#leaveDocumentDialog').open)$('#leaveDocumentDialog').close();
+}
+async function viewLeaveDocument(button){
   const item=leaveApprovalData?.items.find(x=>x.id===button.dataset.leaveId);if(!item)return;
+  const dialog=$('#leaveDocumentDialog'),identity=currentUser;
+  clearLeaveDocument();const seq=leaveDocumentSeq;
+  $('#leaveDocumentTitle').textContent='Supporting Document '+button.dataset.leaveDoc;
+  $('#leaveDocumentStatus').textContent='Loading...';
+  if(!dialog.open)dialog.showModal();
   button.disabled=true;
   try{
     const headers=previewEmail?{'x-tbh-preview-email':previewEmail}:{};
     const response=await fetch('/api/approval-center/leave-attachment?'+new URLSearchParams({id:item.id,slot:button.dataset.leaveDoc}),{headers,cache:'no-store'});
     if(!response.ok){const j=await response.json().catch(()=>({}));throw Error(j.error||'Supporting document is unavailable.')}
-    const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
-    const ext=({'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png'})[blob.type]||'file';
-    a.href=url;a.download='leave-attachment-'+button.dataset.leaveDoc+'.'+ext;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
-  }catch(e){toast(e.message,'error')}finally{button.disabled=false}
+    const blob=await response.blob();
+    if(seq!==leaveDocumentSeq||!dialog.open||identity!==currentUser)return;
+    if(!['application/pdf','image/jpeg','image/png'].includes(blob.type))throw Error('Unsupported document format.');
+    leaveDocumentUrl=URL.createObjectURL(blob);
+    const media=document.createElement(blob.type==='application/pdf'?'iframe':'img');
+    if(blob.type==='application/pdf'){media.title='Supporting PDF document';media.setAttribute('sandbox','')}
+    else{media.alt='Supporting leave document';media.addEventListener('error',()=>{if(seq===leaveDocumentSeq)$('#leaveDocumentStatus').textContent='Unable to display image.'},{once:true})}
+    media.src=leaveDocumentUrl;$('#leaveDocumentBody').replaceChildren(media);$('#leaveDocumentStatus').textContent='';
+  }catch(e){if(seq===leaveDocumentSeq)$('#leaveDocumentStatus').textContent=e.message}
+  finally{button.disabled=false}
 }
-function setApprovalTab(tab){approvalTab=tab;$$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===tab));renderApprovals()}
+function setApprovalTab(tab){if(tab==='leave'?!currentUser?.canOpenLeaveApproval:!currentUser?.canOpenApproval)return;approvalTab=tab;$$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===tab));renderApprovals()}
 function approvalActionAttrs(x){
   return `data-clock-key="${esc(x.key)}" data-clock-row="${esc(x.sheetRow||'')}" data-clock-date="${esc(x.date)}" data-clock-time="${esc(x.time)}" data-clock-staff="${esc(x.staffCode)}" data-clock-type="${esc(x.type)}"`;
 }
@@ -1949,11 +1978,13 @@ function resetStaffFilters(){
 $('#staffSearch').oninput=renderStaff;
 $('#resetStaffFiltersBtn').onclick=resetStaffFilters;
 $('#approvalSearch').oninput=renderApprovals;
+$('#leaveDocumentClose').onclick=closeLeaveDocument;
+$('#leaveDocumentDialog').addEventListener('close',clearLeaveDocument);
 $('#leaveApprovalActionForm').onsubmit=saveLeaveApproval;
 $('#leaveApprovalCancel').onclick=()=>{if(!leaveApprovalSaving)$('#leaveApprovalDialog').close()};
 $('#leaveApprovalDialog').addEventListener('cancel',e=>{if(leaveApprovalSaving)e.preventDefault()});
 $('#approvalRows').addEventListener('click',e=>{
-  const doc=e.target.closest('[data-leave-doc]');if(doc){downloadLeaveDocument(doc);return}
+  const doc=e.target.closest('[data-leave-doc]');if(doc){viewLeaveDocument(doc);return}
   const leave=e.target.closest('[data-leave-action]');if(leave){openLeaveApproval(leave);return}
   const lateButton=e.target.closest('[data-late-action]');
   if(lateButton){submitLateApproval(lateButton);return}

@@ -574,3 +574,6 @@ body{background:#f3f6fb}
 
 /* Approval Center third tab and supporting documents. */
 #approvalView .tabbar{overflow-x:auto;flex-wrap:nowrap}#approvalView .approval-tab{flex-shrink:0;white-space:nowrap}.leave-approval-reason{min-width:140px;max-width:280px;white-space:normal;overflow-wrap:anywhere}.leave-attachment-btn{font-size:11px;white-space:nowrap;margin:2px}.hr-edit-dialog textarea{font:inherit;width:100%;resize:vertical}
+
+/* Authorized leave document preview, with no forced download. */
+.leave-document-dialog{width:min(900px,calc(100% - 24px));max-height:90vh;max-height:90dvh;padding:16px;border:1px solid #dce5ef;border-radius:14px;background:#fff;color:#173b68;overflow:auto}.leave-document-dialog::backdrop{background:#092b5c88}.leave-document-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.leave-document-head h2{font-size:18px;margin:0}.leave-document-body{display:grid;place-items:center;min-height:60px;overflow:auto;background:#f4f8fc;border-radius:8px}.leave-document-body img{display:block;max-width:100%;max-height:72vh;object-fit:contain}.leave-document-body iframe{width:100%;height:70vh;border:0;background:white}#leaveLevelHint{display:block;margin-top:4px}

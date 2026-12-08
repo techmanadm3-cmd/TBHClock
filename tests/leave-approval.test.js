@@ -1,6 +1,6 @@
 const assert=require('assert/strict'),fs=require('fs');
 const {LEAVE_HEADERS}=require('../src/leave');
-const {pendingItems,approvalUpdate,attachmentName}=require('../src/leaveApproval');
+const {canOpenLeaveApproval,pendingItems,approvalUpdate,attachmentName}=require('../src/leaveApproval');
 const {balance}=require('../src/entitlement');
 const {approvedLeaveForStaff}=require('../src/monthlyAttendance');
 const id='L-'+'a'.repeat(32);
@@ -9,7 +9,7 @@ const record={'Request id':id,'Date Created':'07/12/2026','Start date':'08/12/20
 const raw=r=>[LEAVE_HEADERS,LEAVE_HEADERS.map(h=>r[h]??'')];
 const user={staffCode:'H',email:'manager@example.test'};
 assert.equal(pendingItems(raw(record),staff,user).length,1);
-assert.equal(pendingItems(raw(record),staff,{staffCode:'T'}).length,1);
+assert.equal(pendingItems(raw(record),staff,{staffCode:'T'}).length,0);
 for(const actor of [{staffCode:'S'},{staffCode:'O'},{staffCode:'H',public:true}])assert.equal(pendingItems(raw(record),staff,actor).length,0);
 assert.equal(pendingItems(raw({...record,'Log By':'unknown'}),staff,user).length,0);
 assert.equal(pendingItems([...raw(record),raw(record)[1]],staff,user).length,0);
@@ -28,4 +28,14 @@ assert.equal(approvedLeaveForStaff(staff[1],staff,[{...record,Approval:'Approved
 const html=fs.readFileSync('public/index.html','utf8'),server=fs.readFileSync('server.js','utf8');
 assert(html.indexOf('data-approval-tab="leave"')>html.indexOf('data-approval-tab="adjustment"'));
 assert(server.includes("withClockSaveLock('leave-submit'"));assert(server.includes("cache.delete('attendance-leave')"));assert(server.includes('sheets.batchUpdateValues'));
-console.log('Leave Approval: TOP/HOD scope, no self approval, pending-only, documents, audit, balance and monthly attendance PASS');
+console.log('Leave Approval: assigned approver/HR scope, no self approval, pending-only, documents, audit, balance and monthly attendance PASS');
+
+const hr={Key:'HR',Status:'Active',Permission:'STAFF',Department1:'HR','Staff Name':'HR Staff'},it={Key:'IT',Status:'Active',Permission:'TOP',Department1:'IT'},manager={...staff[0],Permission:'STAFF'};
+const updated=[manager,...staff.slice(1),hr,it];
+assert(canOpenLeaveApproval({staffCode:'HR'},updated));assert(canOpenLeaveApproval(user,updated));assert(!canOpenLeaveApproval({staffCode:'IT'},updated));
+assert.equal(pendingItems(raw(record),updated,{staffCode:'HR'}).length,1);assert.equal(pendingItems(raw(record),updated,user).length,1);assert.equal(pendingItems(raw(record),updated,{staffCode:'IT'}).length,0);
+assert.equal(pendingItems(raw({...record,'Log By':'HR'}),updated,{staffCode:'HR'}).length,0);
+assert.equal(approvalUpdate(raw(record),updated,{staffCode:'HR',email:'hr@example.test'},body).status,'Approved');
+assert.equal(pendingItems(raw(record),updated.map(s=>s.Key==='HR'?{...s,Status:'Inactive'}:s),{staffCode:'HR'}).length,0);
+const app=fs.readFileSync('public/app.js','utf8');assert(app.includes('viewLeaveDocument(doc)'));assert(!app.includes("a.download='leave-attachment-'"));assert(html.includes('id="leaveDocumentDialog"'));assert(server.includes("'content-disposition':'inline; filename="));
+console.log('Leave approver/HR-only and inline document modal PASS');

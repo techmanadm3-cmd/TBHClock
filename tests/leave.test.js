@@ -1,5 +1,5 @@
 const assert=require('assert/strict'),fs=require('fs');
-const {itStaff,activeLeaveStaff,leaveTypes,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS}=require('../src/leave');
+const {itStaff,activeLeaveStaff,leaveTypes,leaveLevel,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS}=require('../src/leave');
 const staff={Key:'IT1',Status:'Active',Department1:'IT','Staff Name':'IT Staff','Join Date':'01/01/2025'};
 const user={staffCode:'IT1',email:'it@example.test',permission:'STAFF'};
 assert.equal(itStaff(user,[staff]),staff);
@@ -57,3 +57,11 @@ assert.throws(()=>validateLeave({...body,days:1},staff,types),/match the selecte
 assert.throws(()=>validateLeave({...body,days:2.5},staff,types),/match the selected dates/);
 assert.equal(validateLeave({...body,start:'2026-12-07',end:'2026-12-09',days:3},staff,types).days,3);
 assert(h.includes('id="leaveDays" class="control readonly" type="number" min="0.5" step="0.5" readonly'));
+
+const asOf=new Date('2026-12-08T01:00:00Z');
+assert.equal(leaveLevel('2026-12-08',asOf),'Emergency');assert.equal(leaveLevel('2026-12-15',asOf),'Emergency');assert.equal(leaveLevel('2026-12-16',asOf),'Normal');assert.equal(leaveLevel('2026-12-07',asOf),'Emergency');
+assert.equal(leaveLevel('2026-12-15',new Date('2026-12-07T16:00:00Z')),'Emergency');
+assert.equal(validateLeave({...body,level:'Normal'},staff,types,asOf).level,'Emergency');
+assert.equal(leaveRow({...v,level:'Normal'},staff,user,[],asOf)[5],'Emergency');
+assert(h.includes('id="leaveLevel" class="control readonly" readonly'));
+console.log('Automatic leave level: Malaysia calendar dates, inclusive day 7, past dates, server enforcement PASS');

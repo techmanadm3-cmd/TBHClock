@@ -20,7 +20,12 @@ function leaveTypeForStaff(type,staff){
   return true;
 }
 function dateSerial(date){return (Date.parse(date+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000}
-function validateLeave(body,staff,types){
+function leaveLevel(start,now=new Date()){
+  const date=normalizeDate(start);
+  if(!date)throw Error('Select a valid Start Date.');
+  return dateSerial(date)-dateSerial(malaysiaNow(now).date)<=7?'Emergency':'Normal';
+}
+function validateLeave(body,staff,types,now=new Date()){
   if(!body||typeof body!=='object')throw Error('Invalid leave request.');
   const type=types.find(t=>t.name===body.type);
   if(!type||!leaveTypeForStaff(type,staff))throw Error('Select an applicable Leave Type.');
@@ -31,7 +36,7 @@ function validateLeave(body,staff,types){
   const span=dateSerial(end)-dateSerial(start)+1;
   const portion=body.portion;
   if(!['Full Day','Half Day'].includes(portion))throw Error('Select Full or Half Day.');
-  if(!['Normal','Emergency'].includes(body.level))throw Error('Select a valid Level.');
+  const level=leaveLevel(start,now);
   if(portion==='Half Day'&&start!==end)throw Error('Half Day must be 0.5 day on one date.');
   const days=portion==='Half Day'?0.5:span;
   if(body.days!==days)throw Error('Leave Days must match the selected dates and Full/Half Day.');
@@ -41,7 +46,7 @@ function validateLeave(body,staff,types){
   if(type.documentRequired&&!body.attachments[0])throw Error('Attachment-1 supporting document is required for this Leave Type.');
   if(typeof body.requestId!=='string'||!/^L-[a-f0-9]{32}$/.test(body.requestId))throw Error('Invalid request reference. Reopen the form.');
   if(!['Y','N'].includes(body.broughtForward))throw Error('Select Yes or No for Brought Forward Leave.');
-  return {id:body.requestId,type:type.name,start,end,portion,days,level:body.level,reason,broughtForward:body.broughtForward};
+  return {id:body.requestId,type:type.name,start,end,portion,days,level,reason,broughtForward:body.broughtForward};
 }
 function attachmentBytes(input){
   const m=typeof input==='string'&&input.match(/^data:(application\/pdf|image\/jpeg|image\/png);base64,([A-Za-z0-9+/]+={0,2})$/);
@@ -55,7 +60,7 @@ function attachmentBytes(input){
 function leaveRow(v,staff,user,files,now=new Date()){
   const my=malaysiaNow(now);
   const timestamp=dateSerial(my.date)+my.time.split(':').map(Number).reduce((sum,n,i)=>sum+n*[3600,60,1][i],0)/86400;
-  return [v.id,dateSerial(my.date),v.type,dateSerial(v.start),dateSerial(v.end),v.level,v.portion,v.days,v.reason,files[0]||'',files[1]||'','Pending','','',str(staff.Key),'',v.broughtForward,'','','',str(user.email),timestamp,str(staff['Staff Name']),''];
+  return [v.id,dateSerial(my.date),v.type,dateSerial(v.start),dateSerial(v.end),leaveLevel(v.start,now),v.portion,v.days,v.reason,files[0]||'',files[1]||'','Pending','','',str(staff.Key),'',v.broughtForward,'','','',str(user.email),timestamp,str(staff['Staff Name']),''];
 }
 function validHeaders(row){return LEAVE_HEADERS.every((h,i)=>str(row?.[i])===h)}
-module.exports={itStaff,activeLeaveStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS};
+module.exports={itStaff,activeLeaveStaff,leaveTypes,leaveTypeForStaff,leaveLevel,validateLeave,attachmentBytes,leaveRow,validHeaders,LEAVE_HEADERS};

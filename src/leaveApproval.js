@@ -1,6 +1,7 @@
 const {validHeaders}=require('./leave');
 const {requestDate}=require('./entitlement');
-const {canOpenApproval,canApproveStaff}=require('./hierarchy');
+const {activeLeaveStaff}=require('./leave');
+const {reportingTo}=require('./hierarchy');
 const {ownerOfRequest,statusLabel}=require('./leaveReports');
 const str=v=>String(v??'').trim();
 function approvalOwner(record,staffRows){
@@ -17,11 +18,19 @@ function parseRequests(raw){
   for(const {record} of rows){const id=str(record['Request id']);if(id)counts.set(id,(counts.get(id)||0)+1)}
   return rows.filter(({record})=>counts.get(str(record['Request id']))===1);
 }
+function isHR(staff){return str(staff?.Department1).toUpperCase()==='HR'}
+function canOpenLeaveApproval(user,staffRows){
+  const actor=activeLeaveStaff(user,staffRows);
+  if(!actor)return false;
+  const id=str(actor.Key);
+  return isHR(actor)||staffRows.some(s=>str(s.Key)&&str(s.Key)!==id&&reportingTo(s)===id);
+}
 function permitted(user,staffRows,record){
-  if(!user||user.public||!canOpenApproval(user,staffRows))return null;
+  const actor=activeLeaveStaff(user,staffRows);
+  if(!actor)return null;
   const owner=approvalOwner(record,staffRows);
-  if(!owner||staffRows.filter(s=>str(s.Key)===str(owner.Key)).length!==1||!canApproveStaff(user,str(owner.Key),staffRows))return null;
-  return owner;
+  if(!owner||!str(owner.Key)||str(owner.Key)===str(actor.Key)||staffRows.filter(s=>str(s.Key)===str(owner.Key)).length!==1)return null;
+  return isHR(actor)||reportingTo(owner)===str(actor.Key)?owner:null;
 }
 function attachmentName(record,slot){
   const id=str(record['Request id']);
@@ -54,4 +63,4 @@ function approvalUpdate(raw,staffRows,user,body,now=new Date()){
   const timestamp=(now.getTime()+8*3600000-Date.UTC(1899,11,30))/86400000;
   return {row,status,remark,approver:str(actor[0]['Staff Name'])||str(user.staffCode),email:str(user.email),timestamp};
 }
-module.exports={approvalOwner,attachmentName,pendingItems,resolvePending,approvalUpdate};
+module.exports={canOpenLeaveApproval,approvalOwner,attachmentName,pendingItems,resolvePending,approvalUpdate};
