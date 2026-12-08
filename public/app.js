@@ -520,6 +520,7 @@ async function showApp(user){
   $('[data-view="leave"]').classList.toggle('hidden',!currentUser?.canUseLeave);
   $('#leaveReportSection').classList.toggle('hidden',!currentUser?.canUseLeave);
   $('[data-view="hr"]').classList.toggle('hidden',!currentUser?.canUseHR);
+  $('[data-view="history"]').classList.toggle('hidden',!currentUser?.canViewHistory);
   $('[data-view="loginlog"]').classList.toggle('hidden',!currentUser?.canViewLoginLog);
   $('#auditPreviewNotice').classList.toggle('hidden',!currentUser?.preview||!currentUser?.canViewLoginLog);
   renderHeaderEmail();
@@ -758,6 +759,7 @@ function setView(view){
   if(view==='guide'&&(authMode!=='sso'||!currentUser||currentUser.public))view='report';
   if(view==='leave'&&!currentUser?.canUseLeave)view='report';
   if(view==='hr'&&!currentUser?.canUseHR)view='report';
+  if(view==='history'&&!currentUser?.canViewHistory)view='report';
   if(view==='loginlog'&&!currentUser?.canViewLoginLog)view='report';
   if(view==='approval'&&!canUseApprovalClient())view='report';
   if(view!=='report'){reportRequestSeq++;reportPanel='';closeWorkingDetails();}
@@ -768,12 +770,13 @@ function setView(view){
   $('#approvalView').classList.toggle('hidden',view!=='approval');
   $('#leaveView').classList.toggle('hidden',view!=='leave');
   $('#hrView').classList.toggle('hidden',view!=='hr');
+  $('#historyView').classList.toggle('hidden',view!=='history');
   $('#loginLogView').classList.toggle('hidden',view!=='loginlog');
   $('#guideView').classList.toggle('hidden',view!=='guide');
   $('#quickGuideBtn').classList.toggle('hidden',authMode!=='sso'||!currentUser||currentUser.public||!['clock','leave'].includes(view));
   $('#quickGuideBtn').dataset.guideMode=view==='clock'?'clock':'leave';
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
-  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'HR Settings',loginlog:'Audit Log',guide:'User Guide'};
+  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'HR Settings',history:'History',loginlog:'Audit Log',guide:'User Guide'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
   renderHeaderEmail();
   closeMenu();
@@ -789,7 +792,8 @@ function setView(view){
   if(view==='leave')loadLeaveForm();
   if(view==='hr')openHRSettings('menu');
   else {++companyCalSeq;if($('#companyCalDialog').open)$('#companyCalDialog').close()}
-  if(view==='loginlog'){openAuditTab(auditTab)}else{++activitySeq;activityRows=[];if($('#activityDetailDialog').open)$('#activityDetailDialog').close()}
+  if(view==='loginlog'){if(!$('#auditDate').value)$('#auditDate').value=todayMY();loadLoginLog(1)}else{++auditSeq;auditRows=[];$('#auditRows').innerHTML='';if($('#auditDetailDialog').open)$('#auditDetailDialog').close()}
+  if(view==='history'){if(!$('#activityDate').value)$('#activityDate').value=todayMY();loadActivityLog(1)}else{++activitySeq;activityRows=[];$('#activityRows').innerHTML='';$('#activityStaff').innerHTML='<option value="">All Users</option>';$('#activityDetailMeta').innerHTML='';$('#activityDetailRows').innerHTML='';if($('#activityDetailDialog').open)$('#activityDetailDialog').close()}
 }
 let companyCalData=null,companyCalSeq=0,companyCalSaving=false,companyCalSelected=null,hrSettingsPanel='menu';
 const companyMonths=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -860,26 +864,17 @@ async function saveCompanyHoliday(remove=false){
   }catch(e){$('#companyCalMessage').textContent=e.message}
   finally{companyCalSaving=false;$('#companyCalCancel').disabled=false;$('#companyCalSave').disabled=false;$('#companyCalRemove').disabled=!companyCalSelected?.holiday}
 }
-let auditTab='login',activityPage=1,activitySeq=0,activityRows=[];
-const activityAllowed=()=>!!currentUser?.canViewLoginLog;
-function openAuditTab(tab){
-  if(!activityAllowed()||!['login','activity'].includes(tab))return;
-  auditTab=tab;++auditSeq;++activitySeq;activityRows=[];
-  $('#auditLoginPanel').classList.toggle('hidden',tab!=='login');$('#auditActivityPanel').classList.toggle('hidden',tab!=='activity');
-  for(const [id,active] of [['auditLoginTab',tab==='login'],['auditActivityTab',tab==='activity']]){
-    $('#'+id).classList.toggle('active',active);$('#'+id).setAttribute('aria-pressed',String(active));
-  }
-  if(tab==='login'){if(!$('#auditDate').value)$('#auditDate').value=todayMY();loadLoginLog(1)}
-  else{if(!$('#activityDate').value)$('#activityDate').value=todayMY();loadActivityLog(1)}
-}
+let activityPage=1,activitySeq=0,activityRows=[];
+const activityAllowed=()=>!!currentUser?.canViewHistory;
+const auditAllowed=()=>!!currentUser?.canViewLoginLog;
 function activityResultLabel(result){return result==='Intent'?'Pending verification':result==='Unconfirmed'?'Unconfirmed':result}
 async function loadActivityLog(page=1){
-  if(!activityAllowed()||auditTab!=='activity')return;
+  if(!activityAllowed()||$('#historyView').classList.contains('hidden'))return;
   const seq=++activitySeq,identity=currentUser,day=$('#activityDate').value,module=$('#activityModule').value,action=$('#activityAction').value,staffId=$('#activityStaff').value,search=$('#activitySearch').value.trim(),result=$('#activityResult').value;
   activityRows=[];$('#activityRows').innerHTML='';$('#activityStatus').textContent='Loading...';$('#activityPrev').disabled=$('#activityNext').disabled=true;
   try{
     const data=await api('/api/activity-log?'+new URLSearchParams({day,module,action,staffId,search,result,page:String(page)}));
-    if(seq!==activitySeq||identity!==currentUser||auditTab!=='activity'||$('#loginLogView').classList.contains('hidden'))return;
+    if(seq!==activitySeq||identity!==currentUser||$('#historyView').classList.contains('hidden'))return;
     const users=[...new Map(data.options.map(s=>[s.staff_id,s])).values()];
     $('#activityStaff').innerHTML='<option value="">All Users</option>'+users.map(s=>'<option value="'+esc(s.staff_id)+'">'+esc(s.staff_name+' · '+s.staff_id)+'</option>').join('');
     $('#activityStaff').value=users.some(s=>s.staff_id===staffId)?staffId:'';
@@ -904,7 +899,7 @@ function showActivityDetail(i){
 }
 let auditPage=1,auditSeq=0,auditRows=[];
 async function loadLoginLog(page=1){
-  if(!activityAllowed())return;
+  if(!auditAllowed()||$('#loginLogView').classList.contains('hidden'))return;
   const seq=++auditSeq,day=$('#auditDate').value,department=$('#auditDept').value,staffId=$('#auditStaff').value,event=$('#auditEvent').value;
   $('#auditStatus').textContent='Loading...';$('#auditRows').innerHTML='';auditRows=[];
   $('#auditPrev').disabled=$('#auditNext').disabled=true;
@@ -930,7 +925,7 @@ async function loadLoginLog(page=1){
   }catch(e){if(seq===auditSeq){$('#auditStatus').textContent=e.message;$('#auditPage').textContent='';$('#auditRows').innerHTML='<tr><td colspan="7" class="empty-cell">Unable to load login records</td></tr>'}}
 }
 function showAuditDetail(i){
-  const r=auditRows[i];if(!r||!activityAllowed())return;
+  const r=auditRows[i];if(!r||!auditAllowed())return;
   const fields=[['Staff ID',r.staff_id],['Staff Name',r.staff_name],['Email',r.email],['Department',r.department],['Date & Time',new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',dateStyle:'medium',timeStyle:'medium'}).format(new Date(r.occurred_at))],['Event',r.event],['Result',r.result],['Device',r.device_type],['OS',r.os],['Browser',r.browser],['Device ID',r.device_id],['IP Address',r.ip_address],['Remark',r.remark]];
   $('#auditDetailBody').innerHTML=fields.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v||'—')+'</dd>').join('');
   $('#auditDetailDialog').showModal();
@@ -2000,7 +1995,7 @@ $('#auditDate').onchange=()=>{$('#auditDept').value='';$('#auditStaff').value=''
 $('#auditDept').onchange=()=>{$('#auditStaff').value='';loadLoginLog(1)};
 $('#auditStaff').onchange=()=>loadLoginLog(1);$('#auditEvent').onchange=()=>loadLoginLog(1);$('#auditRefresh').onclick=()=>loadLoginLog(1);
 $('#auditPrev').onclick=()=>loadLoginLog(auditPage-1);$('#auditNext').onclick=()=>loadLoginLog(auditPage+1);
-$('#auditLoginTab').onclick=()=>openAuditTab('login');$('#auditActivityTab').onclick=()=>openAuditTab('activity');
+
 for(const id of ['activityDate','activityStaff','activityModule','activityAction','activityResult','activitySearch'])$('#'+id).onchange=()=>{if(id==='activityDate')$('#activityStaff').value='';loadActivityLog(1)};
 $('#activityRefresh').onclick=()=>loadActivityLog(1);$('#activityPrev').onclick=()=>loadActivityLog(activityPage-1);$('#activityNext').onclick=()=>loadActivityLog(activityPage+1);
 $('#activityRows').onclick=e=>{const b=e.target.closest('[data-activity-detail]');if(b)showActivityDetail(Number(b.dataset.activityDetail))};
