@@ -7,6 +7,7 @@ const {itStaff,activeLeaveStaff,leaveTypes,leaveTypeForStaff,validateLeave,attac
 const {hrStaff,yearValue,amount,futureAnnualType,isAdvance,isUnpaid,unpaidEligibility,checkUnpaid,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const {LoginAudit,makeEvent,realAccessAllowed}=require('./src/loginAudit');
+const {ActivityAudit}=require('./src/activityAudit');
 const {yearCalendar,holidayChange}=require('./src/companyCalendar');
 const {visibleLeaveStaff,staffOption,leaveHistory,entitlementReport}=require('./src/leaveReports');
 const {canOpenLeaveApproval,pendingItems,resolvePending,approvalUpdate,attachmentName}=require('./src/leaveApproval');
@@ -24,6 +25,7 @@ const GOOGLE_OAUTH_CLIENT_SECRET = String(process.env.GOOGLE_OAUTH_CLIENT_SECRET
 const UPLOAD_ROOT = process.env.UPLOAD_ROOT || path.join(__dirname,'uploads');
 const CLOCK_IMAGE_ROOT = path.join(UPLOAD_ROOT,'clock-images');
 const loginAudit=new LoginAudit({root:path.join(UPLOAD_ROOT,'login-audit-spool'),password:process.env.TBH_LOGIN_DB_PASSWORD});
+const activityAudit=new ActivityAudit({root:path.join(UPLOAD_ROOT,'activity-audit-spool'),pool:loginAudit.pool,enabled:loginAudit.enabled});
 const credentialsJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON ? JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON) : null;
 const credentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(__dirname, 'secrets/google-service-account.json');
 const sheets = new GoogleSheetsClient({ spreadsheetId: SPREADSHEET_ID, credentialsPath, credentialsJson });
@@ -396,6 +398,9 @@ function saveClockImage(image,staffCode,dateYmd,time){
 async function routeApi(req, res, url) {
   // All preview mutations are denied, including future routes and auth actions.
   if(req.headers[PREVIEW_HEADER]!==undefined&&req.method!=='GET')return json(res,403,{error:'Preview is read-only.'});
+  if(req.method==='GET'&&url.pathname==='/api/health/activity-audit'){
+    const ok=await activityAudit.health();return json(res,ok?200:503,{activityAudit:ok});
+  }
   if(req.method==='GET'&&url.pathname==='/api/health/login-audit'){
     const ok=await loginAudit.health();return json(res,ok?200:503,{loginAudit:ok});
   }
@@ -508,6 +513,11 @@ async function routeApi(req, res, url) {
     logAuth(req,'Access',actor,deviceId);
     return json(res,200,{ok:true},{'set-cookie':auditDeviceCookie(deviceId)});
   }
+  if(req.method==='GET'&&url.pathname==='/api/activity-log'){
+    if(AUTH_MODE!=='sso'||user.preview||req.headers[PREVIEW_HEADER]!==undefined||!itStaff(actor,rowsToObjects(await sheets.get('Staff!A:AI'))))return json(res,403,{error:'Audit Log is restricted to authenticated IT staff.'});
+    try{return json(res,200,await activityAudit.list({day:url.searchParams.get('day')||malaysiaNow().date,module:url.searchParams.get('module')||'',action:url.searchParams.get('action')||'',staffId:url.searchParams.get('staffId')||'',search:url.searchParams.get('search')||'',result:url.searchParams.get('result')||'',page:url.searchParams.get('page')}))}
+    catch{return json(res,503,{error:'Activity log is temporarily unavailable or the filter is invalid.'})}
+  }
   if(req.method==='GET'&&url.pathname==='/api/login-log'){
     if(AUTH_MODE!=='sso'||user.preview||req.headers[PREVIEW_HEADER]!==undefined||!itStaff(actor,rowsToObjects(await sheets.get('Staff!A:AI'))))return json(res,403,{error:'Login log is restricted to authenticated IT staff.'});
     try{return json(res,200,await loginAudit.list({day:url.searchParams.get('day')||malaysiaNow().date,department:url.searchParams.get('department')||'',staffId:url.searchParams.get('staffId')||'',event:url.searchParams.get('event')||'',page:url.searchParams.get('page')}))}
@@ -560,7 +570,9 @@ async function routeApi(req, res, url) {
     return await withClockSaveLock('company-calendar-write',async()=>{
       let change;
       try{change=holidayChange(await sheets.get('DateDim!A:D'),body)}catch(e){return json(res,409,{error:e.message})}
-      await sheets.update('DateDim!D'+change.row+':D'+change.row,[change.holiday],'RAW');
+      await activityAudit.run(user,{module:'Calendar',action:change.holiday?(body.previous?'Edit':'Add'):'Remove',recordId:body.date,before:{Holiday:body.previous},after:{Holiday:change.holiday}},async()=>{
+        await sheets.update('DateDim!D'+change.row+':D'+change.row,[change.holiday],'RAW');
+      });
       cache.delete('datedim');
       return json(res,200,{ok:true});
     });
@@ -599,10 +611,12 @@ async function routeApi(req, res, url) {
       const current=balance(ent,rowsToObjects(requestRaw),target,staffRows,year,body.type);
       // Never silently reduce an allowance below existing approved + pending use.
       if(entitlement+1e-8<current.approved+current.pending||bf+1e-8<current.bfApproved+current.bfPending)return json(res,409,{error:'Entitlement cannot be lower than existing approved and pending leave.'});
-      if(!String(raw[0]?.[5]||'').trim())await sheets.update("'Leave Entitlement'!F1:F1",[ENT_HEADERS[5]],'RAW');
       const row=[Number(year),target['Staff Name'],body.type,entitlement,bf,String(target.Key).trim()];
-      if(matches.length)await sheets.update("'Leave Entitlement'!A"+matches[0].row+":F"+matches[0].row,row,'RAW');
-      else await sheets.append("'Leave Entitlement'!A:F",row,'RAW');
+      await activityAudit.run(user,{module:'Leave Entitlement',action:matches.length?'Edit':'Add',recordId:[target.Key,year,body.type].join(' | '),targetStaffId:target.Key,before:matches.length?{Year:year,'Leave Type':body.type,Entitlement:matches[0].entitlement,BF:matches[0].bf}:{},after:{Year:year,'Leave Type':body.type,Entitlement:entitlement,BF:bf}},async()=>{
+        if(!String(raw[0]?.[5]||'').trim())await sheets.update("'Leave Entitlement'!F1:F1",[ENT_HEADERS[5]],'RAW');
+        if(matches.length)await sheets.update("'Leave Entitlement'!A"+matches[0].row+":F"+matches[0].row,row,'RAW');
+        else await sheets.append("'Leave Entitlement'!A:F",row,'RAW');
+      });
       return json(res,200,{ok:true});
     });
   }
@@ -698,7 +712,9 @@ async function routeApi(req, res, url) {
         files[i]='leave-attachments/'+filename;
       }
       // RAW protects reasons from formula injection; date fields are native Sheets serial values.
-      await sheets.append("'Leave Request'!A:X",leaveRow(v,freshSelf,user,files,submittedAt,freshDims),'RAW');
+      await activityAudit.run(user,{module:'Leave',action:'Add',recordId:v.id,targetStaffId:freshSelf.Key,after:{'Leave Type':v.type,'Start Date':v.start,'End Date':v.end,Day:v.days,Level:v.level,'Full/Half Day':v.portion,BF:v.broughtForward,Approval:'Pending','Attachment Count':files.filter(Boolean).length}},async()=>{
+        await sheets.append("'Leave Request'!A:X",leaveRow(v,freshSelf,user,files,submittedAt,freshDims),'RAW');
+      });
       return json(res,200,{ok:true,id:v.id,approval:'Pending'});
     });
   }
@@ -785,10 +801,12 @@ async function routeApi(req, res, url) {
       ['Reporting To',manager]
     ];
     if(body.gender!==undefined)updates.push(['Gender',gender]);
-    for(const [header,value] of updates){
-      const column=sheetColumnLetter(headers.indexOf(header));
-      await sheets.update(`Staff!${column}${sheetRow}`,[value]);
-    }
+    await activityAudit.run(user,{module:'Staff',action:'Edit',recordId:staffCode,targetStaffId:staffCode,before:Object.fromEntries(updates.map(([h])=>[h,record[h]??''])),after:Object.fromEntries(updates)},async()=>{
+      for(const [header,value] of updates){
+        const column=sheetColumnLetter(headers.indexOf(header));
+        await sheets.update(`Staff!${column}${sheetRow}`,[value]);
+      }
+    });
     cache.delete('staff');
 
     return json(res,200,{
@@ -865,7 +883,9 @@ async function routeApi(req, res, url) {
       'Reporting To':manager
     };
     const row=headers.map(header=>Object.prototype.hasOwnProperty.call(valuesByHeader,header)?valuesByHeader[header]:'');
-    await sheets.append('Staff!A:AI',row);
+    await activityAudit.run(user,{module:'Staff',action:'Add',recordId:staffCode,targetStaffId:staffCode,after:valuesByHeader},async()=>{
+      await sheets.append('Staff!A:AI',row);
+    });
     cache.delete('staff');
 
     return json(res,200,{
@@ -996,10 +1016,12 @@ async function routeApi(req, res, url) {
       const [raw,freshStaffRaw]=await Promise.all([sheets.get("'Leave Request'!A:X"),sheets.get('Staff!A:AI')]);
       const u=approvalUpdate(raw,rowsToObjects(freshStaffRaw),user,body);
       // Only approval and audit columns; preserve every entitlement formula and original request field.
-      await sheets.batchUpdateValues([
-        {range:"'Leave Request'!L"+u.row+":N"+u.row,values:[[u.status,u.remark,u.approver]]},
-        {range:"'Leave Request'!U"+u.row+":V"+u.row,values:[[u.email,u.timestamp]]}
-      ],'RAW');
+      await activityAudit.run(user,{module:'Leave Approval',action:body.action==='approve'?'Approve':'Reject',recordId:body.id,targetStaffId:body.staffCode,before:{Approval:raw[u.row-1]?.[11]||'','Approve By':raw[u.row-1]?.[13]||''},after:{Approval:u.status,'Approve By':u.approver}},async()=>{
+        await sheets.batchUpdateValues([
+          {range:"'Leave Request'!L"+u.row+":N"+u.row,values:[[u.status,u.remark,u.approver]]},
+          {range:"'Leave Request'!U"+u.row+":V"+u.row,values:[[u.email,u.timestamp]]}
+        ],'RAW');
+      });
       cache.delete('attendance-leave');
       return json(res,200,{ok:true,status:u.status});
     });
@@ -1102,7 +1124,9 @@ async function routeApi(req, res, url) {
 
       const status=action==='approve'?'Approved':'Rejected';
       const approvalBy=approvalByText(action,approvalActor(approverStaff,user));
-      await sheets.update(`Clock!I${resolvedSheetRow}:J${resolvedSheetRow}`,[status,approvalBy]);
+      await activityAudit.run(user,{module:'Clock Late Approval',action:action==='approve'?'Approve':'Reject',recordId:key,targetStaffId:String(rawRows[rowIndex]?.[3]||''),before:{Approval:resolvedItem.approval||'','Approve By':rawRows[rowIndex]?.[9]||''},after:{Approval:status,'Approve By':approvalBy}},async()=>{
+        await sheets.update(`Clock!I${resolvedSheetRow}:J${resolvedSheetRow}`,[status,approvalBy]);
+      });
       cache.delete('clock');
       return json(res,200,{ok:true,key,status,approvalBy,row:resolvedSheetRow});
     });
@@ -1175,7 +1199,9 @@ async function routeApi(req, res, url) {
 
       const status=action==='approve'?'Approved':'Rejected';
       const approvalBy=approvalByText(action,approvalActor(approverStaff,user));
-      await sheets.update(`Clock!I${resolvedSheetRow}:J${resolvedSheetRow}`,[status,approvalBy]);
+      await activityAudit.run(user,{module:'Clock Adjustment Approval',action:action==='approve'?'Approve':'Reject',recordId:key,targetStaffId:String(rawRows[rowIndex]?.[3]||''),before:{Approval:resolvedItem.approval||'','Approve By':rawRows[rowIndex]?.[9]||''},after:{Approval:status,'Approve By':approvalBy}},async()=>{
+        await sheets.update(`Clock!I${resolvedSheetRow}:J${resolvedSheetRow}`,[status,approvalBy]);
+      });
       cache.delete('clock');
       return json(res,200,{ok:true,key,status,approvalBy,row:resolvedSheetRow});
     });
@@ -1240,7 +1266,7 @@ async function routeApi(req, res, url) {
       const today=ymdToDmy(todayYmd);
       const stamp=`${today} ${nowTime}`;
       const row=[uniqueKey,date,time,staff.Key,body.type,locationValue,remarks,adjustment,approval,'',imagePath,stamp,staff.Department1||'',staff['Job Title']||staff.Department||'','','',staff['Staff Name']||'','',''];
-      try{await sheets.append('Clock!A:T',row)}
+      try{await activityAudit.run(user,{module:'Clock',action:adjustment==='Yes'?'Adjustment':'Clock',recordId:uniqueKey,targetStaffId:staff.Key,after:{Date:date,Time:time,Type:body.type,Adjustment:adjustment,Approval:approval}},async()=>{await sheets.append('Clock!A:T',row)})}
       catch(e){try{fs.unlinkSync(path.join(UPLOAD_ROOT,imagePath))}catch{};throw e}
       cache.delete('clock');
       return json(res,200,{ok:true,key:uniqueKey,date,time,type:body.type,approval,image:imagePath});

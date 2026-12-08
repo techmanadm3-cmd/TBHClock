@@ -38,5 +38,6 @@ done
   printf "ALTER ROLE tbh_login_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '%s';
 " "$APP_PW"
   cat "$(dirname "$0")/login-audit.sql"
+  cat "$(dirname "$0")/activity-audit.sql"
 } | docker exec -i "$DB" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d tbh_hr >/dev/null
 echo LOGIN_DB_READY=PASS

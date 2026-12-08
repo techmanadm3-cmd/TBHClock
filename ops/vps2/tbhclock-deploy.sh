@@ -136,6 +136,12 @@ if ! curl --max-time 15 -fsS "http://127.0.0.1:$NEW_PORT/api/health/login-audit"
   exit 80
 fi
 echo "DEPLOY_LOGIN_AUDIT=PASS"
+if ! curl --max-time 15 -fsS "http://127.0.0.1:$NEW_PORT/api/health/activity-audit" | grep -q '"activityAudit":true'; then
+  echo "DEPLOY_ACTIVITY_AUDIT=FAIL" >&2
+  TBHCLOCK_HOST_PORT="$NEW_PORT" docker compose -f "$NEW_COMPOSE" -p "$NEW_PROJECT" --env-file "$SHARED/.env" down --timeout 10 --remove-orphans || true
+  exit 87
+fi
+echo "DEPLOY_ACTIVITY_AUDIT=PASS"
 
 # Check the candidate's actual auth configuration before changing ingress.
 EXPECTED_AUTH_MODE=$(sed -n 's/^AUTH_MODE=//p' "$SHARED/.env" | tail -n 1)

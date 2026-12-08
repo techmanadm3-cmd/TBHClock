@@ -457,6 +457,7 @@ const PUBLIC_USER={staffCode:'',name:'Public Access',department:'',permission:'T
 let authMode='public';
 
 function showAuthGate(message=''){
+  ++activitySeq;activityRows=[];if($('#activityDetailDialog').open)$('#activityDetailDialog').close();
   closeLeaveDocument();
   window.TBHUserGuide?.close();
   currentUser=null;
@@ -771,7 +772,7 @@ function setView(view){
   $('#quickGuideBtn').classList.toggle('hidden',authMode!=='sso'||!currentUser||currentUser.public||!['clock','leave'].includes(view));
   $('#quickGuideBtn').dataset.guideMode=view==='clock'?'clock':'leave';
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
-  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'HR Settings',loginlog:'User Login Log',guide:'User Guide'};
+  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'HR Settings',loginlog:'Audit Log',guide:'User Guide'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
   renderHeaderEmail();
   closeMenu();
@@ -787,7 +788,7 @@ function setView(view){
   if(view==='leave')loadLeaveForm();
   if(view==='hr')openHRSettings('menu');
   else {++companyCalSeq;if($('#companyCalDialog').open)$('#companyCalDialog').close()}
-  if(view==='loginlog'){if(!$('#auditDate').value)$('#auditDate').value=todayMY();loadLoginLog(1)}
+  if(view==='loginlog'){openAuditTab(auditTab)}else{++activitySeq;activityRows=[];if($('#activityDetailDialog').open)$('#activityDetailDialog').close()}
 }
 let companyCalData=null,companyCalSeq=0,companyCalSaving=false,companyCalSelected=null,hrSettingsPanel='menu';
 const companyMonths=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -857,6 +858,48 @@ async function saveCompanyHoliday(remove=false){
     $('#companyCalDialog').close();toast(remove?'Public holiday removed':'Public holiday saved');await loadCompanyCalendar();
   }catch(e){$('#companyCalMessage').textContent=e.message}
   finally{companyCalSaving=false;$('#companyCalCancel').disabled=false;$('#companyCalSave').disabled=false;$('#companyCalRemove').disabled=!companyCalSelected?.holiday}
+}
+let auditTab='login',activityPage=1,activitySeq=0,activityRows=[];
+const activityAllowed=()=>!!currentUser?.canViewLoginLog&&!currentUser?.preview;
+function openAuditTab(tab){
+  if(!activityAllowed()||!['login','activity'].includes(tab))return;
+  auditTab=tab;++auditSeq;++activitySeq;activityRows=[];
+  $('#auditLoginPanel').classList.toggle('hidden',tab!=='login');$('#auditActivityPanel').classList.toggle('hidden',tab!=='activity');
+  for(const [id,active] of [['auditLoginTab',tab==='login'],['auditActivityTab',tab==='activity']]){
+    $('#'+id).classList.toggle('active',active);$('#'+id).setAttribute('aria-pressed',String(active));
+  }
+  if(tab==='login'){if(!$('#auditDate').value)$('#auditDate').value=todayMY();loadLoginLog(1)}
+  else{if(!$('#activityDate').value)$('#activityDate').value=todayMY();loadActivityLog(1)}
+}
+function activityResultLabel(result){return result==='Intent'?'Pending verification':result==='Unconfirmed'?'Unconfirmed':result}
+async function loadActivityLog(page=1){
+  if(!activityAllowed()||auditTab!=='activity')return;
+  const seq=++activitySeq,identity=currentUser,day=$('#activityDate').value,module=$('#activityModule').value,action=$('#activityAction').value,staffId=$('#activityStaff').value,search=$('#activitySearch').value.trim(),result=$('#activityResult').value;
+  activityRows=[];$('#activityRows').innerHTML='';$('#activityStatus').textContent='Loading...';$('#activityPrev').disabled=$('#activityNext').disabled=true;
+  try{
+    const data=await api('/api/activity-log?'+new URLSearchParams({day,module,action,staffId,search,result,page:String(page)}));
+    if(seq!==activitySeq||identity!==currentUser||auditTab!=='activity'||$('#loginLogView').classList.contains('hidden'))return;
+    const users=[...new Map(data.options.map(s=>[s.staff_id,s])).values()];
+    $('#activityStaff').innerHTML='<option value="">All Users</option>'+users.map(s=>'<option value="'+esc(s.staff_id)+'">'+esc(s.staff_name+' · '+s.staff_id)+'</option>').join('');
+    $('#activityStaff').value=users.some(s=>s.staff_id===staffId)?staffId:'';
+    activityPage=data.page;const pages=Math.max(1,Math.ceil(data.total/10));
+    if(activityPage>pages){loadActivityLog(pages);return}
+    activityRows=data.items;
+    const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+    $('#activityRows').innerHTML=activityRows.map((r,i)=>'<tr><td>'+esc(fmt.format(new Date(r.occurred_at)))+'</td><td><strong>'+esc(r.staff_name||r.staff_id)+'</strong><small>'+esc(r.staff_id)+'</small></td><td>'+esc(r.department)+'</td><td>'+esc(r.module)+'</td><td>'+esc(r.action)+'</td><td class="activity-record">'+esc(r.record_id)+'</td><td><span class="pill '+(r.result==='Success'?'Complete':'Missing-In')+'">'+esc(activityResultLabel(r.result))+'</span></td><td><button class="btn outline" type="button" data-activity-detail="'+i+'">View</button></td></tr>').join('')||'<tr><td colspan="8" class="empty-cell">No recorded activity for this date</td></tr>';
+    $('#activityStatus').textContent=data.total+' records · Malaysia Time'+(data.pendingSync?' · '+data.pendingSync+' journal events awaiting SQL sync':'')+(data.syncWarning?' · Audit warning — contact IT':'');
+    $('#activityPage').textContent='Page '+activityPage+' / '+pages;$('#activityPrev').disabled=activityPage<=1;$('#activityNext').disabled=activityPage>=pages;
+  }catch(e){if(seq===activitySeq){$('#activityStatus').textContent=e.message;$('#activityPage').textContent='';$('#activityRows').innerHTML='<tr><td colspan="8" class="empty-cell">Unable to load activity records</td></tr>'}}
+}
+function showActivityDetail(i){
+  const r=activityRows[i];if(!r||!activityAllowed())return;
+  const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',dateStyle:'medium',timeStyle:'medium'});
+  const fields=[['User',r.staff_name],['Staff ID',r.staff_id],['Email',r.email],['Department',r.department],['Permission',r.permission],['Date & Time',fmt.format(new Date(r.occurred_at))],['Module',r.module],['Action',r.action],['Record ID',r.record_id],['Target Staff ID',r.target_staff_id],['Result',activityResultLabel(r.result)],['Activity ID',r.operation_id]];
+  $('#activityDetailMeta').innerHTML=fields.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v||'—')+'</dd>').join('');
+  const a=r.before_data||{},b=r.after_data||{},keys=[...new Set([...Object.keys(a),...Object.keys(b)])];
+  $('#activityDetailRows').innerHTML=keys.map(k=>'<tr><td>'+esc(k)+'</td><td>'+esc(a[k]??'—')+'</td><td>'+esc(b[k]??'—')+'</td></tr>').join('')||'<tr><td colspan="3" class="empty-cell">No tracked field differences</td></tr>';
+  $('#activityDetailNotice').textContent=r.result==='Success'?'Recorded values from the successful server write. Sensitive content is excluded.':'Outcome not confirmed. After values are requested changes, not verified source data. Reconcile against the source record.';
+  $('#activityDetailDialog').showModal();
 }
 let auditPage=1,auditSeq=0,auditRows=[];
 async function loadLoginLog(page=1){
@@ -1956,6 +1999,11 @@ $('#auditDate').onchange=()=>{$('#auditDept').value='';$('#auditStaff').value=''
 $('#auditDept').onchange=()=>{$('#auditStaff').value='';loadLoginLog(1)};
 $('#auditStaff').onchange=()=>loadLoginLog(1);$('#auditEvent').onchange=()=>loadLoginLog(1);$('#auditRefresh').onclick=()=>loadLoginLog(1);
 $('#auditPrev').onclick=()=>loadLoginLog(auditPage-1);$('#auditNext').onclick=()=>loadLoginLog(auditPage+1);
+$('#auditLoginTab').onclick=()=>openAuditTab('login');$('#auditActivityTab').onclick=()=>openAuditTab('activity');
+for(const id of ['activityDate','activityStaff','activityModule','activityAction','activityResult','activitySearch'])$('#'+id).onchange=()=>{if(id==='activityDate')$('#activityStaff').value='';loadActivityLog(1)};
+$('#activityRefresh').onclick=()=>loadActivityLog(1);$('#activityPrev').onclick=()=>loadActivityLog(activityPage-1);$('#activityNext').onclick=()=>loadActivityLog(activityPage+1);
+$('#activityRows').onclick=e=>{const b=e.target.closest('[data-activity-detail]');if(b)showActivityDetail(Number(b.dataset.activityDetail))};
+$('#activityDetailClose').onclick=()=>$('#activityDetailDialog').close();
 $('#auditRows').onclick=e=>{const b=e.target.closest('[data-audit-detail]');if(b)showAuditDetail(Number(b.dataset.auditDetail))};
 $('#auditDetailClose').onclick=()=>$('#auditDetailDialog').close();
 window.addEventListener('focus',()=>void recordRealAccess());

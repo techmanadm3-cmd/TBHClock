@@ -592,3 +592,5 @@ body{background:#f3f6fb}
 }
 
 .company-cal-day.rest{background:#f1f4f8;color:#64748b}#unpaidLeaveHint{display:block;margin-top:4px}
+
+.audit-tabs{display:flex;gap:8px;margin:0 0 14px}.audit-tabs .active{color:#fff;background:#075aaa;border-color:#075aaa}.activity-record{max-width:260px;overflow-wrap:anywhere;white-space:normal}#activityDetailDialog{width:min(800px,calc(100% - 24px));max-height:85vh;overflow:auto}#activityDetailDialog td{white-space:normal;overflow-wrap:anywhere}#activityDetailNotice{margin:12px 0}

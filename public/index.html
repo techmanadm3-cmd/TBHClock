@@ -50,7 +50,7 @@
     </nav>
     <div class="sidebar-footer">
       <nav class="sidebar-help-nav" aria-label="Utilities and help">
-      <button class="nav-item hidden" data-view="loginlog" title="User Login Log"><span aria-hidden="true">◴</span><em>User Login Log</em></button>
+      <button class="nav-item hidden" data-view="loginlog" title="Audit Log"><span aria-hidden="true">◴</span><em>Audit Log</em></button>
       <button class="nav-item hidden" data-view="guide" title="User Guide"><span class="nav-guide-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 5c-3-2-6-2-10-1v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1v15"/></svg></span><em>User Guide</em></button>
       </nav>
       <div class="sidebar-powered" title="Powered by Techman — Transform Information(M) Sdn Bhd.">
@@ -272,8 +272,9 @@
       </form></dialog>
     </section>
     <section id="loginLogView" class="view hidden">
-      <div class="page-hero"><div><div class="page-title-line"><span class="page-icon square-icon">◴</span><h1>User Login Log</h1></div><p>Real authenticated user activity</p></div></div>
-      <section class="staff-card hr-ent-card">
+      <div class="page-hero"><div><div class="page-title-line"><span class="page-icon square-icon">◴</span><h1>Audit Log</h1></div><p>Real authenticated user activity</p></div></div>
+      <div class="audit-tabs" role="group" aria-label="Audit Log history"><button type="button" id="auditLoginTab" class="btn outline active" aria-pressed="true">Login History</button><button type="button" id="auditActivityTab" class="btn outline" aria-pressed="false">Activity History</button></div>
+      <section id="auditLoginPanel" class="staff-card hr-ent-card">
         <div class="table-head"><div><h2>Login &amp; Access</h2><p id="auditStatus" role="status"></p></div><button id="auditRefresh" type="button" class="btn outline">Refresh</button></div>
         <div class="report-summary audit-summary"><div><span>Active Users</span><strong id="auditUsers">—</strong></div><div><span>Successful Logins</span><strong id="auditLogins">—</strong></div><div><span>Failed Logins</span><strong id="auditFailed">—</strong></div></div>
         <div class="hr-filters audit-filters">
@@ -285,6 +286,20 @@
         <div class="table-wrap"><table><thead><tr><th>Time ↓</th><th>Staff Name</th><th>Department</th><th>Event</th><th>Device</th><th>Result</th><th>Action</th></tr></thead><tbody id="auditRows"></tbody></table></div>
         <div class="hr-paging"><button id="auditPrev" class="btn outline" type="button" disabled>Previous</button><span id="auditPage"></span><button id="auditNext" class="btn outline" type="button" disabled>Next</button></div>
       </section>
+      <section id="auditActivityPanel" class="staff-card hr-ent-card hidden">
+        <div class="table-head"><div><h2>Activity History</h2><p id="activityStatus" role="status"></p></div><button id="activityRefresh" class="btn outline" type="button">Refresh</button></div>
+        <div class="hr-filters audit-filters">
+          <label>Date <input id="activityDate" type="date" class="control"></label>
+          <label>User <select id="activityStaff" class="control"><option value="">All Users</option></select></label>
+          <label>Module <select id="activityModule" class="control"><option value="">All Modules</option><option>Clock</option><option>Clock Late Approval</option><option>Clock Adjustment Approval</option><option>Leave</option><option>Leave Approval</option><option>Staff</option><option>Leave Entitlement</option><option>Calendar</option></select></label>
+          <label>Action <select id="activityAction" class="control"><option value="">All Actions</option><option>Add</option><option>Edit</option><option>Approve</option><option>Reject</option><option>Remove</option><option>Clock</option><option>Adjustment</option></select></label>
+          <label>Result <select id="activityResult" class="control"><option value="">All Results</option><option>Success</option><option value="Unconfirmed">Unconfirmed</option><option value="Intent">Pending Verification</option></select></label>
+          <label>Search <input id="activitySearch" class="control" placeholder="User / record / target ID" maxlength="300"></label>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>Time ↓</th><th>User</th><th>Department</th><th>Module</th><th>Action</th><th>Record</th><th>Result</th><th>Details</th></tr></thead><tbody id="activityRows"></tbody></table></div>
+        <div class="hr-paging"><button id="activityPrev" class="btn outline" type="button" disabled>Previous</button><span id="activityPage"></span><button id="activityNext" class="btn outline" type="button" disabled>Next</button></div>
+      </section>
+      <dialog id="activityDetailDialog" class="hr-edit-dialog"><h2>Activity Details</h2><dl id="activityDetailMeta" class="audit-detail"></dl><p id="activityDetailNotice" class="leave-hint"></p><div class="table-wrap"><table><thead><tr><th>Field</th><th>Before</th><th>After / Requested</th></tr></thead><tbody id="activityDetailRows"></tbody></table></div><button id="activityDetailClose" type="button" class="btn outline">Close</button></dialog>
       <dialog id="auditDetailDialog" class="hr-edit-dialog"><h2>Login Details</h2><dl id="auditDetailBody" class="audit-detail"></dl><button id="auditDetailClose" type="button" class="btn outline">Close</button></dialog>
     </section>
     <section id="reportView" class="view hidden">
