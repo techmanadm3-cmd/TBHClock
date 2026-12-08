@@ -1,5 +1,6 @@
 const {buildDailyAttendance,normalizeDate,normalizeTime,shiftYmd,isBeforeJoinDate}=require('./attendance');
 const {canViewStaff}=require('./access');
+const {requestDate}=require('./entitlement');
 const str=v=>String(v??'').trim();
 const norm=v=>str(v).toUpperCase();
 function monthBounds(month,today){
@@ -19,8 +20,10 @@ function approvedLeaveForStaff(staff,staffRows,leaveRows){
   const uniqueName=name&&staffRows.filter(s=>norm(s['Staff Name'])===name).length===1;
   return leaveRows.filter(r=>{
     const person=norm(r['Staff Name']);
-    return (person===key||(uniqueName&&person===name))&&['APPROVED','APPROVE','YES','TRUE','1'].includes(norm(r.Approval));
-  }).map(r=>({start:normalizeDate(r['Start date']),end:normalizeDate(r['End date']),type:str(r['Leave Type']),half:norm(r['Full/Half Day'])==='HALF DAY'})).filter(r=>r.start&&r.end&&r.start<=r.end);
+    const modern=/^L-[a-f0-9]{32}$/.test(str(r['Request id']));
+    const owner=modern?str(r['Log By'])===str(staff.Key)&&staffRows.filter(s=>str(s.Key)===str(staff.Key)).length===1:person===key||(uniqueName&&person===name);
+    return owner&&['APPROVED','APPROVE','YES','TRUE','1'].includes(norm(r.Approval));
+  }).map(r=>({start:requestDate(r['Start date']),end:requestDate(r['End date']),type:str(r['Leave Type']),half:norm(r['Full/Half Day'])==='HALF DAY'})).filter(r=>r.start&&r.end&&r.start<=r.end);
 }
 function buildMonthlyAttendance({month,current,staff,staffRows,clockRows,leaveRows=[],scheduleAssignments=[],scheduleRules=[],dateDimRows=[]}){
   const bounds=monthBounds(month,current.date);

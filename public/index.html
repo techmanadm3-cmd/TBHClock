@@ -393,12 +393,19 @@
         <div class="tabbar">
           <button class="approval-tab active" data-approval-tab="late">Clock Late Approval <span id="lateCount">0</span></button>
           <button class="approval-tab" data-approval-tab="adjustment">Clock Adjustment Approval <span id="adjustmentCount">0</span></button>
+          <button class="approval-tab" data-approval-tab="leave">Leave Approval <span id="leaveApprovalCount">—</span></button>
         </div>
         <div class="table-head approval-head">
           <div><h2 id="approvalTitle">Clock Late Approval</h2><p>Table view</p></div>
           <input id="approvalSearch" class="control" placeholder="Search staff / department / type">
         </div>
         <div class="table-wrap"><table><thead id="approvalTableHead"></thead><tbody id="approvalRows"></tbody></table></div>
+        <dialog id="leaveApprovalDialog" class="hr-edit-dialog"><form id="leaveApprovalActionForm">
+          <h2 id="leaveApprovalActionTitle">Leave Approval</h2><p id="leaveApprovalActionInfo" class="leave-hint"></p>
+          <label class="field-label" for="leaveApprovalRemark">Remark (optional)</label><textarea id="leaveApprovalRemark" class="control" maxlength="1000" rows="3"></textarea>
+          <p id="leaveApprovalActionMessage" class="leave-hint" role="status"></p>
+          <div class="hr-paging"><button type="button" id="leaveApprovalCancel" class="btn outline">Cancel</button><button type="submit" id="leaveApprovalConfirm" class="btn primary">Confirm</button></div>
+        </form></dialog>
       </section>
     </section>
     <section id="guideView" class="view hidden">

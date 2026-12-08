@@ -781,6 +781,7 @@ function setView(view){
   if(view==='report'){showReportMenu();loadReport()}
   if(view==='staff'){reportPanel='staff';loadStaffList()}
   if(view==='approval')loadApprovals();
+  else {++approvalLoadSeq;leaveApprovalData=null;leaveApprovalSelected=null;if($('#leaveApprovalDialog').open)$('#leaveApprovalDialog').close()}
   if(view==='guide')window.TBHUserGuide?.render();
   if(view==='leave')loadLeaveForm();
   if(view==='hr')openHRSettings('menu');
@@ -1732,7 +1733,61 @@ function closeWorkingDetails(){
   $('#workingDetailsModal').classList.add('hidden');
 }
 
-async function loadApprovals(){try{approvalData=await api('/api/approval-center');$('#lateCount').textContent=approvalData.late.length;$('#adjustmentCount').textContent=approvalData.adjustments.length;renderApprovals()}catch(e){toast(e.message,'error')}}
+let leaveApprovalData=null,leaveApprovalError='',approvalLoadSeq=0,leaveApprovalSelected=null,leaveApprovalSaving=false;
+async function loadApprovals(){
+  const seq=++approvalLoadSeq,identity=currentUser;
+  approvalData={late:[],adjustments:[]};leaveApprovalData=null;leaveApprovalError='';
+  $('#lateCount').textContent='—';$('#adjustmentCount').textContent='—';$('#leaveApprovalCount').textContent='—';renderApprovals();
+  const same=()=>seq===approvalLoadSeq&&identity===currentUser&&!$('#approvalView').classList.contains('hidden');
+  await Promise.allSettled([
+    api('/api/approval-center').then(data=>{if(!same())return;approvalData=data;$('#lateCount').textContent=data.late.length;$('#adjustmentCount').textContent=data.adjustments.length;if(approvalTab!=='leave')renderApprovals()}).catch(e=>{if(same())toast(e.message,'error')}),
+    api('/api/approval-center/leave').then(data=>{if(!same())return;leaveApprovalData=data;$('#leaveApprovalCount').textContent=data.items.length;if(approvalTab==='leave')renderApprovals()}).catch(e=>{if(!same())return;leaveApprovalError=e.message;if(approvalTab==='leave')renderApprovals()})
+  ]);
+}
+function renderLeaveApprovals(q){
+  $('#approvalTitle').textContent='Leave Approval';
+  $('#approvalTableHead').innerHTML='<tr><th>Date Applied</th><th>Staff</th><th>Department</th><th>Leave Type</th><th>Start Date</th><th>End Date</th><th>Day</th><th>Leave Reason</th><th>Attachment</th><th>Action</th></tr>';
+  const rows=(leaveApprovalData?.items||[]).filter(x=>!q||[x.name,x.staffCode,x.department,x.type,x.reason,x.start,x.end].join(' ').toLowerCase().includes(q));
+  const fmt=d=>d?d.split('-').reverse().join('/'):'—';
+  const readonly=!!currentUser?.preview||!!leaveApprovalData?.readOnly;
+  $('#approvalRows').innerHTML=rows.map(x=>{
+    const attachments=x.attachments.map(a=>a.available?'<button type="button" class="btn outline leave-attachment-btn" data-leave-doc="'+a.slot+'" data-leave-id="'+esc(x.id)+'">View '+a.slot+'</button>':a.present?'<small>Legacy file '+a.slot+' unavailable</small>':'').filter(Boolean).join(' ')||'—';
+    const attrs=' data-leave-id="'+esc(x.id)+'"'+(readonly?' disabled title="Preview is read-only."':'');
+    const actions='<div class="approval-action-group"><button type="button" class="approval-action-btn approve" data-leave-action="approve"'+attrs+'>Approve</button><button type="button" class="approval-action-btn reject" data-leave-action="reject"'+attrs+'>Reject</button></div>';
+    return '<tr><td>'+esc(fmt(x.created))+'</td><td><strong>'+esc(x.name)+'</strong><small>'+esc(x.staffCode)+'</small></td><td>'+esc(x.department)+'</td><td>'+esc(x.type)+'<small>'+esc([x.portion,x.level,x.bf==='Yes'?'BF':''].filter(Boolean).join(' · '))+'</small></td><td>'+esc(fmt(x.start))+'</td><td>'+esc(fmt(x.end))+'</td><td>'+esc(x.days)+'</td><td class="leave-approval-reason">'+esc(x.reason||'—')+'</td><td>'+attachments+'</td><td>'+actions+'</td></tr>';
+  }).join('')||'<tr><td colspan="10" class="empty-cell">'+esc(leaveApprovalError||(!leaveApprovalData?'Loading leave requests...':'No pending leave requests'))+'</td></tr>';
+}
+function openLeaveApproval(button){
+  if(currentUser?.preview||leaveApprovalData?.readOnly||leaveApprovalSaving)return;
+  const x=leaveApprovalData?.items.find(r=>r.id===button.dataset.leaveId),action=button.dataset.leaveAction;
+  if(!x||!['approve','reject'].includes(action))return;
+  leaveApprovalSelected={id:x.id,staffCode:x.staffCode,action};
+  $('#leaveApprovalActionTitle').textContent=(action==='approve'?'Approve':'Reject')+' Leave';
+  $('#leaveApprovalActionInfo').textContent=x.name+' · '+x.type+' · '+x.start+' to '+x.end+' · '+x.days+' day(s)';
+  $('#leaveApprovalRemark').value='';$('#leaveApprovalActionMessage').textContent='';
+  $('#leaveApprovalConfirm').textContent=action==='approve'?'Approve':'Reject';$('#leaveApprovalDialog').showModal();
+}
+async function saveLeaveApproval(e){
+  e.preventDefault();if(!leaveApprovalSelected||leaveApprovalSaving||currentUser?.preview)return;
+  leaveApprovalSaving=true;$('#leaveApprovalConfirm').disabled=$('#leaveApprovalCancel').disabled=true;
+  try{
+    const result=await api('/api/approval-center/leave-action',{method:'POST',body:JSON.stringify({...leaveApprovalSelected,remark:$('#leaveApprovalRemark').value.trim()})});
+    $('#leaveApprovalDialog').close();toast(result.status+' successfully');await loadApprovals();
+  }catch(e){$('#leaveApprovalActionMessage').textContent=e.message}
+  finally{leaveApprovalSaving=false;$('#leaveApprovalConfirm').disabled=$('#leaveApprovalCancel').disabled=false}
+}
+async function downloadLeaveDocument(button){
+  const item=leaveApprovalData?.items.find(x=>x.id===button.dataset.leaveId);if(!item)return;
+  button.disabled=true;
+  try{
+    const headers=previewEmail?{'x-tbh-preview-email':previewEmail}:{};
+    const response=await fetch('/api/approval-center/leave-attachment?'+new URLSearchParams({id:item.id,slot:button.dataset.leaveDoc}),{headers,cache:'no-store'});
+    if(!response.ok){const j=await response.json().catch(()=>({}));throw Error(j.error||'Supporting document is unavailable.')}
+    const blob=await response.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');
+    const ext=({'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png'})[blob.type]||'file';
+    a.href=url;a.download='leave-attachment-'+button.dataset.leaveDoc+'.'+ext;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }catch(e){toast(e.message,'error')}finally{button.disabled=false}
+}
 function setApprovalTab(tab){approvalTab=tab;$$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===tab));renderApprovals()}
 function approvalActionAttrs(x){
   return `data-clock-key="${esc(x.key)}" data-clock-row="${esc(x.sheetRow||'')}" data-clock-date="${esc(x.date)}" data-clock-time="${esc(x.time)}" data-clock-staff="${esc(x.staffCode)}" data-clock-type="${esc(x.type)}"`;
@@ -1787,6 +1842,7 @@ async function submitLateApproval(button){return submitApprovalAction(button,'la
 async function submitAdjustmentApproval(button){return submitApprovalAction(button,'adjustment')}
 function renderApprovals(){
   const q=$('#approvalSearch').value.trim().toLowerCase();
+  if(approvalTab==='leave'){renderLeaveApprovals(q);return}
   const list=(approvalTab==='late'?approvalData.late:approvalData.adjustments).filter(x=>!q||`${x.name} ${x.staffCode} ${x.department} ${x.type} ${x.remarks}`.toLowerCase().includes(q));
   if(approvalTab==='late'){
     $('#approvalTitle').textContent='Clock Late Approval';
@@ -1893,7 +1949,12 @@ function resetStaffFilters(){
 $('#staffSearch').oninput=renderStaff;
 $('#resetStaffFiltersBtn').onclick=resetStaffFilters;
 $('#approvalSearch').oninput=renderApprovals;
+$('#leaveApprovalActionForm').onsubmit=saveLeaveApproval;
+$('#leaveApprovalCancel').onclick=()=>{if(!leaveApprovalSaving)$('#leaveApprovalDialog').close()};
+$('#leaveApprovalDialog').addEventListener('cancel',e=>{if(leaveApprovalSaving)e.preventDefault()});
 $('#approvalRows').addEventListener('click',e=>{
+  const doc=e.target.closest('[data-leave-doc]');if(doc){downloadLeaveDocument(doc);return}
+  const leave=e.target.closest('[data-leave-action]');if(leave){openLeaveApproval(leave);return}
   const lateButton=e.target.closest('[data-late-action]');
   if(lateButton){submitLateApproval(lateButton);return}
   const adjustmentButton=e.target.closest('[data-adjustment-action]');

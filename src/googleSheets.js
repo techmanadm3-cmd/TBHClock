@@ -65,6 +65,15 @@ class GoogleSheetsClient {
     return res.json();
   }
 
+  async batchUpdateValues(data,inputOption='RAW') {
+    if(!['RAW','USER_ENTERED'].includes(inputOption))throw Error('Invalid input option');
+    const token=await this.accessToken();
+    const url='https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(this.spreadsheetId)+'/values:batchUpdate';
+    const res=await fetch(url,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({valueInputOption:inputOption,data})});
+    if(!res.ok)throw Error('Sheets batch update failed '+res.status);
+    return res.json();
+  }
+
   async update(range, row, inputOption='USER_ENTERED') {
     if(!['RAW','USER_ENTERED'].includes(inputOption))throw Error('Invalid input option');
     const token = await this.accessToken();

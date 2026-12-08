@@ -5,7 +5,7 @@
   "description": "VPS2 HR operations web app using Google Sheets as the primary database",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/attendance.test.js && node tests/frontend.test.js && node tests/report-date.test.js && node tests/dynamic-shift.test.js && node tests/clock-context.test.js && node tests/preview.test.js && node tests/hierarchy.test.js && node tests/gps.test.js && node tests/clock-form.test.js && node tests/staff-list.test.js && node tests/leave.test.js && node tests/monthly-attendance.test.js && node tests/entitlement.test.js && node tests/login-audit.test.js && node tests/leave-reports.test.js && node tests/user-guide.test.js && node tests/company-calendar.test.js"
+    "test": "node tests/attendance.test.js && node tests/frontend.test.js && node tests/report-date.test.js && node tests/dynamic-shift.test.js && node tests/clock-context.test.js && node tests/preview.test.js && node tests/hierarchy.test.js && node tests/gps.test.js && node tests/clock-form.test.js && node tests/staff-list.test.js && node tests/leave.test.js && node tests/monthly-attendance.test.js && node tests/entitlement.test.js && node tests/login-audit.test.js && node tests/leave-reports.test.js && node tests/user-guide.test.js && node tests/company-calendar.test.js && node tests/leave-approval.test.js"
   },
   "dependencies": {"pg": "8.16.3"},
   "engines": {
