@@ -1,6 +1,7 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),net=require('net');
 const {malaysiaNow}=require('./attendance');
 const {hrStaff}=require('./entitlement');
+const {canPreview}=require('./preview');
 const EVENTS=['Login','Access','Logout','Failed Login'];
 const clean=(v,n=200)=>String(v??'').trim().slice(0,n);
 function deviceInfo(ua){
@@ -21,8 +22,17 @@ function makeEvent({event,user,deviceId,ip,ua,remark='',now=new Date()}){
 function realAccessAllowed(actor,previewHeader,body){
   return !!actor&&!actor.public&&!actor.preview&&!!actor.staffCode&&previewHeader===undefined&&body?.preview!==true;
 }
-function canReadAudit(actor,staffRows,previewHeader){
-  return realAccessAllowed(actor,previewHeader,{})&&!!hrStaff(actor,staffRows);
+function canReadAudit(actor,staffRows,previewHeader,effective=actor){
+  if(!realAccessAllowed(actor,undefined,{}))return false;
+  const realStaff=hrStaff(actor,staffRows);
+  if(!realStaff)return false;
+  if(previewHeader===undefined)return !effective?.preview&&effective?.staffCode===actor.staffCode;
+  // The existing designated IT preview account must itself have real audit access.
+  // The selected active HR/IT identity must independently qualify.
+  if(!canPreview(actor,'sso')||clean(realStaff.Department1).toUpperCase()!=='IT')return false;
+  if(typeof previewHeader!=='string'||!previewHeader.trim()||!effective||effective.public)return false;
+  if(clean(effective.email).toLowerCase()!==clean(previewHeader).toLowerCase())return false;
+  return effective.preview===true&&!!hrStaff(effective,staffRows);
 }
 const INSERT='INSERT INTO public.user_login_log(log_id,occurred_at,local_day,staff_id,staff_name,email,department,event,result,device_id,device_type,os,browser,ip_address,remark) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT DO NOTHING';
 const values=e=>[e.id,e.at,e.day,e.staffId,e.name,e.email,e.department,e.event,e.result,e.deviceId,e.deviceType,e.os,e.browser,e.ip,e.remark];

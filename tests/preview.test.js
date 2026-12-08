@@ -31,6 +31,11 @@ const run=o=>resolvePreview({...args,...o});
   for(const path of ['/api/staff-list','/api/attendance/daily','/api/report/day','/api/clock/context','/api/approval-center'])assert.equal((await run({requested:'staff@example.test',path})).user.staffCode,'S');
   assert.equal((await run({requested:'staff@example.test',path:'/api/clock-image/private.jpg'})).status,403);
   assert.equal((await run({requested:'staff@example.test',path:'/api/unknown'})).status,403);
+  for(const path of ['/api/login-log','/api/activity-log']){
+    assert.equal((await run({requested:'top@example.test',path})).user.staffCode,'T');
+    assert.equal((await run({requested:'top@example.test',path,method:'POST'})).status,403);
+    assert.equal((await run({actor:other,requested:'top@example.test',path})).status,403);
+  }
   const exit=await run({requested:admin.email});assert.equal(exit.user.staffCode,'ADMIN');assert.equal(exit.user.preview,false);
   assert.equal(admin.staffCode,'ADMIN');assert.equal(admin.email,'techmanstudies@gmail.com');
   console.log('Preview authorization, role scope, read-only route allowlist and exit PASS');

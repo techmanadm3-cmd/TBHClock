@@ -520,7 +520,8 @@ async function showApp(user){
   $('[data-view="leave"]').classList.toggle('hidden',!currentUser?.canUseLeave);
   $('#leaveReportSection').classList.toggle('hidden',!currentUser?.canUseLeave);
   $('[data-view="hr"]').classList.toggle('hidden',!currentUser?.canUseHR);
-  $('[data-view="loginlog"]').classList.toggle('hidden',!currentUser?.canViewLoginLog||!!currentUser?.preview);
+  $('[data-view="loginlog"]').classList.toggle('hidden',!currentUser?.canViewLoginLog);
+  $('#auditPreviewNotice').classList.toggle('hidden',!currentUser?.preview||!currentUser?.canViewLoginLog);
   renderHeaderEmail();
   const today=refreshTodayDate();
   $('#clockDate').value=today;
@@ -757,7 +758,7 @@ function setView(view){
   if(view==='guide'&&(authMode!=='sso'||!currentUser||currentUser.public))view='report';
   if(view==='leave'&&!currentUser?.canUseLeave)view='report';
   if(view==='hr'&&!currentUser?.canUseHR)view='report';
-  if(view==='loginlog'&&(!currentUser?.canViewLoginLog||currentUser?.preview))view='report';
+  if(view==='loginlog'&&!currentUser?.canViewLoginLog)view='report';
   if(view==='approval'&&!canUseApprovalClient())view='report';
   if(view!=='report'){reportRequestSeq++;reportPanel='';closeWorkingDetails();}
   if(view!=='clock')discardClockForm();
@@ -860,7 +861,7 @@ async function saveCompanyHoliday(remove=false){
   finally{companyCalSaving=false;$('#companyCalCancel').disabled=false;$('#companyCalSave').disabled=false;$('#companyCalRemove').disabled=!companyCalSelected?.holiday}
 }
 let auditTab='login',activityPage=1,activitySeq=0,activityRows=[];
-const activityAllowed=()=>!!currentUser?.canViewLoginLog&&!currentUser?.preview;
+const activityAllowed=()=>!!currentUser?.canViewLoginLog;
 function openAuditTab(tab){
   if(!activityAllowed()||!['login','activity'].includes(tab))return;
   auditTab=tab;++auditSeq;++activitySeq;activityRows=[];
@@ -903,7 +904,7 @@ function showActivityDetail(i){
 }
 let auditPage=1,auditSeq=0,auditRows=[];
 async function loadLoginLog(page=1){
-  if(!currentUser?.canViewLoginLog||currentUser?.preview)return;
+  if(!activityAllowed())return;
   const seq=++auditSeq,day=$('#auditDate').value,department=$('#auditDept').value,staffId=$('#auditStaff').value,event=$('#auditEvent').value;
   $('#auditStatus').textContent='Loading...';$('#auditRows').innerHTML='';auditRows=[];
   $('#auditPrev').disabled=$('#auditNext').disabled=true;
@@ -929,7 +930,7 @@ async function loadLoginLog(page=1){
   }catch(e){if(seq===auditSeq){$('#auditStatus').textContent=e.message;$('#auditPage').textContent='';$('#auditRows').innerHTML='<tr><td colspan="7" class="empty-cell">Unable to load login records</td></tr>'}}
 }
 function showAuditDetail(i){
-  const r=auditRows[i];if(!r||!currentUser?.canViewLoginLog||currentUser?.preview)return;
+  const r=auditRows[i];if(!r||!activityAllowed())return;
   const fields=[['Staff ID',r.staff_id],['Staff Name',r.staff_name],['Email',r.email],['Department',r.department],['Date & Time',new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',dateStyle:'medium',timeStyle:'medium'}).format(new Date(r.occurred_at))],['Event',r.event],['Result',r.result],['Device',r.device_type],['OS',r.os],['Browser',r.browser],['Device ID',r.device_id],['IP Address',r.ip_address],['Remark',r.remark]];
   $('#auditDetailBody').innerHTML=fields.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v||'—')+'</dd>').join('');
   $('#auditDetailDialog').showModal();
