@@ -1,4 +1,5 @@
 const {normalizeDate,malaysiaNow}=require('./attendance');
+const {parseLedger,accrued,FIRST_YEAR}=require('./annualAccrual');
 const str=v=>String(v??'').trim();
 const ENT_HEADERS=['Year','Staff Name','Leave Type','Day2','BF','Staff ID'];
 const active=s=>str(s.Status).toUpperCase()==='ACTIVE';
@@ -10,10 +11,12 @@ function hrStaff(user,rows){
 function yearValue(v){const y=str(v);return /^(19|20|21)\d{2}$/.test(y)?y:''}
 function amount(v){if(v===''||v==null||typeof v==='boolean'||!(/^\d+(?:\.\d+)?$/.test(str(v))))return null;const n=Number(v);return Number.isFinite(n)&&n>=0&&n<=366&&Math.abs(n*100-Math.round(n*100))<1e-7?n:null}
 const round=n=>Math.round(n*100)/100;
-function parseEntitlements(raw){
+function parseEntitlements(raw,ledgerRaw,asOf=malaysiaNow().date){
   if(!ENT_HEADERS.slice(0,5).every((h,i)=>str(raw[0]?.[i])===h)||!['','Staff ID'].includes(str(raw[0]?.[5])))throw Error('Leave Entitlement columns changed. Contact IT.');
   if(!str(raw[0]?.[5])&&raw.slice(1).some(r=>str(r[5])))throw Error('Staff ID column has data but no header. Contact IT.');
-  return raw.slice(1).map((r,i)=>({row:i+2,year:yearValue(r[0]),name:str(r[1]),type:str(r[2]),entitlement:amount(r[3]),bf:amount(r[4]),staffId:str(r[5])})).filter(r=>r.year||r.name||r.type||r.staffId);
+  const rows=raw.slice(1).map((r,i)=>({row:i+2,year:yearValue(r[0]),name:str(r[1]),type:str(r[2]),entitlement:amount(r[3]),bf:amount(r[4]),staffId:str(r[5])})).filter(r=>r.year||r.name||r.type||r.staffId);
+  if(ledgerRaw!==undefined)Object.defineProperty(rows,'annualLedger',{value:{ledger:parseLedger(ledgerRaw),asOf}});
+  return rows;
 }
 function uniqueName(staff,staffRows){return !!str(staff['Staff Name'])&&staffRows.filter(s=>str(s['Staff Name']).toUpperCase()===str(staff['Staff Name']).toUpperCase()).length===1}
 function matchingEntitlements(ent,staff,staffRows,year,type){
@@ -67,8 +70,12 @@ function balance(ent,requests,staff,staffRows,year,type){
   if(ambiguous||matches.length>1)return {...u,configured:false,issue:'Duplicate or ambiguous entitlement. Contact HR.'};
   if(!matches.length)return {...u,configured:false,missing:!u.issue,entitlement:0,bf:0,available:round(-u.approved-u.pending)||0,bfAvailable:round(-u.bfApproved-u.bfPending)||0,issue:u.issue||'Leave entitlement has not been set. Please contact HR.'};
   const e=matches[0];
-  if(e.entitlement===null||e.bf===null)return {...u,configured:false,issue:'Invalid entitlement or BF. Contact HR.'};
-  return {...u,configured:!u.issue,entitlement:e.entitlement,bf:e.bf,available:round(e.entitlement-u.approved-u.pending),bfAvailable:round(e.bf-u.bfApproved-u.bfPending)};
+  const managed=!!ent.annualLedger&&isAnnual(type)&&Number(year)>=FIRST_YEAR&&e.entitlement===null;
+  const al=managed?accrued(ent.annualLedger.ledger,staff,year,ent.annualLedger.asOf):null;
+  if(al?.issue)return {...u,configured:false,issue:al.issue,bf:e.bf,monthlyAccrual:true};
+  const entitlement=managed?al.earned:e.entitlement;
+  if(entitlement===null||e.bf===null)return {...u,configured:false,issue:'Invalid entitlement or BF. Contact HR.'};
+  return {...u,configured:!u.issue,entitlement,bf:e.bf,available:round(entitlement-u.approved-u.pending),bfAvailable:round(e.bf-u.bfApproved-u.bfPending),...(managed?{monthlyAccrual:true}:{})};
 }
 function unpaidEligibility(items){
   const annual=items.filter(x=>isAnnual(x.type));
@@ -90,7 +97,7 @@ function checkBalance(v,type,ent,requests,staff,staffRows,currentYear=malaysiaNo
   if(year!==v.end.slice(0,4))throw Error('Please submit separate leave applications for each year.');
   const b=balance(ent,requests,staff,staffRows,year,type.name);
   // Next-year annual leave can be reserved before HR sets the allowance. Never borrow BF.
-  if(b.missing&&isAnnual(type.name)&&Number(year)===Number(currentYear)+1&&v.broughtForward==='N')return;
+  if((b.missing||(b.configured&&b.monthlyAccrual&&b.entitlement===0))&&isAnnual(type.name)&&Number(year)===Number(currentYear)+1&&v.broughtForward==='N')return;
   if(!b.configured)throw Error(b.issue||'Leave entitlement has not been set. Please contact HR.');
   const available=v.broughtForward==='Y'?b.bfAvailable:b.available;
   if(v.days>available+1e-8)throw Error('Insufficient leave balance. Available: '+Math.max(0,available)+' day(s).');

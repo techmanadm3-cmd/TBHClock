@@ -4,8 +4,9 @@ const path = require('path');
 const crypto = require('crypto');
 const {issueClockForm,verifyClockForm,clockFormEvidenceValid}=require('./src/clockForm');
 const {itStaff,activeLeaveStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveRow,validHeaders}=require('./src/leave');
-const {hrStaff,yearValue,amount,futureAnnualType,isAdvance,isUnpaid,unpaidEligibility,checkUnpaid,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
+const {hrStaff,yearValue,amount,futureAnnualType,isAnnual,isAdvance,isUnpaid,unpaidEligibility,checkUnpaid,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
 const { GoogleSheetsClient } = require('./src/googleSheets');
+const {runAccrual,FIRST_YEAR}=require('./src/annualAccrual');
 const {LoginAudit,makeEvent,realAccessAllowed,canReadAudit}=require('./src/loginAudit');
 const {ActivityAudit}=require('./src/activityAudit');
 const {historyScope}=require('./src/historyAccess');
@@ -32,6 +33,7 @@ const credentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS || path.join(
 const sheets = new GoogleSheetsClient({ spreadsheetId: SPREADSHEET_ID, credentialsPath, credentialsJson });
 
 const cache = new Map();
+async function liveEntitlements(raw){return parseEntitlements(raw,await sheets.get("'AL Leave Table'!A:F",'UNFORMATTED_VALUE'));}
 const clockSaveLocks = new Map();
 
 function isDesktopClockRequest(req) {
@@ -591,7 +593,7 @@ async function routeApi(req, res, url) {
       if(!year)return json(res,400,{error:'Select a valid year.'});
       const [raw,requestRaw]=await Promise.all([sheets.get("'Leave Entitlement'!A:F"),sheets.get("'Leave Request'!A:X")]);
       if(!validHeaders(requestRaw[0]))return json(res,409,{error:'Leave Request columns changed. Contact IT.'});
-      const ent=parseEntitlements(raw),requests=rowsToObjects(requestRaw);
+      const ent=await liveEntitlements(raw),requests=rowsToObjects(requestRaw);
       const staff=staffRows.filter(s=>active(s)&&String(s.Key||'').trim()).map(s=>({staffId:String(s.Key).trim(),name:s['Staff Name'],department:s.Department1}));
       const items=staff.flatMap(s=>{
         const record=staffRows.find(r=>String(r.Key).trim()===s.staffId);
@@ -601,19 +603,19 @@ async function routeApi(req, res, url) {
     }
     if(req.method!=='POST'||url.pathname!=='/api/hr/entitlements/save')return json(res,405,{error:'Method not allowed.'});
     if(user.preview)return json(res,403,{error:'Preview is read-only.'});
-    const body=await readJson(req),year=yearValue(body?.year),entitlement=amount(body?.entitlement),bf=amount(body?.bf);
+    const body=await readJson(req),year=yearValue(body?.year),managed=isAnnual(body?.type)&&Number(year)>=FIRST_YEAR,entitlement=managed?'':amount(body?.entitlement),bf=amount(body?.bf);
     const targets=staffRows.filter(s=>active(s)&&String(s.Key||'').trim()===body?.staffId);
     if(!year||targets.length!==1||!types.some(t=>t.name===body?.type&&leaveTypeForStaff(t,targets[0]))||entitlement===null||bf===null)return json(res,400,{error:'Select valid staff, year, leave type and non-negative entitlement/BF.'});
     const target=targets[0];
     return await withClockSaveLock('leave-submit',async()=>{
       const [raw,requestRaw]=await Promise.all([sheets.get("'Leave Entitlement'!A:F"),sheets.get("'Leave Request'!A:X")]);
       if(!validHeaders(requestRaw[0]))return json(res,409,{error:'Leave Request columns changed. Contact IT.'});
-      const ent=parseEntitlements(raw),matches=matchingEntitlements(ent,target,staffRows,year,body.type);
+      const ent=await liveEntitlements(raw),matches=matchingEntitlements(ent,target,staffRows,year,body.type);
       const sameName=staffRows.filter(s=>String(s['Staff Name']||'').trim().toUpperCase()===String(target['Staff Name']||'').trim().toUpperCase()).length;
       if(matches.length>1||(sameName!==1&&ent.some(r=>r.year===year&&r.type===body.type&&!r.staffId&&r.name.toUpperCase()===String(target['Staff Name']||'').trim().toUpperCase())))return json(res,409,{error:'Duplicate or ambiguous entitlement. Contact IT.'});
       const current=balance(ent,rowsToObjects(requestRaw),target,staffRows,year,body.type);
       // Never silently reduce an allowance below existing approved + pending use.
-      if(entitlement+1e-8<current.approved+current.pending||bf+1e-8<current.bfApproved+current.bfPending)return json(res,409,{error:'Entitlement cannot be lower than existing approved and pending leave.'});
+      if((!managed&&entitlement+1e-8<current.approved+current.pending)||bf+1e-8<current.bfApproved+current.bfPending)return json(res,409,{error:'Entitlement cannot be lower than existing approved and pending leave.'});
       const row=[Number(year),target['Staff Name'],body.type,entitlement,bf,String(target.Key).trim()];
       await activityAudit.run(user,{module:'Leave Entitlement',action:matches.length?'Edit':'Add',recordId:[target.Key,year,body.type].join(' | '),targetStaffId:target.Key,before:matches.length?{Year:year,'Leave Type':body.type,Entitlement:matches[0].entitlement,BF:matches[0].bf}:{},after:{Year:year,'Leave Type':body.type,Entitlement:entitlement,BF:bf}},async()=>{
         if(!String(raw[0]?.[5]||'').trim())await sheets.update("'Leave Entitlement'!F1:F1",[ENT_HEADERS[5]],'RAW');
@@ -637,7 +639,7 @@ async function routeApi(req, res, url) {
     if(url.pathname==='/api/report/leave')return json(res,200,{year,staff:visible.map(staffOption),items:leaveHistory(requests,staffRows,visible,year)});
     const [typeRaw,entRaw]=await Promise.all([sheets.get("'Leave Type'!A:C"),sheets.get("'Leave Entitlement'!A:F")]);
     const activeVisible=visible.filter(active);
-    return json(res,200,{year,staff:activeVisible.map(staffOption),items:entitlementReport(parseEntitlements(entRaw),requests,staffRows,activeVisible,leaveTypes(rowsToObjects(typeRaw)),year)});
+    return json(res,200,{year,staff:activeVisible.map(staffOption),items:entitlementReport(await liveEntitlements(entRaw),requests,staffRows,activeVisible,leaveTypes(rowsToObjects(typeRaw)),year)});
   }
 
   if(req.method==='GET'&&url.pathname==='/api/leave/balance'){
@@ -648,7 +650,7 @@ async function routeApi(req, res, url) {
     if(!year)return json(res,400,{error:'Select a valid year.'});
     const [typeRaw,raw,requestRaw]=await Promise.all([sheets.get("'Leave Type'!A:C"),sheets.get("'Leave Entitlement'!A:F"),sheets.get("'Leave Request'!A:X")]);
     if(!validHeaders(requestRaw[0]))return json(res,409,{error:'Leave Request columns changed. Contact IT.'});
-    const ent=parseEntitlements(raw),requests=rowsToObjects(requestRaw);
+    const ent=await liveEntitlements(raw),requests=rowsToObjects(requestRaw);
     const items=leaveTypes(rowsToObjects(typeRaw)).filter(t=>t.entitlementRequired&&leaveTypeForStaff(t,staff)).map(t=>({type:t.name,...balance(ent,requests,staff,staffRows,year,t.name)}));
     return json(res,200,{year,items,unpaid:unpaidEligibility(items)});
   }
@@ -699,7 +701,7 @@ async function routeApi(req, res, url) {
         if(!chargeType)throw Error('Next-year Annual Leave is not configured in Leave Type Master. Contact HR.');
         if(isAdvance(type.name)&&chargeType!==type&&v.broughtForward==='Y')throw Error('Next-year Advance Leave cannot use BF.');
         if(chargeType.entitlementRequired||isUnpaid(v.type)){
-          const ent=parseEntitlements(await sheets.get("'Leave Entitlement'!A:F")),requests=rowsToObjects(rows);
+          const ent=await liveEntitlements(await sheets.get("'Leave Entitlement'!A:F")),requests=rowsToObjects(rows);
           checkUnpaid(v,freshTypes,ent,requests,freshSelf,freshStaff);
           if(chargeType.entitlementRequired)checkBalance(v,chargeType,ent,requests,freshSelf,freshStaff,malaysiaNow(submittedAt).date.slice(0,4));
         }
@@ -1301,4 +1303,24 @@ const server=http.createServer(async(req,res)=>{
     return json(res,e.statusCode||500,{error:e.message||'Internal error'});
   }
 });
-server.listen(PORT,()=>console.log(`TBH HR listening on :${PORT}`));
+// The generator runs only on a production SSO instance with the existing SQL pool.
+// Data migration marker: existing monthly rows and blank annual master trigger automation.
+let accrualBusy=false,accrualDoneDay='';
+async function accrualTick(){
+  if(AUTH_MODE!=='sso'||process.env.TBH_AL_AUTOMATION==='0'||accrualBusy)return;
+  const local=malaysiaNow();
+  if(local.time<'00:05:00'||accrualDoneDay===local.date)return;
+  accrualBusy=true;
+  try{
+    const result=await runAccrual({sheets,pool:loginAudit.pool,lock:withClockSaveLock,requireMigration:true,
+      loadStaff:async()=>rowsToObjects(await sheets.get('Staff!A:AI')),
+      loadTypes:async()=>leaveTypes(rowsToObjects(await sheets.get("'Leave Type'!A:C")))});
+    if(!result.skipped){accrualDoneDay=local.date;console.log('AL_ACCRUAL_PASS',JSON.stringify(result))}
+  }catch(e){console.error('AL_ACCRUAL_RETRY',e.message)}
+  finally{accrualBusy=false}
+}
+server.listen(PORT,()=>{
+  console.log(`TBH HR listening on :${PORT}`);
+  const timer=setInterval(()=>void accrualTick(),5*60*1000);timer.unref?.();
+  void accrualTick();
+});
