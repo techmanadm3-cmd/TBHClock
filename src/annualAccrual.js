@@ -1,7 +1,7 @@
 const {normalizeDate,malaysiaNow}=require('./attendance');
 const {leaveTypeForStaff}=require('./leave');
 const HEADERS=['Date','Staff Name','Year of Service','Entitlement','Staff Name Key','Remark'];
-const FIRST_YEAR=2026;
+const FIRST_YEAR=2027;
 const str=v=>String(v??'').trim();
 const annual=name=>/^Annual Leave(?:\s|$)/i.test(str(name));
 const active=s=>str(s.Status).toUpperCase()==='ACTIVE';
@@ -68,7 +68,7 @@ function planMonthly(rows,ledger,asOf){
         const key=id+'|'+month;
         if(ledger.map.has(key))continue;
         const {years,rate,earned}=monthlyRate(s['Join Date'],month);
-        add.push([serial(month),str(s['Staff Name']),years,earned,id,rate+'/12']);
+        add.push([serial(month),str(s['Staff Name']),years,earned,id,'']);
       }
     }
   }
@@ -110,9 +110,10 @@ async function runAccrual({sheets,pool,lock,loadStaff,loadTypes,now=new Date(),r
     if(!locked)return {skipped:'Another generator is running'};
     return await lock('leave-submit',async()=>{
       const asOf=malaysiaNow(now).date;
+      if(Number(asOf.slice(0,4))<FIRST_YEAR)return {skipped:'Before first accrual year'};
       const [staff,types,ledgerRaw,entRaw]=await Promise.all([loadStaff(),loadTypes(),sheets.get("'AL Leave Table'!A:F",'UNFORMATTED_VALUE'),sheets.get("'Leave Entitlement'!A:F")]);
       const ledger=parseLedger(ledgerRaw);
-      if(requireMigration&&(!ledger.map.size||!entRaw.slice(1).some(r=>annual(r[2])&&!str(r[3])&&Number(r[0])>=FIRST_YEAR)))return {skipped:'Awaiting verified migration'};
+      if(requireMigration&&!entRaw.slice(1).some(r=>annual(r[2])&&!str(r[3])&&Number(r[0])>=FIRST_YEAR))return {skipped:'Awaiting verified migration'};
       const monthly=planMonthly(staff,ledger,asOf),yearly=planYearly(staff,types,entRaw,asOf.slice(0,4),asOf);
       // No retry of ambiguous append in this invocation. Next execution re-reads identities.
       if(monthly.length)await sheets.appendRows("'AL Leave Table'!A:F",monthly,'RAW');

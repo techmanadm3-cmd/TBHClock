@@ -1053,7 +1053,7 @@ function updateHREditTypes(preferred=''){
 }
 function fillHREdit(){
   const r=hrData?.items.find(x=>x.staffId===$('#hrEditStaff').value&&x.type===$('#hrEditType').value);
-  const managed=/^Annual Leave(?:\s|$)/i.test($('#hrEditType').value)&&Number(hrData?.year)>=2026;
+  const managed=/^Annual Leave(?:\s|$)/i.test($('#hrEditType').value)&&Number(hrData?.year)>=2027;
   $('#hrEditEnt').value=r?.entitlement??'';$('#hrEditEnt').readOnly=managed;$('#hrEditEnt').required=!managed;$('#hrEditEnt').classList.toggle('readonly',managed);$('#hrEditBF').value=r?.bf??0;
   $('#hrEditMessage').textContent=managed?'Annual Leave is calculated from monthly records. Only BF can be edited.'+(r?.issue?' '+r.issue:''):r?.configured?'Approved and pending leave are included in the available balance.':r?.issue||'';
 }

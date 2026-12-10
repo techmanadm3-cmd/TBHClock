@@ -1304,12 +1304,12 @@ const server=http.createServer(async(req,res)=>{
   }
 });
 // The generator runs only on a production SSO instance with the existing SQL pool.
-// Data migration marker: existing monthly rows and blank annual master trigger automation.
+// A blank annual master for 2027 onward activates automation from January 2027.
 let accrualBusy=false,accrualDoneDay='';
 async function accrualTick(){
   if(AUTH_MODE!=='sso'||process.env.TBH_AL_AUTOMATION==='0'||accrualBusy)return;
   const local=malaysiaNow();
-  if(local.time<'00:05:00'||accrualDoneDay===local.date)return;
+  if(Number(local.date.slice(0,4))<FIRST_YEAR||local.time<'00:05:00'||accrualDoneDay===local.date)return;
   accrualBusy=true;
   try{
     const result=await runAccrual({sheets,pool:loginAudit.pool,lock:withClockSaveLock,requireMigration:true,
