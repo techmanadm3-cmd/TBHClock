@@ -15,6 +15,24 @@ function localPhotoName(row){
   const m=str(row?.['Clock Image']).match(/^clock-images\/([A-Za-z0-9_.-]+\.(?:jpe?g|png|webp))$/i);
   return m?m[1]:'';
 }
+// Shared evidence index for both attendance reports. Match actual event date,
+ // staff ID, type and normalized time, never infer from the shift's report date.
+function clockEvidenceKey(staffCode,date,type,time){
+  return JSON.stringify([str(staffCode),normalizeDate(date),norm(type),normalizeTime(time)]);
+}
+function buildClockEvidenceIndex(rows,allowedKeys){
+  const index=new Map();
+  for(const r of rows){
+    const code=str(r['Staff Name']);
+    if(!code||(allowedKeys&&!allowedKeys.has(code))||!normalizeDate(r.Date)||!normalizeTime(r.Time)||!norm(r.Type))continue;
+    const key=clockEvidenceKey(code,r.Date,r.Type,r.Time);
+    index.set(key,index.has(key)?null:r);
+  }
+  return index;
+}
+function clockEvidence(index,staffCode,event){
+  return index.get(clockEvidenceKey(staffCode,event.date,event.type,event.time))||{};
+}
 function approvedLeaveForStaff(staff,staffRows,leaveRows){
   const key=norm(staff.Key),name=norm(staff['Staff Name']);
   const uniqueName=name&&staffRows.filter(s=>norm(s['Staff Name'])===name).length===1;
@@ -30,12 +48,7 @@ function buildMonthlyAttendance({month,current,staff,staffRows,clockRows,leaveRo
   if(!bounds)throw Error('Invalid attendance month');
   const key=str(staff.Key),from=shiftYmd(bounds.first,-1),to=shiftYmd(bounds.lastVisible,1);
   const relevant=clockRows.filter(r=>str(r['Staff Name'])===key&&normalizeDate(r.Date)>=from&&normalizeDate(r.Date)<=to);
-  const eventIndex=new Map();
-  for(const r of relevant){
-    const id=[normalizeDate(r.Date),norm(r.Type),normalizeTime(r.Time)].join('|');
-    if(!eventIndex.has(id))eventIndex.set(id,r);
-    else eventIndex.set(id,null); // ambiguous evidence must not be attributed to the wrong record
-  }
+  const eventIndex=buildClockEvidenceIndex(relevant,new Set([key]));
   const leaves=approvedLeaveForStaff(staff,staffRows,leaveRows),rows=[];
   const inactive=norm(staff.Status)!=='ACTIVE';
   // Reuse the daily engine including the adjacent-day window and night-shift ownership.
@@ -57,11 +70,11 @@ function buildMonthlyAttendance({month,current,staff,staffRows,clockRows,leaveRo
       else if(x.scheduleSource==='Unassigned')status='No Clock';
     }
     const events=x.events.map(e=>{
-      const r=eventIndex.get([normalizeDate(e.date),norm(e.type),normalizeTime(e.time)].join('|'))||{};
+      const r=clockEvidence(eventIndex,key,e);
       return {...e,location:str(r.Location),remarks:str(r.Remarks),adjustment:str(r.Adjustment),approval:str(r.Approval),approvalBy:str(r['Approvel By']),photo:localPhotoName(r)};
     });
     rows.push({date,shift:x.clockIn?(x.isNightShift?'Night':'Normal'):'',clockIn:x.clockIn,clockOut:x.clockOut,clockOutDate:x.clockOutDate,durationMinutes:x.durationMinutes,status,leave:leave.map(l=>l.type+(l.half?' (Half Day)':'')).join(', '),events});
   }
   return rows;
 }
-module.exports={monthBounds,visibleStaff,localPhotoName,approvedLeaveForStaff,buildMonthlyAttendance};
+module.exports={monthBounds,visibleStaff,localPhotoName,buildClockEvidenceIndex,clockEvidence,approvedLeaveForStaff,buildMonthlyAttendance};

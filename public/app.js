@@ -1807,24 +1807,28 @@ function openAttendanceDetails(index){
   $('#workingDetailsMeta').textContent=[row.date,row.shift,row.status,attendanceDuration(row.durationMinutes)].filter(Boolean).join(' · ');
   const detail=(label,value)=>value?'<div class="attendance-event-meta"><strong>'+esc(label)+':</strong> '+esc(value)+'</div>':'';
   $('#workingDetailsEvents').innerHTML=(row.leave?'<div class="attendance-event-meta">'+esc('Approved leave: '+row.leave)+'</div>':'')+(row.events.map((event,i)=>'<article class="attendance-event"><div class="working-detail-event"><span class="working-detail-date">'+esc(workingDetailDate(event.date))+'</span><span class="working-detail-type">'+esc(event.type)+'</span><strong>'+esc(event.time)+'</strong></div>'+detail('Location',event.location)+detail('Remarks',event.remarks)+detail('Adjustment',event.adjustment)+detail('Approval',event.approval)+detail('Approval By',event.approvalBy)+(event.photo?'<button type="button" class="btn outline attendance-photo-button" data-attendance-photo="'+i+'">View Photo</button>':'')+'</article>').join('')||'<div class="working-detail-empty">No clock events.</div>');
-  const epoch=attendanceDetailEpoch;
+  bindClockEvidencePhotos(row.events,staff.staffCode,'attendance');
+  $('#workingDetailsModal').classList.remove('hidden');
+}
+function bindClockEvidencePhotos(events,staffCode,panel){
+  const epoch=attendanceDetailEpoch,identity=currentUser,preview=previewEmail;
+  const isCurrent=()=>epoch===attendanceDetailEpoch&&reportPanel===panel&&currentUser===identity&&previewEmail===preview;
   $('#workingDetailsEvents').querySelectorAll('[data-attendance-photo]').forEach(button=>button.onclick=async()=>{
-    const event=row.events[Number(button.dataset.attendancePhoto)];
-    if(!event?.photo||epoch!==attendanceDetailEpoch)return;
+    const event=events[Number(button.dataset.attendancePhoto)];
+    if(!event?.photo||!isCurrent())return;
     button.disabled=true;
     try{
-      const q=new URLSearchParams({staffCode:staff.staffCode,name:event.photo});
-      const response=await fetch('/api/attendance/photo?'+q.toString(),{cache:'no-store',headers:previewEmail?{'x-tbh-preview-email':previewEmail}:{}});
+      const q=new URLSearchParams({staffCode,name:event.photo});
+      const response=await fetch('/api/attendance/photo?'+q.toString(),{cache:'no-store',headers:preview?{'x-tbh-preview-email':preview}:{}});
       if(!response.ok)throw Error('Photo not available.');
       const blob=await response.blob();
-      if(epoch!==attendanceDetailEpoch||reportPanel!=='attendance')return;
+      if(!isCurrent())return;
       const url=URL.createObjectURL(blob);
       attendancePhotoUrls.push(url);
       const image=document.createElement('img');image.src=url;image.alt='Clock photo';image.className='attendance-clock-photo';
       button.replaceWith(image);
-    }catch(e){if(epoch===attendanceDetailEpoch){button.disabled=false;toast(e.message,'error')}}
+    }catch(e){if(isCurrent()){button.disabled=false;toast(e.message,'error')}}
   });
-  $('#workingDetailsModal').classList.remove('hidden');
 }
 function workingDetailDate(value){
   const m=String(value||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
@@ -1835,19 +1839,23 @@ function workingDetailDate(value){
 function openWorkingDetails(index){
   const x=workingDetailRows[Number(index)];
   if(!x)return;
+  closeWorkingDetails();
   $('#workingDetailsTitle').textContent=x.name||'Working Hours Details';
   $('#workingDetailsMeta').textContent=[x.department,x.shift,x.date].filter(Boolean).join(' · ');
-  $('#workingDetailsEvents').innerHTML=(x.events||[]).map(event=>`
-    <div class="working-detail-event">
+  const events=x.events||[];
+  $('#workingDetailsEvents').innerHTML=events.map((event,i)=>`
+    <article class="attendance-event"><div class="working-detail-event">
       <span class="working-detail-date">${esc(workingDetailDate(event.date))}</span>
       <span class="working-detail-type">${esc(event.type)}</span>
       <strong>${esc(event.time||'—')}</strong>
-    </div>`).join('')||'<div class="working-detail-empty">No clock events.</div>';
+    </div>${event.photo?'<button type="button" class="btn outline attendance-photo-button" data-attendance-photo="'+i+'">View Photo</button>':'<div class="attendance-event-meta">No clock photo</div>'}</article>`).join('')||'<div class="working-detail-empty">No clock events.</div>';
+  bindClockEvidencePhotos(events,x.staffCode,'working');
   $('#workingDetailsModal').classList.remove('hidden');
 }
 function closeWorkingDetails(){
   attendanceDetailEpoch++;
   attendancePhotoUrls.forEach(url=>URL.revokeObjectURL(url));attendancePhotoUrls=[];
+  $('#workingDetailsEvents').innerHTML='';
   $('#workingDetailsModal').classList.add('hidden');
 }
 

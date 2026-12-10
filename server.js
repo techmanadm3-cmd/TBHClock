@@ -317,7 +317,7 @@ function approvalByText(action,actor,now=new Date()){
 }
 
 const {canViewStaff}=require('./src/access');
-const {monthBounds,visibleStaff,localPhotoName,buildMonthlyAttendance}=require('./src/monthlyAttendance');
+const {monthBounds,visibleStaff,localPhotoName,buildClockEvidenceIndex,clockEvidence,buildMonthlyAttendance}=require('./src/monthlyAttendance');
 const {reportingTo,webRole,approvalRole,canOpenApproval,canApproveStaff,validateReportingTo}=require('./src/hierarchy');
 const {PREVIEW_HEADER,resolvePreview}=require('./src/preview');
 
@@ -961,6 +961,7 @@ async function routeApi(req, res, url) {
     const daily=buildDailyAttendance({dateYmd:date,staffRows:visibleStaff,clockRows,dateDimRows,scheduleRules,scheduleAssignments});
     const visibleKeys=new Set(visibleStaff.map(s=>String(s.Key||'').trim()));
     const dayOt=otRows.filter(x=>normalizeDate(x.Date)===date&&visibleKeys.has(String(x['Staff Name']||'').trim()));
+    const evidence=buildClockEvidenceIndex(clockRows,visibleKeys);
 
     const workingHours=daily.items
       .filter(x=>x.eventCount>0)
@@ -990,7 +991,7 @@ async function routeApi(req, res, url) {
           shiftVariant:x.shiftVariant||'NORMAL',
           shift:String(x.shiftVariant||'NORMAL').toUpperCase()==='NIGHT'?'Night':'Normal',
           outType:x.clockOutType||'',
-          events:(x.events||[]).map(event=>({date:event.date,type:event.type==='In'?'In Time':event.type,time:time12(event.time)}))
+          events:(x.events||[]).map(event=>({date:event.date,type:event.type==='In'?'In Time':event.type,time:time12(event.time),photo:localPhotoName(clockEvidence(evidence,x.staffCode,event))}))
         };
       })
       .sort((a,b)=>(a.department||'').localeCompare(b.department||'') || (a.name||'').localeCompare(b.name||''));

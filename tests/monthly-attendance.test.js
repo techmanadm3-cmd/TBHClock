@@ -1,5 +1,5 @@
 const assert=require('assert/strict');
-const {monthBounds,visibleStaff,buildMonthlyAttendance,localPhotoName}=require('../src/monthlyAttendance');
+const {monthBounds,visibleStaff,buildMonthlyAttendance,localPhotoName,buildClockEvidenceIndex,clockEvidence}=require('../src/monthlyAttendance');
 const staff={Key:'A','Staff Name':'Alice',Department1:'PROD',Status:'Active','Join Date':'01/11/2026'},other={Key:'B','Staff Name':'Bob',Department1:'ADM',Status:'Active'};
 const staffRows=[staff,other];
 assert.deepEqual(visibleStaff({permission:'STAFF',staffCode:'A'},staffRows),[staff]);
@@ -34,3 +34,31 @@ assert(html.includes('data-report-panel="attendance"')&&html.includes('id="atten
 assert(app.includes("String(currentUser?.permission||'').toUpperCase()==='STAFF'")&&app.includes("seq!==reportRequestSeq||reportPanel!=='attendance'"));
 assert(server.includes('visibleStaff(user,staffRows)')&&server.includes('localPhotoName(r)===name'));
 console.log('Monthly Attendance: permissions, month boundaries, overnight, duration, leave, current day, scoped photo and UI guards PASS');
+
+const evidenceRows=[
+ {...event('04/12/2026','20:00','In'),'Clock Image':'clock-images/in-a.jpg'},
+ {...event('05/12/2026','00:00','Lunch Out'),'Clock Image':'clock-images/lunch-a.jpg'},
+ {...event('05/12/2026','06:00','Overnight Out'),'Clock Image':'clock-images/out-a.jpg'},
+ {...event('04/12/2026','20:00','In'),'Staff Name':'B','Clock Image':'clock-images/in-b.jpg'},
+];
+const scoped=buildClockEvidenceIndex(evidenceRows,new Set(['A']));
+const both=buildClockEvidenceIndex(evidenceRows,new Set(['A','B']));
+const startEvent={date:'04/12/2026',type:'In',time:'20:00:00'};
+const outEvent={date:'05/12/2026',type:'Overnight Out',time:'06:00:00'};
+assert.equal(localPhotoName(clockEvidence(scoped,'A',startEvent)),'in-a.jpg');
+assert.equal(localPhotoName(clockEvidence(scoped,'A',outEvent)),'out-a.jpg');
+assert.equal(localPhotoName(clockEvidence(scoped,'B',startEvent)),'');
+assert.equal(localPhotoName(clockEvidence(both,'B',startEvent)),'in-b.jpg');
+assert.equal(localPhotoName(clockEvidence(scoped,'A',{...outEvent,date:'04/12/2026'})),'');
+assert.equal(localPhotoName(clockEvidence(scoped,'A',{...outEvent,time:'06:01:00'})),'');
+const ambiguous=buildClockEvidenceIndex([...evidenceRows,{...evidenceRows[0],'Clock Image':'clock-images/other.jpg'}]);
+assert.equal(localPhotoName(clockEvidence(ambiguous,'A',startEvent)),'');
+assert.equal(localPhotoName(clockEvidence(ambiguous,'B',startEvent)),'in-b.jpg');
+assert(server.includes('const evidence=buildClockEvidenceIndex(clockRows,visibleKeys)'));
+assert(server.includes('photo:localPhotoName(clockEvidence(evidence,x.staffCode,event))'));
+assert(app.includes("bindClockEvidencePhotos(events,x.staffCode,'working')"));
+assert(app.includes("bindClockEvidencePhotos(row.events,staff.staffCode,'attendance')"));
+assert(app.includes("currentUser===identity&&previewEmail===preview"));
+assert(app.includes("if(!isCurrent())return;"));
+assert(app.includes('No clock photo'));
+console.log('Working Hours photos: event-level identity, cross-midnight evidence, duplicate and scope isolation, shared secure photo viewer PASS');
