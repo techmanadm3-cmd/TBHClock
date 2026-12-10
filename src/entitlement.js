@@ -70,7 +70,7 @@ function balance(ent,requests,staff,staffRows,year,type){
   if(ambiguous||matches.length>1)return {...u,configured:false,issue:'Duplicate or ambiguous entitlement. Contact HR.'};
   if(!matches.length)return {...u,configured:false,missing:!u.issue,entitlement:0,bf:0,available:round(-u.approved-u.pending)||0,bfAvailable:round(-u.bfApproved-u.bfPending)||0,issue:u.issue||'Leave entitlement has not been set. Please contact HR.'};
   const e=matches[0];
-  const managed=!!ent.annualLedger&&isAnnual(type)&&Number(year)>=FIRST_YEAR;
+  const managed=!!ent.annualLedger&&isAnnual(type)&&Number(year)>=FIRST_YEAR&&e.entitlement===null;
   const al=managed?accrued(ent.annualLedger.ledger,staff,year,ent.annualLedger.asOf):null;
   if(al?.issue)return {...u,configured:false,issue:al.issue,bf:e.bf,monthlyAccrual:true};
   const entitlement=managed?al.earned:e.entitlement;

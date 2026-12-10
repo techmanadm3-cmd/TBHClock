@@ -1304,15 +1304,15 @@ const server=http.createServer(async(req,res)=>{
   }
 });
 // The generator runs only on a production SSO instance with the existing SQL pool.
-// Deployment cutover is explicit: enable only after the two-sheet data migration is verified.
+// Data migration marker: existing monthly rows and blank annual master trigger automation.
 let accrualBusy=false,accrualDoneDay='';
 async function accrualTick(){
-  if(AUTH_MODE!=='sso'||process.env.TBH_AL_AUTOMATION!=='1'||accrualBusy)return;
+  if(AUTH_MODE!=='sso'||process.env.TBH_AL_AUTOMATION==='0'||accrualBusy)return;
   const local=malaysiaNow();
   if(local.time<'00:05:00'||accrualDoneDay===local.date)return;
   accrualBusy=true;
   try{
-    const result=await runAccrual({sheets,pool:loginAudit.pool,lock:withClockSaveLock,
+    const result=await runAccrual({sheets,pool:loginAudit.pool,lock:withClockSaveLock,requireMigration:true,
       loadStaff:async()=>rowsToObjects(await sheets.get('Staff!A:AI')),
       loadTypes:async()=>leaveTypes(rowsToObjects(await sheets.get("'Leave Type'!A:C")))});
     if(!result.skipped){accrualDoneDay=local.date;console.log('AL_ACCRUAL_PASS',JSON.stringify(result))}

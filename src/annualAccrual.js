@@ -102,7 +102,7 @@ function planYearly(rows,types,raw,year,asOf){
   }
   return add;
 }
-async function runAccrual({sheets,pool,lock,loadStaff,loadTypes,now=new Date()}){
+async function runAccrual({sheets,pool,lock,loadStaff,loadTypes,now=new Date(),requireMigration=false}){
   if(!pool)return {skipped:'SQL lock unavailable'};
   const client=await pool.connect();let locked=false;
   try{
@@ -111,7 +111,9 @@ async function runAccrual({sheets,pool,lock,loadStaff,loadTypes,now=new Date()})
     return await lock('leave-submit',async()=>{
       const asOf=malaysiaNow(now).date;
       const [staff,types,ledgerRaw,entRaw]=await Promise.all([loadStaff(),loadTypes(),sheets.get("'AL Leave Table'!A:F",'UNFORMATTED_VALUE'),sheets.get("'Leave Entitlement'!A:F")]);
-      const monthly=planMonthly(staff,parseLedger(ledgerRaw),asOf),yearly=planYearly(staff,types,entRaw,asOf.slice(0,4),asOf);
+      const ledger=parseLedger(ledgerRaw);
+      if(requireMigration&&(!ledger.map.size||!entRaw.slice(1).some(r=>annual(r[2])&&!str(r[3])&&Number(r[0])>=FIRST_YEAR)))return {skipped:'Awaiting verified migration'};
+      const monthly=planMonthly(staff,ledger,asOf),yearly=planYearly(staff,types,entRaw,asOf.slice(0,4),asOf);
       // No retry of ambiguous append in this invocation. Next execution re-reads identities.
       if(monthly.length)await sheets.appendRows("'AL Leave Table'!A:F",monthly,'RAW');
       if(yearly.length)await sheets.appendRows("'Leave Entitlement'!A:F",yearly,'RAW');

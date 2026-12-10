@@ -33,8 +33,9 @@ const fake={get:async r=>r.includes('AL Leave')?store.al:store.ent,appendRows:as
 const pool={connect:async()=>({query:async()=>({rows:[{ok:true}]}),release(){}})};
 (async()=>{
  const args={sheets:fake,pool,lock:async(k,fn)=>fn(),loadStaff:async()=>roster,loadTypes:async()=>types,now:new Date('2027-01-01T00:00:00Z')};
+ assert.equal((await runAccrual({...args,requireMigration:true})).skipped,'Awaiting verified migration');
  const first=await runAccrual(args);assert.equal(first.monthly,13);assert.equal(first.yearly,3);
- const second=await runAccrual(args);assert.equal(second.monthly,0);assert.equal(second.yearly,0);
+ const second=await runAccrual({...args,requireMigration:true});assert.equal(second.monthly,0);assert.equal(second.yearly,0);
  assert.deepEqual(calls,[13,3]);
  console.log('Monthly accrual, year tiers, gender, missing joins, idempotence, BF, advance reservations PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
