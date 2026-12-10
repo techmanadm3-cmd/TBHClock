@@ -74,7 +74,7 @@ assert.equal(daily('2026-11-27',normal).durationMinutes,600);
 assert.equal(context('2026-11-30','20:00',normal).missingOut,false);
 assert.equal(verdict('In','2026-11-30','20:00',normal).error,'');
 assert.equal(daily('2026-11-30',[...normal,event('30/11/2026','20:00','In')]).shiftVariant,'NIGHT');
-assert.equal(context('2026-11-30','08:00',[]).missingOut,true);
+assert.equal(context('2026-11-30','08:00',[]).missingOut,false,'legacy no attendance does not imply missing Out');
 assert.equal(context('2026-11-30','08:00',[event('29/11/2026','20:00','In')]).missingOut,true,'actual Sunday night cannot be ignored');
 const newcomer={...staff,'Join Date':'1/12/2026'};
 assert.equal(context('2026-12-01','08:00',[],newcomer).missingOut,false);

@@ -56,7 +56,9 @@ assert(app.includes("$('#adjustment button').forEach"), 'Adjustment buttons must
 assert(!app.includes("$('#clockStaff').value"), 'Clock form must not submit a selectable staff value');
 assert(app.includes("label.textContent='Missing Out'"), 'Type In Missing Out label missing');
 assert(app.includes("field.value=clockContext?(missing?'Yes':'No'):''"), 'Missing flag must distinguish loading from Yes/No');
-assert(app.includes("Please make adjustment for yesterday Out."), 'Missing Out adjustment note missing');
+assert(app.includes("Please make adjustment for missing Out."), 'Actual Missing Out adjustment note missing');
+assert(app.includes("previous==='Missing Attendance'")&&app.includes("You can clock In"),'Historical attendance exception must not block In');
+assert(server.includes("approvedLeaveForStaff(staff,staffRows,rowsToObjects(raw))")&&server.includes("if(date>=LEAVE_CUTOVER)"),'2027 leave verification must reuse shared leave matching');
 const engine=fs.readFileSync('src/attendance.js','utf8');
 assert(server.includes('buildClockContext({dateYmd:date,time,staff,clockRows:rowsToObjects(rawClock)'),'Clock Context must use fresh shared engine');
 assert(server.includes('validateClockEvent({type:body.type,dateYmd,time,staff,clockRows:freshClockRows})'),'Clock Save must use shared engine');

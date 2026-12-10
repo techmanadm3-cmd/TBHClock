@@ -607,8 +607,12 @@ function updateClockStatus(){
     label.textContent='Missing Out';
     const missing=!!clockContext?.missingOut;
     field.value=clockContext?(missing?'Yes':'No'):'';
-    note.textContent=missing?'Please make adjustment for yesterday Out. ('+(clockContext.previousWorkDate||'')+')':'';
-    note.classList.toggle('hidden',!missing);
+    const previous=clockContext?.previousAttendanceStatus;
+    const date=clockContext?.previousWorkDate||'';
+    note.textContent=missing?'Please make adjustment for missing Out. ('+date+')':
+      previous==='Missing Attendance'?'Previous working day has no complete attendance ('+date+'). You can clock In; please check with HR.':
+      previous==='Leave Verification Unavailable'?'Previous leave could not be verified. You can still clock In.':'';
+    note.classList.toggle('hidden',!note.textContent);
   }else if(selectedType==='Out'||selectedType==='Overnight Out'){
     label.classList.remove('hidden');wrap.classList.remove('hidden');
     label.textContent='Missing In';

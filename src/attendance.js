@@ -189,7 +189,8 @@ function validateClockEvent({type,dateYmd,time,staff,clockRows}){
   const date=normalizeDate(dateYmd),t=normalizeTime(time),events=eventsForStaff(clockRows,staff);
   return decision({type,date,time:t,identities:clockIdentityRows(clockRows,staff),paired:pairShifts(events),staff});
 }
-function buildClockContext({dateYmd,time,staff,clockRows,dateDimRows=[],assignments=[],rules=[]}){
+const LEAVE_CUTOVER='2027-01-01';
+function buildClockContext({dateYmd,time,staff,clockRows,dateDimRows=[],assignments=[],rules=[],approvedLeaves=[],leaveDataAvailable=false}){
   const date=normalizeDate(dateYmd),t=normalizeTime(time)||'23:59:59',at=stamp(date,t);
   const events=eventsForStaff(clockRows,staff),paired=pairShifts(events);
   const target=shiftAt(paired.shifts,date,t);
@@ -204,14 +205,32 @@ function buildClockContext({dateYmd,time,staff,clockRows,dateDimRows=[],assignme
     previous=actual;
     previousWorkDate=actual.date;
   }
+  // A gap in attendance or approved leave cannot hide the latest actual unfinished shift.
+  if(!previous&&actual&&(!actual.out||actual.out.at>at)){
+    previous=actual;previousWorkDate=actual.date;
+  }
+  const identities=clockIdentityRows(clockRows,staff);
   const orphanOut=paired.orphans.find(e=>e.date===previousWorkDate&&e.type==='Out'&&e.at<=at);
   const previousOut=previous?(previous.out&&previous.out.at<=at?previous.out.time:''):(orphanOut?.time||'');
-  const missingOut=!!previousWorkDate&&!previousOut;
-  const identities=clockIdentityRows(clockRows,staff);
+  const previousRecords=identities.filter(e=>e.date===previousWorkDate);
+  const previousInRecorded=!!previous||previousRecords.some(e=>e.type==='In');
+  const missingOut=!!previousWorkDate&&!previousOut&&previousInRecorded;
+  const approvedFullLeave=approvedLeaves.some(l=>!l.half&&l.start<=previousWorkDate&&l.end>=previousWorkDate);
+  // Apply cutover to the attendance date, not the date the employee returns.
+  // Do not classify unknown legacy leave as approved or invent attendance.
+  let previousAttendanceStatus='Not Required';
+  if(previousWorkDate){
+    if(missingOut)previousAttendanceStatus='Missing Out';
+    else if(previousOut)previousAttendanceStatus='Closed';
+    else if(previousRecords.length)previousAttendanceStatus='Missing Attendance';
+    else if(previousWorkDate<LEAVE_CUTOVER)previousAttendanceStatus='Legacy Transition';
+    else if(approvedFullLeave)previousAttendanceStatus='Approved Leave';
+    else previousAttendanceStatus=leaveDataAvailable?'Missing Attendance':'Leave Verification Unavailable';
+  }
   const typeErrors=Object.fromEntries(CLOCK_TYPES.map(type=>[type,decision({type,date,time:t,identities,paired,staff})]));
   const usedTypes=[...new Set(identities.filter(e=>e.date===date).map(e=>e.type))];
   return {date,contextTime:t,staffCode:staff.Key,staffName:staff['Staff Name']||'',department:staff.Department1||'',joinDate:normalizeJoinDate(staff['Join Date']),
-    beforeJoinDate:isBeforeJoinDate(staff,date),previousWorkDate,previousIn:previous?.in.time||'',previousOut,missingOut,
+    beforeJoinDate:isBeforeJoinDate(staff,date),previousWorkDate,previousIn:previous?.in.time||'',previousOut,missingOut,previousAttendanceStatus,
     missingIn:!target||!!(target.date!==date&&target.out&&target.out.at<=at),currentIn:target?.in.time||'',shiftDate:target?.date||'',shiftVariant:target?.night?'NIGHT':target?'NORMAL':'',
     usedTypes,typeErrors,overnightSourceDate:shiftYmd(date,-1),
     overnightInPresent:paired.shifts.some(s=>s.date===shiftYmd(date,-1)&&s.night&&s.in.at<=at),
@@ -287,4 +306,4 @@ function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[
   return {date:dateYmd,dayType:dateDim?.PH||['PH','PUBLIC HOLIDAY'].includes(String(dateDim?.Day||'').toUpperCase())?'PH':isWeekend(dateYmd)?'Rest Day':dateDim?.Day||'',holiday:dateDim?.PH||'',kpi,items,...(Number.isFinite(asOfAt)?{currentWorkingItems}:{})};
 }
 module.exports={CLOCK_TYPES,rowsToObjects,normalizeDate,normalizeTime,parseTime,ymdToDmy,shiftYmd,malaysiaNow,normalizeJoinDate,isBeforeJoinDate,
-  findPreviousScheduledWorkDate,isMissingOutFromPrevious,isAutoNightShift,isWeekend,isExplicitNonWorkingDay,lateForIn,eventsForStaff,pairShifts,validateClockEvent,buildClockContext,buildDailyAttendance};
+  LEAVE_CUTOVER,findPreviousScheduledWorkDate,isMissingOutFromPrevious,isAutoNightShift,isWeekend,isExplicitNonWorkingDay,lateForIn,eventsForStaff,pairShifts,validateClockEvent,buildClockContext,buildDailyAttendance};

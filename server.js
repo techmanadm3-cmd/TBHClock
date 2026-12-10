@@ -13,7 +13,7 @@ const {historyScope}=require('./src/historyAccess');
 const {yearCalendar,holidayChange}=require('./src/companyCalendar');
 const {visibleLeaveStaff,staffOption,leaveHistory,entitlementReport}=require('./src/leaveReports');
 const {canOpenLeaveApproval,pendingItems,resolvePending,approvalUpdate,attachmentName}=require('./src/leaveApproval');
-const { CLOCK_TYPES, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate, isExplicitNonWorkingDay } = require('./src/attendance');
+const { CLOCK_TYPES, LEAVE_CUTOVER, rowsToObjects, buildDailyAttendance, buildClockContext, validateClockEvent, lateForIn, normalizeDate, normalizeTime, parseTime, malaysiaNow, ymdToDmy, isBeforeJoinDate, isExplicitNonWorkingDay } = require('./src/attendance');
 
 const PORT = Number(process.env.PORT || 8080);
 const APP_SECRET = process.env.APP_SECRET || 'dev-secret-change-me';
@@ -317,7 +317,7 @@ function approvalByText(action,actor,now=new Date()){
 }
 
 const {canViewStaff}=require('./src/access');
-const {monthBounds,visibleStaff,localPhotoName,buildClockEvidenceIndex,clockEvidence,buildMonthlyAttendance}=require('./src/monthlyAttendance');
+const {monthBounds,visibleStaff,localPhotoName,buildClockEvidenceIndex,clockEvidence,approvedLeaveForStaff,buildMonthlyAttendance}=require('./src/monthlyAttendance');
 const {reportingTo,webRole,approvalRole,canOpenApproval,canApproveStaff,validateReportingTo}=require('./src/hierarchy');
 const {PREVIEW_HEADER,resolvePreview}=require('./src/preview');
 
@@ -557,7 +557,19 @@ async function routeApi(req, res, url) {
     ]);
     const staff=staffRows.find(s=>String(s.Key||'').trim()===staffCode&&String(s.Status||'').trim().toLowerCase()==='active');
     if(!staff)return json(res,404,{error:'Active staff record not found'});
-    return json(res,200,buildClockContext({dateYmd:date,time,staff,clockRows:rowsToObjects(rawClock),dateDimRows,assignments:scheduleAssignments,rules:scheduleRules}));
+    let approvedLeaves=[],leaveDataAvailable=false;
+    // No Leave Request dependency during the 2026 legacy transition. In 2027,
+    // use current approved requests and the same ownership/date logic as Attendance.
+    if(date>=LEAVE_CUTOVER){
+      try{
+        const raw=await sheets.get("'Leave Request'!A:X");
+        if(validHeaders(raw[0])){
+          approvedLeaves=approvedLeaveForStaff(staff,staffRows,rowsToObjects(raw));
+          leaveDataAvailable=true;
+        }
+      }catch(e){console.warn('Clock context: leave verification unavailable');}
+    }
+    return json(res,200,buildClockContext({dateYmd:date,time,staff,clockRows:rowsToObjects(rawClock),dateDimRows,assignments:scheduleAssignments,rules:scheduleRules,approvedLeaves,leaveDataAvailable}));
   }
 
   // HR Settings Calendar: existing entitlement-management permission; only PH column is editable.
