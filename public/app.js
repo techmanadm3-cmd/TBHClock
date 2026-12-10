@@ -930,7 +930,7 @@ function showAuditDetail(i){
   $('#auditDetailBody').innerHTML=fields.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v||'—')+'</dd>').join('');
   $('#auditDetailDialog').showModal();
 }
-let leaveFormData=null,leaveSaving=false,leaveLoadSeq=0,leaveBalanceSeq=0,leaveBalanceData=null,leaveBalanceLoading=false;
+let leaveFormData=null,leaveSaving=false,leaveLoadSeq=0,leaveBalanceSeq=0,leaveBalanceData=null,leaveBalanceLoading=false,leaveBalanceError='';
 let leaveCalendarSeq=0,leaveCalendarLoading=false,leaveCalendarError='';
 function selectedLeaveChargeType(){
   const type=leaveFormData?.types.find(t=>t.name===$('#leaveType').value);
@@ -944,10 +944,11 @@ function isUnpaidLeaveType(name){return /^Unpaid Leave(?:\s|$)/i.test(name||'')}
 function renderLeaveTypeOptions(){
   const select=$('#leaveType'),previous=select.value,year=$('#leaveStart').value.slice(0,4);
   const verified=leaveBalanceData?.year===year&&leaveBalanceData?.start===$('#leaveStart').value&&!leaveBalanceLoading,allowed=verified&&leaveBalanceData.unpaid?.allowed;
-  const types=(leaveFormData?.types||[]).filter(t=>isAdvanceLeaveType(t.name)?(verified&&leaveBalanceData.advance?.allowed)||(leaveBalanceLoading&&t.name===previous):!isUnpaidLeaveType(t.name)||allowed||(leaveBalanceLoading&&t.name===previous));
+  const types=(leaveFormData?.types||[]).filter(t=>!isUnpaidLeaveType(t.name)||allowed||(leaveBalanceLoading&&t.name===previous));
   select.innerHTML='<option value="">Select Leave Type</option>'+types.map(t=>'<option value="'+esc(t.name)+'">'+esc(t.name)+'</option>').join('');
   select.value=types.some(t=>t.name===previous)?previous:'';
-  $('#unpaidLeaveHint').textContent=!leaveFormData?'':!verified?'Checking Annual Leave balance before enabling Unpaid Leave.':allowed?'Unpaid Leave available — no usable leave balance for the selected date.':leaveBalanceData.unpaid?.reason||'Unpaid Leave is unavailable.';
+  $('#advanceLeaveHint').textContent=!leaveFormData?.types.some(t=>isAdvanceLeaveType(t.name))?'':!verified?(leaveBalanceError?'Unable to verify leave balance. Change Start Date or reload to retry.':'Select a future Start Date to check Advance Leave.'):leaveBalanceData.advance?.allowed?'Advance Leave available: '+leaveBalanceData.advance.usable+' day(s) for the selected date.':leaveBalanceData.advance?.reason||'Advance Leave is not available for the selected date.';
+  $('#unpaidLeaveHint').textContent=!leaveFormData?'':!verified?(leaveBalanceError?'Unable to verify Unpaid Leave eligibility.':'Checking Annual Leave balance before enabling Unpaid Leave.'):allowed?'Unpaid Leave available — no usable leave balance for the selected date.':leaveBalanceData.unpaid?.reason||'Unpaid Leave is unavailable.';
   if(select.value!==previous){
     $('#leaveBroughtForward').disabled=isUnpaidLeaveType(select.value)||isAdvanceLeaveType(select.value);
     if($('#leaveBroughtForward').disabled)$('#leaveBroughtForward').value='N';
@@ -972,7 +973,7 @@ function showLeaveBalance(){
     else if(advance&&bf){$('#leaveBalance').textContent='Advance Leave cannot use BF.';ok=false}
     else if(advance){
       const available=adv?.available??0,usable=adv?.usable??0;
-      $('#leaveBalance').textContent=adv&&Number.isFinite(adv.usable)?'Projected AL: '+adv.projected+' · Reserved: '+adv.used+' · Available: '+available+' · After request: '+Math.round((available-days)*100)/100+' day(s)'+(days>usable?' — Split excess into Unpaid Leave.':''):adv?.reason||'Unable to verify Advance Leave.';
+      $('#leaveBalance').textContent=adv&&Number.isFinite(adv.usable)?'Projected AL: '+adv.projected+' · Reserved: '+adv.used+' · Available: '+available+' · After request: '+Math.round((available-days)*100)/100+' day(s)'+(days>usable?' — Split excess into Unpaid Leave.':''):adv?.reason||leaveBalanceError||'Select a future Start Date to verify Advance Leave.';
       ok=ok&&!!adv?.allowed&&days<=usable+1e-8;
     }
     else if(bf&&Number(year)>=2027&&Number(year)===nextYear){$('#leaveBalance').textContent='Next-year BF is available from January 1.';ok=false}
@@ -987,11 +988,11 @@ function showLeaveBalance(){
 }
 async function refreshLeaveBalance(){
   const start=$('#leaveStart').value,year=start.slice(0,4);
-  if(!leaveFormData||!year){++leaveBalanceSeq;leaveBalanceLoading=false;leaveBalanceData=null;renderLeaveTypeOptions();showLeaveBalance();return}
+  if(!leaveFormData||!year){++leaveBalanceSeq;leaveBalanceLoading=false;leaveBalanceData=null;leaveBalanceError='';renderLeaveTypeOptions();showLeaveBalance();return}
   if(leaveBalanceData?.year===year&&leaveBalanceData?.start===start&&!leaveBalanceLoading){renderLeaveTypeOptions();showLeaveBalance();return}
-  const seq=++leaveBalanceSeq;leaveBalanceLoading=true;renderLeaveTypeOptions();showLeaveBalance();
-  try{const data=await api('/api/leave/balance?year='+encodeURIComponent(year)+'&start='+encodeURIComponent(start));if(seq===leaveBalanceSeq)leaveBalanceData=data}
-  catch(e){if(seq===leaveBalanceSeq)leaveBalanceData=null}
+  const seq=++leaveBalanceSeq;leaveBalanceLoading=true;leaveBalanceError='';renderLeaveTypeOptions();showLeaveBalance();
+  try{const data=await api('/api/leave/balance?year='+encodeURIComponent(year)+'&start='+encodeURIComponent(start),{cache:'no-store'});if(seq===leaveBalanceSeq)leaveBalanceData=data}
+  catch(e){if(seq===leaveBalanceSeq){leaveBalanceData=null;leaveBalanceError='Unable to verify leave balance. Change Start Date or reload to retry.'}}
   finally{if(seq===leaveBalanceSeq){leaveBalanceLoading=false;renderLeaveTypeOptions();showLeaveBalance()}}
 }
 let hrData=null,hrPage=0,hrSeq=0,hrSaving=false,hrSortKey='name',hrSortDir='asc';
@@ -1149,7 +1150,7 @@ function updateLeaveDocument(){
 async function loadLeaveForm(){
   if(leaveSaving||!currentUser?.canUseLeave)return;
   const seq=++leaveLoadSeq;
-  leaveFormData=null;leaveBalanceData=null;leaveBalanceLoading=false;++leaveBalanceSeq;
+  leaveFormData=null;leaveBalanceData=null;leaveBalanceLoading=false;leaveBalanceError='';++leaveBalanceSeq;
   ++leaveCalendarSeq;leaveCalendarLoading=false;leaveCalendarError='';
   $('#leaveForm').reset();
   $('#leaveSave').disabled=true;

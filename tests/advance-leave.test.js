@@ -38,3 +38,37 @@ assert.equal(futureAnnualType(advance,'2027',types,'2027'),annual);
 assert.equal(futureAnnualType(advance,'2028',types,'2027'),annual);
 assert.equal(adv([],'2027-02-05',parseEntitlements(master,[HEADERS],'2027-01-04')).allowed,false);
 console.log('Advance Leave monthly projection, cumulative reservations, unpaid overflow, BF, 0.5 granularity, actual ledger offset PASS');
+
+// Regression: leave type precedes date selection, so Advance Leave must always
+// remain visible while eligibility is loading, denied, or exhausted.
+const fs=require('node:fs'),vm=require('node:vm');
+const app=fs.readFileSync('public/app.js','utf8');
+const fields=new Map(),node=id=>{
+ if(!fields.has(id))fields.set(id,{value:'',innerHTML:'',textContent:'',disabled:false,classList:{toggle(){}}});
+ return fields.get(id);
+};
+const ui={ $:node,esc:String,todayMY:()=>asOf,currentUser:{},leaveFormData:{types},leaveBalanceData:null,leaveBalanceLoading:false,leaveBalanceError:'',leaveSaving:false,leaveCalendarLoading:false,leaveCalendarError:'',leaveBalanceSeq:0 };
+for(const [id,value] of Object.entries({'#leaveType':advance.name,'#leaveStart':'2026-12-10','#leaveEnd':'2026-12-10','#leaveDays':'1','#leavePortion':'Full Day','#leaveBroughtForward':'N'}))node(id).value=value;
+vm.createContext(ui);
+vm.runInContext(app.slice(app.indexOf('function selectedLeaveChargeType(){'),app.indexOf('let hrData=null')),ui);
+ui.renderLeaveTypeOptions();ui.showLeaveBalance();
+assert(node('#leaveType').innerHTML.includes(advance.name));
+assert.equal(node('#leaveType').value,advance.name);
+assert.equal(node('#leaveSave').disabled,true);
+node('#leaveStart').value=node('#leaveEnd').value='2027-01-04';
+ui.leaveBalanceLoading=true;ui.renderLeaveTypeOptions();ui.showLeaveBalance();
+assert(node('#leaveType').innerHTML.includes(advance.name));assert.equal(node('#leaveSave').disabled,true);
+ui.leaveBalanceLoading=false;ui.leaveBalanceData={year:'2027',start:'2027-01-04',items:[{type:annual.name,...balance(ent,[],staff,all,year,annual.name)}],advance:adv(),unpaid:{allowed:false}};
+ui.renderLeaveTypeOptions();ui.showLeaveBalance();
+assert.equal(node('#leaveSave').disabled,false);
+assert(!node('#leaveType').innerHTML.includes(unpaid.name));
+ui.leaveBalanceData.advance=adv([req('Pending',.5)]);
+ui.renderLeaveTypeOptions();ui.showLeaveBalance();assert.equal(node('#leaveSave').disabled,true);
+node('#leaveDays').value='0.5';node('#leavePortion').value='Half Day';ui.showLeaveBalance();assert.equal(node('#leaveSave').disabled,false);
+ui.leaveBalanceData.advance=adv([req('Pending',1)]);ui.leaveBalanceData.unpaid={allowed:true};
+ui.renderLeaveTypeOptions();ui.showLeaveBalance();
+assert(node('#leaveType').innerHTML.includes(advance.name));assert(node('#leaveType').innerHTML.includes(unpaid.name));assert.equal(node('#leaveSave').disabled,true);
+ui.leaveBalanceData=null;ui.leaveBalanceError='Unable to verify leave balance.';
+ui.renderLeaveTypeOptions();ui.showLeaveBalance();
+assert(node('#leaveType').innerHTML.includes(advance.name));assert.equal(node('#leaveSave').disabled,true);
+console.log('Advance dropdown visibility, date eligibility, pending cap, unpaid gate, failure safety PASS');
