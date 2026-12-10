@@ -28,7 +28,7 @@ let b=balance(ent,[],staff,roster,'2027',annual.name);
 assert.equal(b.entitlement,10.33);assert.equal(b.bfAvailable,2);assert(b.monthlyAccrual);
 b=balance(parseEntitlements(master,[HEADERS,...rows],'2026-12-10'),[],staff,roster,'2027',annual.name);
 assert.equal(b.entitlement,0);assert.equal(b.configured,true);
-checkBalance({start:'2027-01-04',end:'2027-01-04',days:1,broughtForward:'N'},annual,parseEntitlements(master,[HEADERS,...rows],'2026-12-10'),[],staff,roster,'2026');
+assert.throws(()=>checkBalance({start:'2027-01-04',end:'2027-01-04',days:1,broughtForward:'N'},annual,parseEntitlements(master,[HEADERS,...rows],'2026-12-10'),[],staff,roster,'2026'),/Insufficient leave balance/);
 const calls=[],store={al:[HEADERS],ent:[ENT_HEADERS]};
 const fake={get:async r=>r.includes('AL Leave')?store.al:store.ent,appendRows:async(r,items)=>{calls.push(items.length);(r.includes('AL Leave')?store.al:store.ent).push(...items)}};
 const pool={connect:async()=>({query:async()=>({rows:[{ok:true}]}),release(){}})};

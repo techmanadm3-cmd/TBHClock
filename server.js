@@ -4,7 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const {issueClockForm,verifyClockForm,clockFormEvidenceValid}=require('./src/clockForm');
 const {itStaff,activeLeaveStaff,leaveTypes,leaveTypeForStaff,validateLeave,attachmentBytes,leaveRow,validHeaders}=require('./src/leave');
-const {hrStaff,yearValue,amount,futureAnnualType,isAnnual,isAdvance,isUnpaid,unpaidEligibility,checkUnpaid,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
+const {hrStaff,yearValue,amount,futureAnnualType,isAnnual,isAdvance,isUnpaid,unpaidEligibility,datedLeaveControls,checkUnpaid,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active}=require('./src/entitlement');
 const { GoogleSheetsClient } = require('./src/googleSheets');
 const {runAccrual,FIRST_YEAR}=require('./src/annualAccrual');
 const {LoginAudit,makeEvent,realAccessAllowed,canReadAudit}=require('./src/loginAudit');
@@ -652,7 +652,9 @@ async function routeApi(req, res, url) {
     if(!validHeaders(requestRaw[0]))return json(res,409,{error:'Leave Request columns changed. Contact IT.'});
     const ent=await liveEntitlements(raw),requests=rowsToObjects(requestRaw);
     const items=leaveTypes(rowsToObjects(typeRaw)).filter(t=>t.entitlementRequired&&leaveTypeForStaff(t,staff)).map(t=>({type:t.name,...balance(ent,requests,staff,staffRows,year,t.name)}));
-    return json(res,200,{year,items,unpaid:unpaidEligibility(items)});
+    const start=normalizeDate(url.searchParams.get('start'));
+    if(start&&start.slice(0,4)!==year)return json(res,400,{error:'Leave date and year must match.'});
+    return json(res,200,{year,start,items,...datedLeaveControls(items,ent,requests,staff,staffRows,year,start)});
   }
 
   // Read the full live calendar on date changes, independently of the attendance cache.
@@ -699,7 +701,8 @@ async function routeApi(req, res, url) {
         const type=freshTypes.find(t=>t.name===v.type);
         const chargeType=futureAnnualType(type,v.start.slice(0,4),freshTypes);
         if(!chargeType)throw Error('Next-year Annual Leave is not configured in Leave Type Master. Contact HR.');
-        if(isAdvance(type.name)&&chargeType!==type&&v.broughtForward==='Y')throw Error('Next-year Advance Leave cannot use BF.');
+        if(isAdvance(type.name)&&chargeType!==type&&v.broughtForward==='Y')throw Error('Advance Leave cannot use BF.');
+        if(isAdvance(type.name)&&Number(v.start.slice(0,4))<FIRST_YEAR)throw Error('Advance Leave is available from 2027.');
         if(chargeType.entitlementRequired||isUnpaid(v.type)){
           const ent=await liveEntitlements(await sheets.get("'Leave Entitlement'!A:F")),requests=rowsToObjects(rows);
           checkUnpaid(v,freshTypes,ent,requests,freshSelf,freshStaff);

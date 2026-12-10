@@ -1,5 +1,5 @@
 const {normalizeDate,malaysiaNow}=require('./attendance');
-const {parseLedger,accrued,FIRST_YEAR}=require('./annualAccrual');
+const {parseLedger,accrued,monthlyRate,date:accrualDate,FIRST_YEAR}=require('./annualAccrual');
 const str=v=>String(v??'').trim();
 const ENT_HEADERS=['Year','Staff Name','Leave Type','Day2','BF','Staff ID'];
 const active=s=>str(s.Status).toUpperCase()==='ACTIVE';
@@ -28,7 +28,7 @@ const isAnnual=name=>/^Annual Leave(?:\s|$)/i.test(str(name));
 const isUnpaid=name=>/^Unpaid Leave(?:\s|$)/i.test(str(name));
 const isAdvance=name=>/^Advance Leave(?:\s|$)/i.test(str(name));
 function futureAnnualType(type,year,types,currentYear=malaysiaNow().date.slice(0,4)){
-  if(!type||Number(year)!==Number(currentYear)+1)return type;
+  if(!type||(Number(year)<FIRST_YEAR&&Number(year)!==Number(currentYear)+1))return type;
   if(isAdvance(type.name))return types.find(t=>isAnnual(t.name)&&t.entitlementRequired)||null;
   return type;
 }
@@ -38,7 +38,7 @@ function usage(requestRows,staff,staffRows,year,type){
   for(const r of requestRows){
     const requestType=str(r['Leave Type']);
     const created=requestDate(r['Date Created']),startDate=requestDate(r['Start date']);
-    const futureAdvance=isAdvance(requestType)&&created&&startDate&&Number(startDate.slice(0,4))===Number(created.slice(0,4))+1;
+    const futureAdvance=isAdvance(requestType)&&startDate&&(Number(startDate.slice(0,4))>=FIRST_YEAR||(created&&Number(startDate.slice(0,4))===Number(created.slice(0,4))+1));
     if(futureAdvance?!isAnnual(type):requestType!==type)continue;
     const status=str(r.Approval).toLowerCase();
     if(!['approved','approve','pending'].includes(status))continue;
@@ -77,6 +77,49 @@ function balance(ent,requests,staff,staffRows,year,type){
   if(entitlement===null||e.bf===null)return {...u,configured:false,issue:'Invalid entitlement or BF. Contact HR.'};
   return {...u,configured:!u.issue,entitlement,bf:e.bf,available:round(entitlement-u.approved-u.pending),bfAvailable:round(e.bf-u.bfApproved-u.bfPending),...(managed?{monthlyAccrual:true}:{})};
 }
+// Forecast is read-only. Actual accrued amounts remain sourced from AL Leave Table.
+// All approved and pending annual reservations in the target year count against the cap.
+function advanceEligibility(ent,requests,staff,staffRows,year,type,start,asOf=ent.annualLedger?.asOf||malaysiaNow().date){
+  const base={allowed:false,available:0,projected:0,used:0,reason:''};
+  const fail=reason=>({...base,reason});
+  if(!ent.annualLedger||!isAnnual(type)||Number(year)<FIRST_YEAR)return fail('Advance Leave is available from 2027.');
+  const target=requestDate(start),today=requestDate(asOf),join=accrualDate(staff['Join Date']);
+  if(!target||!today||target.slice(0,4)!==year||!join||target<join)return fail('Select an eligible leave date and verify Join Date.');
+  if(target.slice(0,7)<=today.slice(0,7))return fail('Advance Leave is only for future months.');
+  if(Number(year)>Number(today.slice(0,4))+1)return fail('Advance Leave is limited to this year and next year.');
+  const b=balance(ent,requests,staff,staffRows,year,type);
+  if(!b.configured||!b.monthlyAccrual)return fail(b.issue||'Monthly Annual Leave entitlement must be configured.');
+  let projected=0;
+  // Actual ledger values for elapsed months, forecast rates only for future months.
+  for(let m=1;m<=Number(target.slice(5,7));m++){
+    const month=year+'-'+String(m).padStart(2,'0')+'-01';
+    if(month.slice(0,7)<=today.slice(0,7)){
+      const row=ent.annualLedger.ledger.map.get(str(staff.Key)+'|'+month);
+      if(row)projected+=row.earned;
+    }else{
+      const rate=monthlyRate(join,month);
+      if(rate)projected+=rate.earned;
+    }
+  }
+  const used=round(b.approved+b.pending),available=round(projected-used);
+  // Full/Half Day is the existing form granularity. Do not round a 0.67 credit up to a full day.
+  const usable=Math.max(0,Math.floor((available+1e-8)*2)/2);
+  return {allowed:usable>=0.5,available,usable,projected:round(projected),used,reason:usable>=0.5?'':'No usable Advance Leave balance remains for this month.'};
+}
+function datedLeaveControls(items,ent,requests,staff,staffRows,year,start){
+  const annual=items.filter(x=>isAnnual(x.type)),today=ent.annualLedger?.asOf||malaysiaNow().date;
+  const future=!!start&&start.slice(0,7)>today.slice(0,7);
+  const nextYear=Number(year)>Number(today.slice(0,4));
+  const managed=Number(year)>=FIRST_YEAR&&!!ent.annualLedger;
+  if(!managed||!future)return {advance:{allowed:false,reason:'Advance Leave is only for future months.'},unpaid:unpaidEligibility(items),future:false,nextYear:false};
+  if(annual.length!==1)return {advance:{allowed:false,reason:'Annual Leave must be configured.'},unpaid:{allowed:false,reason:'Annual Leave must be configured.'},future:true,nextYear};
+  const a=annual[0],adv=advanceEligibility(ent,requests,staff,staffRows,year,a.type,start,today);
+  // A calculation failure is not proof of exhausted entitlement.
+  const verified=Number.isFinite(adv.usable)&&a.configured;
+  const bf=nextYear?0:a.bfAvailable;
+  const unpaid=verified&&Number.isFinite(bf)&&adv.usable<0.5&&bf<0.5;
+  return {advance:adv,unpaid:{allowed:unpaid,reason:unpaid?'':verified?'Use your available Annual Leave / Advance Leave and confirmed BF before applying Unpaid Leave.':adv.reason},future:true,nextYear};
+}
 function unpaidEligibility(items){
   const annual=items.filter(x=>isAnnual(x.type));
   if(annual.length!==1||!annual[0].configured||!Number.isFinite(annual[0].available)||!Number.isFinite(annual[0].bfAvailable))return {allowed:false,reason:'Annual Leave balance must be configured and verified by HR.'};
@@ -88,7 +131,8 @@ function checkUnpaid(v,types,ent,requests,staff,staffRows){
   if(v.start.slice(0,4)!==v.end.slice(0,4))throw Error('Please submit separate leave applications for each year.');
   if(v.broughtForward!=='N')throw Error('Unpaid Leave cannot use BF.');
   const year=v.start.slice(0,4);
-  const eligibility=unpaidEligibility(types.filter(t=>isAnnual(t.name)&&t.entitlementRequired).map(t=>({type:t.name,...balance(ent,requests,staff,staffRows,year,t.name)})));
+  const items=types.filter(t=>isAnnual(t.name)&&t.entitlementRequired).map(t=>({type:t.name,...balance(ent,requests,staff,staffRows,year,t.name)}));
+  const eligibility=datedLeaveControls(items,ent,requests,staff,staffRows,year,v.start).unpaid;
   if(!eligibility.allowed)throw Error(eligibility.reason);
 }
 function checkBalance(v,type,ent,requests,staff,staffRows,currentYear=malaysiaNow().date.slice(0,4)){
@@ -96,10 +140,17 @@ function checkBalance(v,type,ent,requests,staff,staffRows,currentYear=malaysiaNo
   const year=v.start.slice(0,4);
   if(year!==v.end.slice(0,4))throw Error('Please submit separate leave applications for each year.');
   const b=balance(ent,requests,staff,staffRows,year,type.name);
-  // Next-year annual leave can be reserved before HR sets the allowance. Never borrow BF.
-  if((b.missing||(b.configured&&b.monthlyAccrual&&b.entitlement===0))&&isAnnual(type.name)&&Number(year)===Number(currentYear)+1&&v.broughtForward==='N')return;
+  if(isAdvance(v.type)&&Number(year)>=FIRST_YEAR){
+    if(v.broughtForward!=='N')throw Error('Advance Leave cannot use BF.');
+    const adv=advanceEligibility(ent,requests,staff,staffRows,year,type.name,v.start);
+    if(!adv.allowed||v.days>adv.usable+1e-8)throw Error('Insufficient Advance Leave balance. Available: '+(adv.usable??0)+' day(s). '+adv.reason);
+    return;
+  }
+  if(ent.annualLedger&&isAnnual(type.name)&&Number(year)>=FIRST_YEAR&&Number(year)>Number(currentYear)&&v.broughtForward==='Y')throw Error('Next-year BF is not available until January 1.');
+  // Legacy exception only; managed years require actual earned AL or bounded Advance Leave.
+  if((!ent.annualLedger||Number(year)<FIRST_YEAR)&&b.missing&&isAnnual(type.name)&&Number(year)===Number(currentYear)+1&&v.broughtForward==='N')return;
   if(!b.configured)throw Error(b.issue||'Leave entitlement has not been set. Please contact HR.');
   const available=v.broughtForward==='Y'?b.bfAvailable:b.available;
   if(v.days>available+1e-8)throw Error('Insufficient leave balance. Available: '+Math.max(0,available)+' day(s).');
 }
-module.exports={hrStaff,yearValue,amount,requestDate,isAnnual,isAdvance,isUnpaid,unpaidEligibility,checkUnpaid,futureAnnualType,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active};
+module.exports={hrStaff,yearValue,amount,requestDate,isAnnual,isAdvance,isUnpaid,unpaidEligibility,datedLeaveControls,advanceEligibility,checkUnpaid,futureAnnualType,parseEntitlements,matchingEntitlements,balance,checkBalance,ENT_HEADERS,active};

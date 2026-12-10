@@ -935,20 +935,22 @@ let leaveCalendarSeq=0,leaveCalendarLoading=false,leaveCalendarError='';
 function selectedLeaveChargeType(){
   const type=leaveFormData?.types.find(t=>t.name===$('#leaveType').value);
   const year=$('#leaveStart').value.slice(0,4),nextYear=Number(todayMY().slice(0,4))+1;
-  const advance=!!type&&/^Advance Leave(?:\s|$)/i.test(type.name)&&Number(year)===nextYear;
+  const advance=!!type&&/^Advance Leave(?:\s|$)/i.test(type.name);
   const charge=advance?leaveFormData.types.find(t=>/^Annual Leave(?:\s|$)/i.test(t.name)&&t.entitlementRequired):type;
   return {type:charge,advance,required:advance||!!charge?.entitlementRequired,nextYear};
 }
+function isAdvanceLeaveType(name){return /^Advance Leave(?:\s|$)/i.test(name||'')}
 function isUnpaidLeaveType(name){return /^Unpaid Leave(?:\s|$)/i.test(name||'')}
 function renderLeaveTypeOptions(){
   const select=$('#leaveType'),previous=select.value,year=$('#leaveStart').value.slice(0,4);
-  const verified=leaveBalanceData?.year===year&&!leaveBalanceLoading,allowed=verified&&leaveBalanceData.unpaid?.allowed;
-  const types=(leaveFormData?.types||[]).filter(t=>!isUnpaidLeaveType(t.name)||allowed);
+  const verified=leaveBalanceData?.year===year&&leaveBalanceData?.start===$('#leaveStart').value&&!leaveBalanceLoading,allowed=verified&&leaveBalanceData.unpaid?.allowed;
+  const types=(leaveFormData?.types||[]).filter(t=>isAdvanceLeaveType(t.name)?verified&&leaveBalanceData.advance?.allowed:!isUnpaidLeaveType(t.name)||allowed);
   select.innerHTML='<option value="">Select Leave Type</option>'+types.map(t=>'<option value="'+esc(t.name)+'">'+esc(t.name)+'</option>').join('');
   select.value=types.some(t=>t.name===previous)?previous:'';
-  $('#unpaidLeaveHint').textContent=!leaveFormData?'':!verified?'Checking Annual Leave balance before enabling Unpaid Leave.':allowed?'Unpaid Leave available — Annual Leave and BF exhausted.':leaveBalanceData.unpaid?.reason||'Unpaid Leave is unavailable.';
+  $('#unpaidLeaveHint').textContent=!leaveFormData?'':!verified?'Checking Annual Leave balance before enabling Unpaid Leave.':allowed?'Unpaid Leave available — no usable leave balance for the selected date.':leaveBalanceData.unpaid?.reason||'Unpaid Leave is unavailable.';
   if(select.value!==previous){
-    $('#leaveBroughtForward').disabled=isUnpaidLeaveType(select.value);
+    $('#leaveBroughtForward').disabled=isUnpaidLeaveType(select.value)||isAdvanceLeaveType(select.value);
+    if($('#leaveBroughtForward').disabled)$('#leaveBroughtForward').value='N';
     const required=!!types.find(t=>t.name===select.value)?.documentRequired;
     $('#leaveDocumentStar').classList.toggle('hidden',!required);$('#leaveAttachment1').required=required;
   }
@@ -960,15 +962,20 @@ function showLeaveBalance(){
   const start=$('#leaveStart').value,end=$('#leaveEnd').value,year=start.slice(0,4),days=Number($('#leaveDays').value);
   let ok=!!leaveFormData&&!leaveSaving&&!currentUser?.preview&&!leaveFormData?.readOnly&&!!start&&!!end&&end>=start&&days>0&&($('#leavePortion').value!=='Half Day'||start===end);
   ok=ok&&!!$('#leaveType').value&&!leaveCalendarLoading&&!leaveCalendarError;
-  if(isUnpaidLeaveType($('#leaveType').value))ok=ok&&!leaveBalanceLoading&&leaveBalanceData?.year===year&&!!leaveBalanceData?.unpaid?.allowed&&year===end.slice(0,4)&&$('#leaveBroughtForward').value==='N';
+  if(isUnpaidLeaveType($('#leaveType').value))ok=ok&&!leaveBalanceLoading&&leaveBalanceData?.year===year&&leaveBalanceData?.start===start&&!!leaveBalanceData?.unpaid?.allowed&&year===end.slice(0,4)&&$('#leaveBroughtForward').value==='N';
   if(required){
-    const row=type&&leaveBalanceData?.year===year&&leaveBalanceData.items.find(x=>x.type===type.name);
+    const row=type&&leaveBalanceData?.year===year&&leaveBalanceData?.start===start&&leaveBalanceData.items.find(x=>x.type===type.name);
     const bf=$('#leaveBroughtForward').value==='Y';
-    const provisional=!!(row?.missing||(row?.configured&&row?.monthlyAccrual&&row.entitlement===0))&&!bf&&/^Annual Leave(?:\s|$)/i.test(type?.name||'')&&Number(year)===nextYear;
+    const adv=leaveBalanceData?.start===start?leaveBalanceData?.advance:null;
     if(!start||!end||year!==end.slice(0,4)){$('#leaveBalance').textContent='Please submit separate applications for each year.';ok=false}
     else if(leaveBalanceLoading){$('#leaveBalance').textContent='Checking balance...';ok=false}
-    else if(advance&&bf){$('#leaveBalance').textContent='Next-year Advance Leave cannot use BF.';ok=false}
-    else if(provisional){$('#leaveBalance').textContent=year+' Annual Leave entitlement not yet set · Balance after request: '+Math.round((row.available-days)*100)/100+' day(s).';}
+    else if(advance&&bf){$('#leaveBalance').textContent='Advance Leave cannot use BF.';ok=false}
+    else if(advance){
+      const available=adv?.available??0,usable=adv?.usable??0;
+      $('#leaveBalance').textContent=adv&&Number.isFinite(adv.usable)?'Projected AL: '+adv.projected+' · Reserved: '+adv.used+' · Available: '+available+' · After request: '+Math.round((available-days)*100)/100+' day(s)'+(days>usable?' — Split excess into Unpaid Leave.':''):adv?.reason||'Unable to verify Advance Leave.';
+      ok=ok&&!!adv?.allowed&&days<=usable+1e-8;
+    }
+    else if(bf&&Number(year)>=2027&&Number(year)===nextYear){$('#leaveBalance').textContent='Next-year BF is available from January 1.';ok=false}
     else if(!row||!row.configured){$('#leaveBalance').textContent=row?.issue||'Unable to verify entitlement. Please contact HR.';ok=false}
     else {
       const available=bf?row.bfAvailable:row.available;
@@ -979,11 +986,11 @@ function showLeaveBalance(){
   $('#leaveSave').disabled=!ok;
 }
 async function refreshLeaveBalance(){
-  const year=$('#leaveStart').value.slice(0,4);
+  const start=$('#leaveStart').value,year=start.slice(0,4);
   if(!leaveFormData||!year){++leaveBalanceSeq;leaveBalanceLoading=false;leaveBalanceData=null;renderLeaveTypeOptions();showLeaveBalance();return}
-  if(leaveBalanceData?.year===year&&!leaveBalanceLoading){renderLeaveTypeOptions();showLeaveBalance();return}
+  if(leaveBalanceData?.year===year&&leaveBalanceData?.start===start&&!leaveBalanceLoading){renderLeaveTypeOptions();showLeaveBalance();return}
   const seq=++leaveBalanceSeq;leaveBalanceLoading=true;renderLeaveTypeOptions();showLeaveBalance();
-  try{const data=await api('/api/leave/balance?year='+encodeURIComponent(year));if(seq===leaveBalanceSeq)leaveBalanceData=data}
+  try{const data=await api('/api/leave/balance?year='+encodeURIComponent(year)+'&start='+encodeURIComponent(start));if(seq===leaveBalanceSeq)leaveBalanceData=data}
   catch(e){if(seq===leaveBalanceSeq)leaveBalanceData=null}
   finally{if(seq===leaveBalanceSeq){leaveBalanceLoading=false;renderLeaveTypeOptions();showLeaveBalance()}}
 }
@@ -1131,9 +1138,9 @@ async function refreshLeaveCalendar(){
   }
 }
 function updateLeaveDocument(){
-  const unpaid=isUnpaidLeaveType($('#leaveType').value);
-  if(unpaid)$('#leaveBroughtForward').value='N';
-  $('#leaveBroughtForward').disabled=unpaid;
+  const noBF=isUnpaidLeaveType($('#leaveType').value)||isAdvanceLeaveType($('#leaveType').value);
+  if(noBF)$('#leaveBroughtForward').value='N';
+  $('#leaveBroughtForward').disabled=noBF;
   const required=!!leaveFormData?.types.find(t=>t.name===$('#leaveType').value)?.documentRequired;
   $('#leaveDocumentStar').classList.toggle('hidden',!required);
   $('#leaveAttachment1').required=required;
