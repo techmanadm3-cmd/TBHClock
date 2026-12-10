@@ -964,7 +964,7 @@ function showLeaveBalance(){
   if(required){
     const row=type&&leaveBalanceData?.year===year&&leaveBalanceData.items.find(x=>x.type===type.name);
     const bf=$('#leaveBroughtForward').value==='Y';
-    const provisional=!!row?.missing&&!bf&&/^Annual Leave(?:\s|$)/i.test(type?.name||'')&&Number(year)===nextYear;
+    const provisional=!!(row?.missing||(row?.configured&&row?.monthlyAccrual&&row.entitlement===0))&&!bf&&/^Annual Leave(?:\s|$)/i.test(type?.name||'')&&Number(year)===nextYear;
     if(!start||!end||year!==end.slice(0,4)){$('#leaveBalance').textContent='Please submit separate applications for each year.';ok=false}
     else if(leaveBalanceLoading){$('#leaveBalance').textContent='Checking balance...';ok=false}
     else if(advance&&bf){$('#leaveBalance').textContent='Next-year Advance Leave cannot use BF.';ok=false}
@@ -1038,7 +1038,7 @@ async function loadHR(){
     $('#hrDept').innerHTML='<option value="">All Departments</option>'+[...new Set(data.staff.map(s=>s.department).filter(Boolean))].sort().map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>').join('');
     $('#hrDept').value=[...$('#hrDept').options].some(o=>o.value===old)?old:'';
     updateHRStaffFilter();$('#hrAdd').disabled=!!data.readOnly||!!currentUser?.preview;
-    $('#hrMeta').textContent=data.readOnly?'Preview is read-only.':'Set annual entitlement and brought forward days.';
+    $('#hrMeta').textContent=data.readOnly?'Preview is read-only.':'Annual Leave is calculated from monthly records. Edit BF and other leave entitlements.';
     renderHR();
   }catch(e){if(seq===hrSeq)$('#hrMeta').textContent=e.message}
 }
@@ -1053,8 +1053,9 @@ function updateHREditTypes(preferred=''){
 }
 function fillHREdit(){
   const r=hrData?.items.find(x=>x.staffId===$('#hrEditStaff').value&&x.type===$('#hrEditType').value);
-  $('#hrEditEnt').value=r?.entitlement??'';$('#hrEditBF').value=r?.bf??0;
-  $('#hrEditMessage').textContent=r?.configured?'Approved and pending leave are included in the available balance.':r?.issue||'';
+  const managed=/^Annual Leave(?:\s|$)/i.test($('#hrEditType').value)&&Number(hrData?.year)>=2026;
+  $('#hrEditEnt').value=r?.entitlement??'';$('#hrEditEnt').readOnly=managed;$('#hrEditEnt').required=!managed;$('#hrEditEnt').classList.toggle('readonly',managed);$('#hrEditBF').value=r?.bf??0;
+  $('#hrEditMessage').textContent=managed?'Annual Leave is calculated from monthly records. Only BF can be edited.'+(r?.issue?' '+r.issue:''):r?.configured?'Approved and pending leave are included in the available balance.':r?.issue||'';
 }
 function openHREdit(id='',type=''){
   if(!hrData||hrData.readOnly||currentUser?.preview||hrSaving)return;
@@ -1065,7 +1066,7 @@ function openHREdit(id='',type=''){
 async function saveHR(e){
   e.preventDefault();if(hrSaving||!hrData||hrData.readOnly||currentUser?.preview)return;
   hrSaving=true;$('#hrEditSave').disabled=true;$('#hrEditCancel').disabled=true;$('#hrEditMessage').textContent='Saving...';
-  try{await api('/api/hr/entitlements/save',{method:'POST',body:JSON.stringify({year:hrData.year,staffId:$('#hrEditStaff').value,type:$('#hrEditType').value,entitlement:Number($('#hrEditEnt').value),bf:Number($('#hrEditBF').value)})});
+  try{await api('/api/hr/entitlements/save',{method:'POST',body:JSON.stringify({year:hrData.year,staffId:$('#hrEditStaff').value,type:$('#hrEditType').value,entitlement:$('#hrEditEnt').readOnly?null:Number($('#hrEditEnt').value),bf:Number($('#hrEditBF').value)})});
     $('#hrEditDialog').close();toast('Leave entitlement saved');hrSaving=false;await loadHR();
   }catch(e){$('#hrEditMessage').textContent=e.message}
   finally{hrSaving=false;$('#hrEditSave').disabled=false;$('#hrEditCancel').disabled=false}

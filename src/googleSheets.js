@@ -43,9 +43,10 @@ class GoogleSheetsClient {
     return this.token;
   }
 
-  async get(range) {
+  async get(range,render='FORMATTED_VALUE') {
+    if(!['FORMATTED_VALUE','UNFORMATTED_VALUE'].includes(render))throw Error('Invalid render option');
     const token = await this.accessToken();
-    const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(this.spreadsheetId)}/values/${encodeURIComponent(range)}?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE`;
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(this.spreadsheetId)}/values/${encodeURIComponent(range)}?majorDimension=ROWS&valueRenderOption=${render}`;
     const res = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
     if (!res.ok) throw new Error(`Sheets GET ${range} failed ${res.status}: ${await res.text()}`);
     const data = await res.json();
@@ -53,13 +54,17 @@ class GoogleSheetsClient {
   }
 
   async append(range, row, inputOption='USER_ENTERED') {
+    return this.appendRows(range,[row],inputOption);
+  }
+
+  async appendRows(range, rows, inputOption='USER_ENTERED') {
     if(!['RAW','USER_ENTERED'].includes(inputOption))throw Error('Invalid input option');
     const token = await this.accessToken();
     const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(this.spreadsheetId)}/values/${encodeURIComponent(range)}:append?valueInputOption=${inputOption}&insertDataOption=INSERT_ROWS`;
     const res = await fetch(url, {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ majorDimension: 'ROWS', values: [row] })
+      body: JSON.stringify({ majorDimension: 'ROWS', values: rows })
     });
     if (!res.ok) throw new Error(`Sheets APPEND ${range} failed ${res.status}: ${await res.text()}`);
     return res.json();
