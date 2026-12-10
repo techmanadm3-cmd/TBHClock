@@ -111,7 +111,11 @@ function datedLeaveControls(items,ent,requests,staff,staffRows,year,start){
   const future=!!start&&start.slice(0,7)>today.slice(0,7);
   const nextYear=Number(year)>Number(today.slice(0,4));
   const managed=Number(year)>=FIRST_YEAR&&!!ent.annualLedger;
-  if(!managed||!future)return {advance:{allowed:false,reason:'Advance Leave is only for future months.'},unpaid:unpaidEligibility(items),future:false,nextYear:false};
+  if(!managed||!future){
+    const a=annual[0],verified=managed&&annual.length===1&&a.configured&&a.monthlyAccrual&&Number.isFinite(a.available)&&Number.isFinite(a.bfAvailable);
+    const unpaid=verified?{allowed:a.available<0.5&&a.bfAvailable<0.5,reason:a.available<0.5&&a.bfAvailable<0.5?'':'Use your available Annual Leave and BF before applying Unpaid Leave.'}:unpaidEligibility(items);
+    return {advance:{allowed:false,reason:'Advance Leave is only for future months.'},unpaid,future:false,nextYear:false};
+  }
   if(annual.length!==1)return {advance:{allowed:false,reason:'Annual Leave must be configured.'},unpaid:{allowed:false,reason:'Annual Leave must be configured.'},future:true,nextYear};
   const a=annual[0],adv=advanceEligibility(ent,requests,staff,staffRows,year,a.type,start,today);
   // A calculation failure is not proof of exhausted entitlement.

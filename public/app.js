@@ -944,7 +944,7 @@ function isUnpaidLeaveType(name){return /^Unpaid Leave(?:\s|$)/i.test(name||'')}
 function renderLeaveTypeOptions(){
   const select=$('#leaveType'),previous=select.value,year=$('#leaveStart').value.slice(0,4);
   const verified=leaveBalanceData?.year===year&&leaveBalanceData?.start===$('#leaveStart').value&&!leaveBalanceLoading,allowed=verified&&leaveBalanceData.unpaid?.allowed;
-  const types=(leaveFormData?.types||[]).filter(t=>isAdvanceLeaveType(t.name)?verified&&leaveBalanceData.advance?.allowed:!isUnpaidLeaveType(t.name)||allowed);
+  const types=(leaveFormData?.types||[]).filter(t=>isAdvanceLeaveType(t.name)?(verified&&leaveBalanceData.advance?.allowed)||(leaveBalanceLoading&&t.name===previous):!isUnpaidLeaveType(t.name)||allowed||(leaveBalanceLoading&&t.name===previous));
   select.innerHTML='<option value="">Select Leave Type</option>'+types.map(t=>'<option value="'+esc(t.name)+'">'+esc(t.name)+'</option>').join('');
   select.value=types.some(t=>t.name===previous)?previous:'';
   $('#unpaidLeaveHint').textContent=!leaveFormData?'':!verified?'Checking Annual Leave balance before enabling Unpaid Leave.':allowed?'Unpaid Leave available — no usable leave balance for the selected date.':leaveBalanceData.unpaid?.reason||'Unpaid Leave is unavailable.';

@@ -32,6 +32,8 @@ const jan=parseEntitlements(master,[HEADERS,...janRows],'2027-01-04');
 assert.equal(balance(jan,[req('Approved',1)],staff,all,year,annual.name).available,0);
 assert.equal(adv([],'2027-02-04',jan).projected,2);
 assert.equal(adv([],'2027-01-05',jan).allowed,false);
+const juniorJan=parseEntitlements([ENT_HEADERS,[2027,'Sample',annual.name,'',0,'A']],[HEADERS,...planMonthly([junior],parseLedger([HEADERS]),'2027-01-04')],'2027-01-04');
+assert.doesNotThrow(()=>checkUnpaid(v(.5,'2027-01-06',unpaid.name),types,juniorJan,[req('Approved',.5)],junior,[junior]));
 assert.equal(futureAnnualType(advance,'2027',types,'2027'),annual);
 assert.equal(futureAnnualType(advance,'2028',types,'2027'),annual);
 assert.equal(adv([],'2027-02-05',parseEntitlements(master,[HEADERS],'2027-01-04')).allowed,false);
