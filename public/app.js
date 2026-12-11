@@ -295,6 +295,7 @@ function updateClockFormExpiry(){
 }
 async function refreshClockForm(){
   if(isDesktopClockBlocked()||clockSaveInFlight||clockFormLoading)return;
+  clearClockSaveError();
   discardClockForm();
   const epoch=clockFormEpoch,startedPerf=performance.now(),startedWall=Date.now();
   clockFormLoading=true;updateClockFormExpiry();
@@ -451,7 +452,7 @@ async function switchPreview(){
   finally{previewSwitching=false;input.disabled=false}
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function toast(msg,type='ok'){const el=$('#toast');el.textContent=msg;el.className=`toast ${type}`;clearTimeout(window.__toast);window.__toast=setTimeout(()=>el.classList.add('hidden'),3200)}
+function toast(msg,type='ok'){const el=$('#toast');el.textContent=String(msg??'').trim()||(type==='error'?'An error occurred. Please try again.':'Notification');el.className=`toast ${type}`;clearTimeout(window.__toast);window.__toast=setTimeout(()=>el.classList.add('hidden'),3200)}
 function initials(name){return String(name||'T').trim().split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase()}
 const PUBLIC_USER={staffCode:'',name:'Public Access',department:'',permission:'TOP',email:'',public:true};
 let authMode='public';
@@ -668,6 +669,41 @@ function applyClockMode(){
   if(!yes){syncNormalClockTime();$('#clockRemarks').value=''}
 }
 let clockSaveInFlight=false,clockSuccessDate='';
+function clockSaveErrorMessage(error,submitted=false){
+  const status=Number(error?.status||0);
+  const message=typeof error==='string'?error.trim():typeof error?.message==='string'?error.message.trim():'';
+  if(error?.code==='CLOCK_FORM_EXPIRED')return 'Clock Form has expired or its photo/location is no longer valid. Refresh Clock, retake your photo and capture a new location.';
+  if(error?.code==='LOCATION_ACCURACY_LOW')return 'GPS accuracy is too low. Enable Precise Location and retry (maximum 50 m).';
+  if(error?.code===1)return 'Location permission was denied. Please enable Location permission and retry.';
+  if(error?.code===2||error?.code===3)return 'Current location is unavailable or timed out. Please retry Location.';
+  if(status===401)return 'Your login session has expired. Refresh the app and sign in again.';
+  if(status===413)return 'The clock photo or request is too large. Retake your photo and retry.';
+  if(status>=500){
+    if(message==='Activity audit is unavailable. Please contact IT.'||message==='Unable to secure an audit record; no data change was attempted.')return message+' (HTTP '+status+')';
+    return 'The server could not confirm your clock record (HTTP '+status+'). Check your attendance history before retrying. Contact IT if the problem continues.';
+  }
+  if(error?.name==='TypeError'&&submitted||submitted&&(!message||error?.code==='CLOCK_RESPONSE_UNCONFIRMED'))return 'The app could not confirm your clock record. Check your internet connection and attendance history before retrying.';
+  if(message)return message;
+  if(status>=400)return 'Clock save was rejected (HTTP '+status+'). Please review your details or contact IT.';
+  return 'Unable to save Clock. Please check your photo, location and clock details, then try again. Contact IT if the problem continues.';
+}
+function clearClockSaveError(){
+  const inline=$('#clockSaveError');
+  inline.textContent='';
+  inline.classList.add('hidden');
+  const dialog=$('#clockErrorDialog');
+  if(dialog.open)dialog.close();
+}
+function showClockSaveError(error,submitted=false){
+  const message=clockSaveErrorMessage(error,submitted);
+  const inline=$('#clockSaveError');
+  inline.textContent=message;
+  inline.classList.remove('hidden');
+  $('#clockErrorMessage').textContent=message;
+  const dialog=$('#clockErrorDialog');
+  // Persistent inline text also works when a browser cannot display a native dialog.
+  try{if(!dialog.open)dialog.showModal();$('#clockErrorOk').focus()}catch{}
+}
 function showClockSuccess(result,payload){
   const type=result.type||payload.type;
   const label=type==='In'?'Clocked In':type==='Out'?'Clocked Out':type;
@@ -689,11 +725,13 @@ function confirmClockSuccess(){
   setView('report');
 }
 async function saveClock(){
-  if(currentUser?.preview){toast('Preview is read-only.','error');return}
-  if(clockSaveInFlight||$('#clockSuccessDialog').open)return;
+  if(currentUser?.preview){showClockSaveError(new Error('Preview is read-only.'));return}
+  if(clockSaveInFlight||$('#clockSuccessDialog').open||$('#clockErrorDialog').open)return;
   clockSaveInFlight=true;
   const btn=$('#saveClockBtn');
+  let submitted=false;
   try{
+    clearClockSaveError();
     if(isDesktopClockBlocked()) throw new Error('Clock In/Out is only available on mobile. Please use your phone.');
     const form=requireClockForm();
     const today=todayMY(clockServerNow());
@@ -718,15 +756,21 @@ async function saveClock(){
     if(verifiedLocation!==clockLocation||!hasAcceptedGPS(verifiedLocation))throw new Error('Location changed. Please retry Save.');
     syncNormalClockTime();
     const payload={staffCode,type:intendedType,date:$('#clockDate').value,time:$('#clockTime').value,adjustment,remarks:$('#clockRemarks').value.trim(),captureSource:'camera',image:capturedClockImage,location:verifiedLocation,formToken:form.token};
+    submitted=true;
     const j=await api('/api/clock',{method:'POST',body:JSON.stringify(payload)});
+    if(j?.ok!==true||!j.key||!j.time)throw Object.assign(new Error('Clock save could not be confirmed.'),{code:'CLOCK_RESPONSE_UNCONFIRMED'});
     discardClockForm();
     renderClockLocation();
     showClockSuccess(j,payload);
     loadClockContext({preserveSelection:true,quiet:true});
-  }catch(e){if(e.code==='CLOCK_FORM_EXPIRED')expireClockForm();toast(e.message,'error')}
+  }catch(e){
+    if(e?.code==='CLOCK_FORM_EXPIRED')expireClockForm();
+    showClockSaveError(e,submitted);
+  }
   finally{clockSaveInFlight=false;btn.classList.remove('loading');applyClockDevicePolicy()}
 }
 function resetClock({refreshLocation=true}={}){
+  clearClockSaveError();
   clockContextRequestSeq++;clockResumeRequest=null;clockContext=null;
   applyUsedTypes({preserveSelection:true});setType('In');setAdjustment('No',{refresh:false});
   $('#clockDate').value=todayMY();$('#clockTime').value=timeMY();$('#clockRemarks').value='';clearClockPhoto();clockLocation=null;renderClockLocation();
@@ -767,7 +811,7 @@ function setView(view){
   if(view==='loginlog'&&!currentUser?.canViewLoginLog)view='report';
   if(view==='approval'&&!canUseApprovalClient())view='report';
   if(view!=='report'){reportRequestSeq++;reportPanel='';closeWorkingDetails();}
-  if(view!=='clock')discardClockForm();
+  if(view!=='clock'){clearClockSaveError();discardClockForm();}
   $('#clockView').classList.toggle('hidden',view!=='clock');
   $('#reportView').classList.toggle('hidden',view!=='report');
   $('#staffView').classList.toggle('hidden',view!=='staff');
@@ -2070,6 +2114,7 @@ $('#clockTime').onchange=()=>{if(adjustment==='Yes')loadClockContext({preserveSe
 
 $('#saveClockBtn').onclick=saveClock;
 $('#refreshClockFormBtn').onclick=refreshClockForm;
+$('#clockErrorOk').onclick=()=>$('#clockErrorDialog').close();
 $('#clockSuccessOk').onclick=confirmClockSuccess;
 $('#clockSuccessDialog').addEventListener('cancel',e=>e.preventDefault());
 $('#cancelClockBtn').onclick=cancelClock;

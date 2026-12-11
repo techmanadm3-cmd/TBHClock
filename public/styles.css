@@ -594,3 +594,8 @@ body{background:#f3f6fb}
 .company-cal-day.rest{background:#f1f4f8;color:#64748b}#unpaidLeaveHint{display:block;margin-top:4px}
 
 .audit-tabs{display:flex;gap:8px;margin:0 0 14px}.audit-tabs .active{color:#fff;background:#075aaa;border-color:#075aaa}.activity-record{max-width:260px;overflow-wrap:anywhere;white-space:normal}#activityDetailDialog{width:min(800px,calc(100% - 24px));max-height:85vh;overflow:auto}#activityDetailDialog td{white-space:normal;overflow-wrap:anywhere}#activityDetailNotice{margin:12px 0}
+
+/* Keep Clock errors readable on small phones, without changing clock rules. */
+.toast{max-width:calc(100vw - 28px);width:max-content;white-space:normal;overflow-wrap:anywhere;text-align:center;line-height:1.5;top:max(18px,env(safe-area-inset-top))}
+.clock-save-error{margin:12px 0;padding:12px 14px;border:1px solid #efb5b5;border-radius:10px;background:#fff4f4;color:#991b1b;font-weight:600;font-size:14px;line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
+.clock-error-dialog{max-height:calc(100dvh - 32px);overflow:auto}.clock-error-icon{display:grid;place-items:center;margin:0 auto;width:48px;height:48px;border-radius:50%;background:#fce8e8;color:#b42318;font-size:28px;font-weight:800}.clock-error-dialog h2{margin:12px 0 8px}.clock-error-dialog p{font-size:14px;line-height:1.6;color:#24354b;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 22px}

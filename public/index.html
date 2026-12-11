@@ -203,6 +203,7 @@
             <div id="clockCheckNote" class="field-hint warning-hint hidden"></div>
           </div>
         </div>
+        <div id="clockSaveError" class="clock-save-error hidden" role="alert"></div>
         <div class="form-actions">
           <button id="cancelClockBtn" class="btn outline">Cancel</button>
           <button id="saveClockBtn" class="btn primary save-btn"><span>▣</span>Save</button>
@@ -509,6 +510,12 @@
   </div>
 </div>
 
+<dialog id="clockErrorDialog" class="clock-success-dialog clock-error-dialog" role="alertdialog" aria-labelledby="clockErrorTitle" aria-describedby="clockErrorMessage">
+  <div class="clock-error-icon" aria-hidden="true">!</div>
+  <h2 id="clockErrorTitle">Unable to Save Clock</h2>
+  <p id="clockErrorMessage"></p>
+  <button id="clockErrorOk" class="btn primary" type="button" autofocus>OK</button>
+</dialog>
 <dialog id="clockSuccessDialog" class="clock-success-dialog" aria-labelledby="clockSuccessTitle">
   <div class="clock-success-icon" aria-hidden="true">&#10003;</div>
   <h2 id="clockSuccessTitle"></h2>
