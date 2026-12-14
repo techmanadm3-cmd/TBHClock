@@ -400,6 +400,7 @@ function saveClockImage(image,staffCode,dateYmd,time){
   fs.writeFileSync(path.join(CLOCK_IMAGE_ROOT,name),buffer,{mode:0o600});
   return `clock-images/${name}`;
 }
+const routeOT=require('./src/otRoutes').createOTHandler({sheets,lock:withClockSaveLock,audit:activityAudit,cache,readJson,json,loadClock,loadDateDim,loadStaffSchedule,loadScheduleRules,authMode:AUTH_MODE});
 async function routeApi(req, res, url) {
   // All preview mutations are denied, including future routes and auth actions.
   if(req.headers[PREVIEW_HEADER]!==undefined&&req.method!=='GET')return json(res,403,{error:'Preview is read-only.'});
@@ -500,6 +501,8 @@ async function routeApi(req, res, url) {
     user.canOpenApproval=canOpenApproval(user,staffRows);
     user.canOpenLeaveApproval=AUTH_MODE==='sso'&&canOpenLeaveApproval(user,staffRows);
     user.canUseLeave=AUTH_MODE==='sso'&&!!activeLeaveStaff(user,staffRows);
+    user.canUseOT=user.canUseLeave;
+    user.canOpenOTApproval=AUTH_MODE==='sso'&&require('./src/overtime').canOpen(user,staffRows);
     user.canUseHR=AUTH_MODE==='sso'&&!!hrStaff(user,staffRows);
     user.canViewLoginLog=AUTH_MODE==='sso'&&canReadAudit(actor,staffRows,req.headers[PREVIEW_HEADER],user);
     user.canViewHistory=AUTH_MODE==='sso'&&!!historyScope(actor,staffRows,req.headers[PREVIEW_HEADER],user);
@@ -513,6 +516,7 @@ async function routeApi(req, res, url) {
     return json(res,200,{user},{'cache-control':'no-store'});
   }
   if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
+  if(url.pathname.startsWith('/api/ot/'))return await routeOT(req,res,url,user);
   if(req.method==='POST'&&url.pathname==='/api/auth/access'){
     if(AUTH_MODE!=='sso'||!realAccessAllowed(actor,req.headers[PREVIEW_HEADER],await readJson(req)))return json(res,403,{error:'Real authenticated session required.'});
     const deviceId=auditDevice(req);
