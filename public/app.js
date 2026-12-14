@@ -605,11 +605,14 @@ async function init(){
   }
 }
 async function showApp(user){
+  otResetSession();
   currentUser=user||PUBLIC_USER;
   $('[data-view="guide"]').classList.toggle('hidden',authMode!=='sso'||!!currentUser.public);
   window.TBHUserGuide?.close();
   $('[data-view="approval"]').classList.toggle('hidden',!canUseApprovalClient());
   $('[data-view="leave"]').classList.toggle('hidden',!currentUser?.canUseLeave);
+  $('[data-view="overtime"]').classList.toggle('hidden',!currentUser?.canUseOT);
+  $('[data-report-panel="otsubmission"]').classList.toggle('hidden',!currentUser?.canUseOT);
   $('#leaveReportSection').classList.toggle('hidden',!currentUser?.canUseLeave);
   $('[data-view="hr"]').classList.toggle('hidden',!currentUser?.canUseHR);
   $('[data-view="history"]').classList.toggle('hidden',!currentUser?.canViewHistory);
@@ -1007,10 +1010,13 @@ function resumeClockLocation(){
   captureClockLocation({silent:true,force:true,stage:recoveryReturn?'Retry':'Resume'});
 }
 
-function canUseApprovalClient(){return !!currentUser?.canOpenApproval||!!currentUser?.canOpenLeaveApproval}
+function canUseApprovalClient(){return !!currentUser?.canOpenApproval||!!currentUser?.canOpenLeaveApproval||!!currentUser?.canOpenOTApproval}
 function setView(view){
   if(view==='guide'&&(authMode!=='sso'||!currentUser||currentUser.public))view='report';
   if(view==='leave'&&!currentUser?.canUseLeave)view='report';
+  if(view==='overtime'&&!currentUser?.canUseOT)view='report';
+  if(view!=='overtime'){++otFormSeq;otFormData=null;}
+  otResetDetail();
   if(view==='hr'&&!currentUser?.canUseHR)view='report';
   if(view==='history'&&!currentUser?.canViewHistory)view='report';
   if(view==='loginlog'&&!currentUser?.canViewLoginLog)view='report';
@@ -1022,6 +1028,7 @@ function setView(view){
   $('#staffView').classList.toggle('hidden',view!=='staff');
   $('#approvalView').classList.toggle('hidden',view!=='approval');
   $('#leaveView').classList.toggle('hidden',view!=='leave');
+  $('#overtimeView').classList.toggle('hidden',view!=='overtime');
   $('#hrView').classList.toggle('hidden',view!=='hr');
   $('#historyView').classList.toggle('hidden',view!=='history');
   $('#loginLogView').classList.toggle('hidden',view!=='loginlog');
@@ -1029,7 +1036,7 @@ function setView(view){
   $('#quickGuideBtn').classList.toggle('hidden',authMode!=='sso'||!currentUser||currentUser.public||!['clock','leave'].includes(view));
   $('#quickGuideBtn').dataset.guideMode=view==='clock'?'clock':'leave';
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
-  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',leave:'Leave',hr:'HR Settings',history:'History',loginlog:'Audit Log',guide:'User Guide'};
+  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',overtime:'Overtime',leave:'Leave',hr:'HR Settings',history:'History',loginlog:'Audit Log',guide:'User Guide'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
   renderHeaderEmail();
   closeMenu();
@@ -1043,6 +1050,7 @@ function setView(view){
   else {++approvalLoadSeq;leaveApprovalData=null;leaveApprovalSelected=null;closeLeaveDocument();if($('#leaveApprovalDialog').open)$('#leaveApprovalDialog').close()}
   if(view==='guide')window.TBHUserGuide?.render();
   if(view==='leave')loadLeaveForm();
+  if(view==='overtime')otLoadForm();
   if(view==='hr')openHRSettings('menu');
   else {++companyCalSeq;if($('#companyCalDialog').open)$('#companyCalDialog').close()}
   if(view==='loginlog'){if(!$('#auditDate').value)$('#auditDate').value=todayMY();loadLoginLog(1)}else{++auditSeq;auditRows=[];$('#auditRows').innerHTML='';if($('#auditDetailDialog').open)$('#auditDetailDialog').close()}
@@ -1581,6 +1589,7 @@ async function loadReport(sourceDate){
   }
 }
 function showReportMenu(){
+  ++otReportSeq;otResetDetail();
   reportRequestSeq++;
   closeWorkingDetails();
   reportPanel='';
@@ -1592,6 +1601,8 @@ function showReportMenu(){
   $('#headerTitle').textContent='Report';
 }
 function setReportPanel(panel){
+  ++otReportSeq;otResetDetail();
+  if(panel==='otsubmission'&&!currentUser?.canUseOT){showReportMenu();return}
   if(isLeaveReport(panel)&&!currentUser?.canUseLeave){showReportMenu();return}
   reportRequestSeq++;
   closeWorkingDetails();
@@ -1601,14 +1612,16 @@ function setReportPanel(panel){
   $('#reportMenuLayer').classList.add('hidden');
   $('#reportDataLayer').classList.remove('hidden');
   $('#reportDataLayer').dataset.panel=panel;
-  const title=panel==='leavehistory'?'Leave':panel==='leaveentitlement'?'Entitlement':panel==='attendance'?'Attendance':panel==='working'?'Working Hours':'Today';
+  const title=panel==='otsubmission'?'OT Submission':panel==='leavehistory'?'Leave':panel==='leaveentitlement'?'Entitlement':panel==='attendance'?'Attendance':panel==='working'?'Working Hours':'Today';
   $('#reportDetailSectionLabel').textContent=isLeaveReport(panel)?'Leave':'Human Resource';
   $('#reportDetailPageTitle').textContent=title;
   $('#headerTitle').textContent=title;
   $('#reportDetailActions').classList.toggle('hidden',panel==='today');
   $('#attendanceDetail').classList.toggle('hidden',panel!=='attendance');
-  $('#reportDetail').classList.toggle('hidden',panel==='attendance'||isLeaveReport(panel));
+  $('#reportDetail').classList.toggle('hidden',panel==='attendance'||panel==='otsubmission'||isLeaveReport(panel));
+  $('#otReportDetail').classList.toggle('hidden',panel!=='otsubmission');
   $('#leaveReportDetail').classList.toggle('hidden',!isLeaveReport(panel));
+  if(panel==='otsubmission'){$('#reportDetailActions').classList.add('hidden');otOpenReport();return}
   if(isLeaveReport(panel)){
     $('#reportDetailActions').classList.add('hidden');
     openLeaveReport(panel);return;
@@ -2184,16 +2197,18 @@ function closeWorkingDetails(){
 let leaveApprovalData=null,leaveApprovalError='',approvalLoadSeq=0,leaveApprovalSelected=null,leaveApprovalSaving=false;
 async function loadApprovals(){
   const seq=++approvalLoadSeq,identity=currentUser;
-  const clock=!!identity?.canOpenApproval,leave=!!identity?.canOpenLeaveApproval;
-  $$('[data-approval-tab]').forEach(b=>b.classList.toggle('hidden',b.dataset.approvalTab==='leave'?!leave:!clock));
-  if(approvalTab==='leave'&&!leave)approvalTab='late';
-  if(approvalTab!=='leave'&&!clock)approvalTab='leave';
+  const clock=!!identity?.canOpenApproval,leave=!!identity?.canOpenLeaveApproval,ot=!!identity?.canOpenOTApproval;
+  const allowed=tab=>tab==='ot'?ot:tab==='leave'?leave:clock;
+  $('[data-approval-tab]').forEach(b=>b.classList.toggle('hidden',!allowed(b.dataset.approvalTab)));
+  if(!allowed(approvalTab))approvalTab=clock?'late':ot?'ot':'leave';
+  otApprovalItems=[];otApprovalError='Loading...';$('#otApprovalCount').textContent='—';
   $$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===approvalTab));
   approvalData={late:[],adjustments:[]};leaveApprovalData=null;leaveApprovalError='';
   $('#lateCount').textContent='—';$('#adjustmentCount').textContent='—';$('#leaveApprovalCount').textContent='—';renderApprovals();
   const same=()=>seq===approvalLoadSeq&&identity===currentUser&&!$('#approvalView').classList.contains('hidden');
   await Promise.allSettled([
-    clock?api('/api/approval-center').then(data=>{if(!same())return;approvalData=data;$('#lateCount').textContent=data.late.length;$('#adjustmentCount').textContent=data.adjustments.length;if(approvalTab!=='leave')renderApprovals()}).catch(e=>{if(same())toast(e.message,'error')}):Promise.resolve(),
+    ot?api('/api/ot/approval').then(data=>{if(!same())return;otApprovalItems=data.items;otApprovalError='';$('#otApprovalCount').textContent=data.items.length;if(approvalTab==='ot')renderApprovals()}).catch(e=>{if(!same())return;otApprovalError=e.message;$('#otApprovalCount').textContent='—';if(approvalTab==='ot')renderApprovals()}):Promise.resolve(),
+    clock?api('/api/approval-center').then(data=>{if(!same())return;approvalData=data;$('#lateCount').textContent=data.late.length;$('#adjustmentCount').textContent=data.adjustments.length;if(approvalTab==='late'||approvalTab==='adjustment')renderApprovals()}).catch(e=>{if(same())toast(e.message,'error')}):Promise.resolve(),
     leave?api('/api/approval-center/leave').then(data=>{if(!same())return;leaveApprovalData=data;$('#leaveApprovalCount').textContent=data.items.length;if(approvalTab==='leave')renderApprovals()}).catch(e=>{if(!same())return;leaveApprovalError=e.message;if(approvalTab==='leave')renderApprovals()}):Promise.resolve()
   ]);
 }
@@ -2262,7 +2277,7 @@ async function viewLeaveDocument(button){
   }catch(e){if(seq===leaveDocumentSeq)$('#leaveDocumentStatus').textContent=e.message}
   finally{button.disabled=false}
 }
-function setApprovalTab(tab){if(tab==='leave'?!currentUser?.canOpenLeaveApproval:!currentUser?.canOpenApproval)return;approvalTab=tab;$$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===tab));renderApprovals()}
+function setApprovalTab(tab){if(tab==='ot'?!currentUser?.canOpenOTApproval:tab==='leave'?!currentUser?.canOpenLeaveApproval:!currentUser?.canOpenApproval)return;otResetDetail();approvalTab=tab;$$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===tab));renderApprovals()}
 function approvalActionAttrs(x){
   return `data-clock-key="${esc(x.key)}" data-clock-row="${esc(x.sheetRow||'')}" data-clock-date="${esc(x.date)}" data-clock-time="${esc(x.time)}" data-clock-staff="${esc(x.staffCode)}" data-clock-type="${esc(x.type)}"`;
 }
@@ -2316,6 +2331,8 @@ async function submitLateApproval(button){return submitApprovalAction(button,'la
 async function submitAdjustmentApproval(button){return submitApprovalAction(button,'adjustment')}
 function renderApprovals(){
   const q=$('#approvalSearch').value.trim().toLowerCase();
+  $('#otApprovalStage').classList.toggle('hidden',approvalTab!=='ot');
+  if(approvalTab==='ot'){otRenderApprovals(q);return}
   if(approvalTab==='leave'){renderLeaveApprovals(q);return}
   const list=(approvalTab==='late'?approvalData.late:approvalData.adjustments).filter(x=>!q||`${x.name} ${x.staffCode} ${x.department} ${x.type} ${x.remarks}`.toLowerCase().includes(q));
   if(approvalTab==='late'){
@@ -2521,6 +2538,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendCloc
 window.addEventListener('pageshow',()=>{refreshTodayDate();refreshClockOnResume()});
 window.addEventListener('focus',()=>{refreshTodayDate();refreshClockOnResume()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshTodayDate();refreshClockOnResume()}});
+otBind();
 refreshTodayDate();
 setType('In');
 init();
