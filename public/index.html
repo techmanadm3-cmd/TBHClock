@@ -44,6 +44,7 @@
       <button class="nav-item hidden" data-view="approval" title="Approval Center"><span>✓</span><em>Approval Center</em></button>
       <button class="nav-item" data-view="report" title="Report"><span>▥</span><em>Report</em></button>
       <button class="nav-item active" data-view="clock" title="Clock"><span>◷</span><em>Clock</em></button>
+      <button class="nav-item hidden" data-view="overtime" title="Overtime"><span aria-hidden="true">◴</span><em>Overtime</em></button>
       <button class="nav-item hidden" data-view="leave" title="Leave"><span aria-hidden="true">▦</span><em>Leave</em></button>
       <button class="nav-item" data-view="staff" title="Staff"><span class="nav-staff-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M16 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-8 1a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8 1c-2.67 0-8 1.34-8 4v2h14v-2c0-2.66-3.33-4-6-4ZM8 14c-3.11 0-6 1.56-6 4v1h4v-2c0-1.13.58-2.12 1.56-2.94A7.8 7.8 0 0 1 8 14Z"/></svg></span><em>Staff</em></button>
       <button class="nav-item hidden" data-view="history" title="History"><span aria-hidden="true">◴</span><em>History</em></button>
@@ -214,6 +215,22 @@
       </section>
     </section>
 
+    <section id="overtimeView" class="view hidden">
+      <div class="page-hero"><div><div class="page-title-line"><span class="page-icon">◴</span><h1>Overtime</h1></div><p>Submit your overtime application.</p></div></div>
+      <form id="otForm" class="clock-card">
+        <div class="form-grid">
+          <label for="otStaff">Staff Name <b>*</b></label><input id="otStaff" class="control readonly" readonly>
+          <label for="otDept">Department</label><input id="otDept" class="control readonly" readonly>
+          <label for="otDate">OT Date <b>*</b></label><input id="otDate" class="control" type="date" required>
+          <label for="otHours">Estimated Hours of OT <b>*</b></label><div><input id="otHours" class="control" type="number" min="0" max="24" step="1" value="2" required aria-label="Hours"><label for="otMinutes">Minutes</label><input id="otMinutes" class="control" type="number" min="0" max="59" step="1" value="0" required></div>
+          <label for="otPurpose">OT Purpose <b>*</b></label><textarea id="otPurpose" class="control" rows="3" maxlength="1000" required></textarea>
+          <label for="otRemarks">Remarks</label><textarea id="otRemarks" class="control" rows="2" maxlength="2000"></textarea>
+          <label for="otBeforeFiles">Before Images</label><div><input id="otBeforeFiles" class="control" type="file" accept="image/jpeg,image/png" multiple><small class="leave-hint">Up to five JPEG/PNG images per upload, maximum 2 MB each and 8 MB combined.</small></div>
+        </div>
+        <p id="otFormMessage" class="leave-hint" role="status"></p>
+        <div class="form-actions"><button type="button" id="otCancel" class="btn outline">Cancel</button><button id="otSave" class="btn primary" type="submit" disabled>Save</button></div>
+      </form>
+    </section>
     <section id="leaveView" class="view hidden">
       <div class="page-hero"><div><div class="page-title-line"><span class="page-icon square-icon">▦</span><h1>Leave</h1></div><p>Submit your leave application.</p></div></div>
       <form id="leaveForm" class="clock-card">
@@ -306,7 +323,7 @@
         <div class="hr-filters audit-filters">
           <label>Date <input id="activityDate" type="date" class="control"></label>
           <label>User <select id="activityStaff" class="control"><option value="">All Users</option></select></label>
-          <label>Module <select id="activityModule" class="control"><option value="">All Modules</option><option>Clock</option><option>Clock Late Approval</option><option>Clock Adjustment Approval</option><option>Leave</option><option>Leave Approval</option><option>Staff</option><option>Leave Entitlement</option><option>Calendar</option></select></label>
+          <label>Module <select id="activityModule" class="control"><option value="">All Modules</option><option>Clock</option><option>Clock Late Approval</option><option>Clock Adjustment Approval</option><option>Leave</option><option>Leave Approval</option><option>Overtime</option><option>OT Approval</option><option>Staff</option><option>Leave Entitlement</option><option>Calendar</option></select></label>
           <label>Action <select id="activityAction" class="control"><option value="">All Actions</option><option>Add</option><option>Edit</option><option>Approve</option><option>Reject</option><option>Remove</option><option>Clock</option><option>Adjustment</option></select></label>
           <label>Result <select id="activityResult" class="control"><option value="">All Results</option><option>Success</option><option value="Unconfirmed">Unconfirmed</option><option value="Intent">Pending Verification</option></select></label>
           <label>Search <input id="activitySearch" class="control" placeholder="User / record / target ID" maxlength="300"></label>
@@ -326,6 +343,9 @@
             <button class="module-card" data-report-panel="today">
               <span id="todayModuleDay" class="module-icon calendar" aria-hidden="true"></span>
               <span><strong>Today</strong><small>Human Resource</small></span>
+            </button>
+            <button class="module-card hidden" data-report-panel="otsubmission">
+              <span class="module-icon worker" aria-hidden="true">◴</span><span><strong>OT Submission</strong><small>Human Resource</small></span>
             </button>
             <button class="module-card" data-report-panel="working">
               <span class="module-icon worker">◴</span>
@@ -367,6 +387,17 @@
           </div>
         </div>
 
+        <section id="otReportDetail" class="report-card report-detail hidden">
+          <div class="table-head"><div><h2>OT Submission</h2><p id="otReportMeta" role="status"></p></div><button id="otRefresh" class="btn outline" type="button">Refresh</button></div>
+          <div class="hr-filters">
+            <label>Month <input id="otMonth" class="control" type="month"></label>
+            <label>Department <select id="otDepartment" class="control"><option value="">All Departments</option></select></label>
+            <label>Status <select id="otStatus" class="control"><option value="">All Statuses</option><option>Pending Before</option><option>Awaiting After Images</option><option>Pending After</option><option>Completed</option><option>Rejected</option><option>Review</option></select></label>
+            <label>Search <input id="otSearch" class="control" placeholder="Staff / OT purpose"></label>
+          </div>
+          <div class="table-wrap"><table><thead><tr><th><button type="button" class="hr-sort-btn" id="otSortDate">Date ↕</button></th><th>Staff</th><th>Department</th><th>Estimated OT</th><th>Actual OT</th><th>Purpose</th><th>Before</th><th>After</th><th>Status</th><th>Action</th></tr></thead><tbody id="otReportRows"></tbody></table></div>
+          <div class="hr-paging"><button id="otPrev" type="button" class="btn outline">Previous</button><span id="otPage"></span><button id="otNext" type="button" class="btn outline">Next</button></div>
+        </section>
         <section id="leaveReportDetail" class="report-card report-detail hidden">
           <div class="table-head"><div><h2 id="leaveReportTitle">Leave</h2><p id="leaveReportMeta" role="status"></p></div><button id="leaveReportRefresh" class="btn outline" type="button">Refresh</button></div>
           <div class="hr-filters leave-report-filters">
@@ -422,8 +453,10 @@
         <div class="tabbar">
           <button class="approval-tab active" data-approval-tab="late">Clock Late Approval <span id="lateCount">0</span></button>
           <button class="approval-tab" data-approval-tab="adjustment">Clock Adjustment Approval <span id="adjustmentCount">0</span></button>
+          <button class="approval-tab hidden" data-approval-tab="ot">OT Approval <span id="otApprovalCount">—</span></button>
           <button class="approval-tab" data-approval-tab="leave">Leave Approval <span id="leaveApprovalCount">—</span></button>
         </div>
+        <div id="otApprovalStage" class="tabbar hidden" aria-label="OT approval stage"><button type="button" class="approval-tab active" data-ot-stage="before">Before OT Approval <span id="otBeforeCount">—</span></button><button type="button" class="approval-tab" data-ot-stage="after">After OT Approval <span id="otAfterCount">—</span></button></div>
         <div class="table-head approval-head">
           <div><h2 id="approvalTitle">Clock Late Approval</h2><p>Table view</p></div>
           <input id="approvalSearch" class="control" placeholder="Search staff / department / type">
@@ -549,6 +582,14 @@
   <footer class="guide-dialog-footer"><button id="guidePrev" type="button" class="btn outline">Previous</button><span id="guidePosition"></span><button id="guideNext" type="button" class="btn outline">Next</button><button id="guideClose" type="button" class="btn primary">Close</button></footer>
 </dialog>
 <script src="/user-guide.js"></script>
+<dialog id="otDetailDialog" class="hr-edit-dialog" aria-labelledby="otDetailTitle">
+  <h2 id="otDetailTitle">OT Details</h2><dl id="otDetailInfo" class="audit-detail"></dl>
+  <div id="otDetailImages"></div>
+  <form id="otImageForm" class="hidden"><label for="otDetailFiles" id="otImageLabel">Add images</label><input id="otDetailFiles" class="control" type="file" accept="image/jpeg,image/png" multiple required><button type="submit" id="otImageSave" class="btn primary">Upload Images</button></form>
+  <form id="otActionForm" class="hidden"><label for="otActionReason">Rejection reason (required if rejecting)</label><textarea id="otActionReason" class="control" maxlength="1000" rows="2"></textarea><div class="hr-paging"><button type="submit" value="reject" class="btn outline">Reject</button><button type="submit" value="approve" class="btn primary">Approve</button></div></form>
+  <p id="otDetailMessage" role="status" class="leave-hint"></p><button id="otDetailClose" type="button" class="btn outline">Close</button>
+</dialog>
+<script src="/overtime.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
