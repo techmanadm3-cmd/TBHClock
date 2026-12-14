@@ -1363,6 +1363,17 @@ function calculateLeaveLevel(a,todayDate,nonWorkingDates=[]){
   }
   return Number.isFinite(start)?(working<3?'Emergency':'Normal'):'';
 }
+// Native date inputs may accept typed values outside min. Correct committed
+// invalid dates, but do not interrupt partially typed date segments.
+function enforceLeaveDateOrder(){
+  const start=$('#leaveStart').value,end=$('#leaveEnd');
+  end.min=start;
+  if(start&&end.value&&end.value<start){
+    end.value=start;
+    return true;
+  }
+  return false;
+}
 function updateLeaveDays(){
   const a=$('#leaveStart').value;
   $('#leaveLevel').value=calculateLeaveLevel(a,todayMY(),leaveFormData?.nonWorkingDates||[]);
@@ -2312,9 +2323,10 @@ $('#companyCalCancel').onclick=()=>{if(!companyCalSaving)$('#companyCalDialog').
 $('#hrAdd').onclick=()=>openHREdit();$('#hrRows').onclick=e=>{const b=e.target.closest('[data-hr-id]');if(b)openHREdit(b.dataset.hrId,b.dataset.hrType)};
 $('#hrEditStaff').onchange=()=>updateHREditTypes();$('#hrEditType').onchange=fillHREdit;$('#hrEditForm').onsubmit=saveHR;
 $('#hrEditCancel').onclick=()=>{if(!hrSaving)$('#hrEditDialog').close()};$('#hrEditDialog').addEventListener('cancel',e=>{if(hrSaving)e.preventDefault()});
-$('#leaveStart').onchange=()=>{if($('#leaveEnd').value<$('#leaveStart').value)$('#leaveEnd').value=$('#leaveStart').value;refreshLeaveCalendar()};
+$('#leaveStart').onchange=()=>{if($('#leaveStart').value&&!$('#leaveEnd').value)$('#leaveEnd').value=$('#leaveStart').value;enforceLeaveDateOrder();refreshLeaveCalendar()};
 $('#leaveEnd').oninput=()=>{const start=$('#leaveStart').value,end=$('#leaveEnd').value;if(!start||!end||end<start)updateLeaveDays()};
-$('#leaveEnd').onchange=refreshLeaveCalendar;
+$('#leaveEnd').onchange=()=>{enforceLeaveDateOrder();refreshLeaveCalendar()};
+$('#leaveEnd').onblur=()=>{if(enforceLeaveDateOrder())refreshLeaveCalendar()};
 $('#leavePortion').onchange=updateLeaveDays;
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;
