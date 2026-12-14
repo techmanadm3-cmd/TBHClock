@@ -244,3 +244,27 @@ assert.equal(dateNode('#leaveEnd').value,'');assert.equal(dateNode('#leaveEndDat
 assert(h.includes('aria-describedby="leaveEndDateHint"'));
 assert(fs.readFileSync('public/styles.css','utf8').includes('#leaveView .leave-date-error{color:#b42318}'));
 console.log('Date picker: inline red warning, no pop-up or automatic date changes, valid range preserved PASS');
+
+assert(h.includes('id="leaveStart" type="hidden"')&&h.includes('id="leaveEnd" type="hidden"'));
+assert(h.includes('id="leaveStartPicker" type="button"')&&h.includes('id="leaveEndPicker" type="button"')&&h.includes('id="leaveDateDialog"'));
+assert.equal(dateUI.leaveDateCells(2026,12).filter(Boolean).length,31);
+assert.equal(dateUI.leaveDateCells(2026,12)[0],'');
+assert.equal(dateUI.leaveDateCells(2026,12)[1],'2026-12-01');
+assert.equal(dateUI.leaveDateCells(2028,2).filter(Boolean).length,29);
+assert.equal(dateUI.leaveDateDisplay('2026-12-14'),'12/14/2026');
+dateUI.leaveSaving=false;
+const dialog=dateNode('#leaveDateDialog');
+dialog.showModal=()=>{dialog.open=true};dialog.close=()=>{dialog.open=false};
+dateNode('#leaveStart').value='2026-12-14';dateNode('#leaveEnd').value='2026-12-15';
+dateUI.openLeaveDateCalendar('leaveEnd');assert.equal(dialog.open,true);
+assert(dateNode('#leaveDateDays').innerHTML.includes('data-leave-date="2026-12-05"'));
+dateUI.chooseLeaveDate('2026-12-05');
+assert.equal(dialog.open,false);assert.equal(dateNode('#leaveEnd').value,'2026-12-05');assert.equal(dateNode('#leaveStart').value,'2026-12-14');
+assert.equal(dateNode('#leaveEndDateHint').textContent,'End Date must be on or after Start Date.');
+assert.equal(dateNode('#leaveEndPicker').textContent,'12/05/2026');
+dateUI.openLeaveDateCalendar('leaveEnd');dateUI.chooseLeaveDate('2026-12-14');
+assert.equal(dateNode('#leaveEndDateHint').textContent,'');assert.equal(dateNode('#leaveDays').value,.5);
+dateUI.openLeaveDateCalendar('leaveStart');dateUI.shiftLeaveDateMonth(1);
+assert(dateNode('#leaveDateDays').innerHTML.includes('data-leave-date="2027-01-01"'));
+dateUI.chooseLeaveDate('2027-01-05');assert.equal(dateNode('#leaveStart').value,'2027-01-05');assert.equal(dateNode('#leaveEnd').value,'2026-12-14');
+console.log('Leave calendar-only buttons, month navigation, leap year, date selection and no auto-correction PASS');

@@ -1363,7 +1363,65 @@ function calculateLeaveLevel(a,todayDate,nonWorkingDates=[]){
   }
   return Number.isFinite(start)?(working<3?'Emergency':'Normal'):'';
 }
+const leaveDateMonths=['January','February','March','April','May','June','July','August','September','October','November','December'];
+let leaveDateTarget='',leaveDateMonth='',leaveDateYear='';
+function leaveDateISO(year,month,day){
+  return String(year).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+}
+function leaveDateDisplay(date){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return 'Select date';
+  const [year,month,day]=date.split('-');
+  return month+'/'+day+'/'+year;
+}
+function syncLeaveDateButtons(){
+  for(const id of ['leaveStart','leaveEnd'])$('#'+id+'Picker').textContent=leaveDateDisplay($('#'+id).value);
+}
+function leaveDateCells(year,month){
+  const first=new Date(Date.UTC(year,month-1,1));
+  const offset=(first.getUTCDay()+6)%7,days=new Date(Date.UTC(year,month,0)).getUTCDate();
+  return Array.from({length:42},(_,i)=>{
+    const day=i-offset+1;
+    return day>=1&&day<=days?leaveDateISO(year,month,day):'';
+  });
+}
+function renderLeaveDateCalendar(){
+  const year=Number(leaveDateYear),month=Number(leaveDateMonth),selected=$('#'+leaveDateTarget).value,today=todayMY();
+  $('#leaveDateMonth').value=String(month);
+  $('#leaveDateYear').innerHTML=Array.from({length:300},(_,i)=>'<option value="'+(1900+i)+'">'+(1900+i)+'</option>').join('');
+  $('#leaveDateYear').value=String(year);
+  $('#leaveDatePrev').disabled=year===1900&&month===1;
+  $('#leaveDateNext').disabled=year===2199&&month===12;
+  $('#leaveDateDays').innerHTML=leaveDateCells(year,month).map(date=>{
+    if(!date)return '<span aria-hidden="true"></span>';
+    const cls='leave-date-day'+(date===selected?' selected':'')+(date===today?' today':'');
+    return '<button type="button" class="'+cls+'" data-leave-date="'+date+'" aria-label="'+date+'" aria-pressed="'+(date===selected)+'">'+Number(date.slice(-2))+'</button>';
+  }).join('');
+}
+function openLeaveDateCalendar(target){
+  if(!['leaveStart','leaveEnd'].includes(target)||!leaveFormData||leaveSaving)return;
+  leaveDateTarget=target;
+  const value=$('#'+target).value||todayMY();
+  leaveDateYear=Number(value.slice(0,4));leaveDateMonth=Number(value.slice(5,7));
+  if(leaveDateYear<1900||leaveDateYear>2199){leaveDateYear=Number(todayMY().slice(0,4));leaveDateMonth=Number(todayMY().slice(5,7))}
+  $('#leaveDateTitle').textContent=target==='leaveStart'?'Select Start Date':'Select End Date';
+  $('#leaveDateMonth').innerHTML=leaveDateMonths.map((name,i)=>'<option value="'+(i+1)+'">'+name+'</option>').join('');
+  renderLeaveDateCalendar();
+  if(!$('#leaveDateDialog').open)$('#leaveDateDialog').showModal();
+}
+function shiftLeaveDateMonth(delta){
+  const d=new Date(Date.UTC(Number(leaveDateYear),Number(leaveDateMonth)-1+delta,1));
+  if(d.getUTCFullYear()<1900||d.getUTCFullYear()>2199)return;
+  leaveDateYear=d.getUTCFullYear();leaveDateMonth=d.getUTCMonth()+1;renderLeaveDateCalendar();
+}
+function chooseLeaveDate(date){
+  if(!['leaveStart','leaveEnd'].includes(leaveDateTarget)||!leaveFormData||leaveSaving)return;
+  if(!leaveDateCells(Number(leaveDateYear),Number(leaveDateMonth)).includes(date)||!date)return;
+  $('#'+leaveDateTarget).value=date;
+  leaveDateTarget='';$('#leaveDateDialog').close();
+  syncLeaveDateButtons();refreshLeaveCalendar();
+}
 function updateLeaveDays(){
+  syncLeaveDateButtons();
   const a=$('#leaveStart').value;
   $('#leaveLevel').value=calculateLeaveLevel(a,todayMY(),leaveFormData?.nonWorkingDates||[]);
   const portion=$('#leavePortion').value;
@@ -1411,6 +1469,7 @@ async function loadLeaveForm(){
   leaveFormData=null;leaveBalanceData=null;leaveBalanceLoading=false;leaveBalanceError='';++leaveBalanceSeq;
   ++leaveCalendarSeq;leaveCalendarLoading=false;leaveCalendarError='';
   $('#leaveForm').reset();
+  syncLeaveDateButtons();
   $('#leaveEndDateHint').textContent='';
   $('#leaveSave').disabled=true;
   $('#leaveMessage').textContent='Loading...';
@@ -2318,6 +2377,15 @@ $('#leaveStart').onchange=refreshLeaveCalendar;
 $('#leaveEnd').oninput=updateLeaveDays;
 $('#leaveEnd').onchange=refreshLeaveCalendar;
 $('#leaveEnd').onblur=updateLeaveDays;
+$('#leaveStartPicker').onclick=()=>openLeaveDateCalendar('leaveStart');
+$('#leaveEndPicker').onclick=()=>openLeaveDateCalendar('leaveEnd');
+$('#leaveDatePrev').onclick=()=>shiftLeaveDateMonth(-1);
+$('#leaveDateNext').onclick=()=>shiftLeaveDateMonth(1);
+$('#leaveDateMonth').onchange=()=>{leaveDateMonth=Number($('#leaveDateMonth').value);renderLeaveDateCalendar()};
+$('#leaveDateYear').onchange=()=>{leaveDateYear=Number($('#leaveDateYear').value);renderLeaveDateCalendar()};
+$('#leaveDateDays').onclick=e=>{const button=e.target.closest('[data-leave-date]');if(button)chooseLeaveDate(button.dataset.leaveDate)};
+$('#leaveDateCancel').onclick=()=>{leaveDateTarget='';$('#leaveDateDialog').close()};
+$('#leaveDateDialog').oncancel=()=>{leaveDateTarget=''};
 $('#leavePortion').onchange=updateLeaveDays;
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;

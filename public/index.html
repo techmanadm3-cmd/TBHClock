@@ -221,8 +221,8 @@
           <label for="leaveStaff">Staff Name <b>*</b></label><input id="leaveStaff" class="control readonly" readonly>
           <label for="leaveDepartment">Department <b>*</b></label><input id="leaveDepartment" class="control readonly" readonly>
           <label for="leaveType">Leave Type <b>*</b></label><div><select id="leaveType" class="control" required><option value="">Select Leave Type</option></select><small id="advanceLeaveHint" class="leave-hint" role="status"></small><small id="unpaidLeaveHint" class="leave-hint" role="status"></small></div>
-          <label for="leaveStart">Start Date <b>*</b></label><input id="leaveStart" type="date" class="control" required>
-          <label for="leaveEnd">End Date <b>*</b></label><div><input id="leaveEnd" type="date" class="control" required aria-describedby="leaveEndDateHint"><small id="leaveEndDateHint" class="leave-hint leave-date-error" role="status"></small></div>
+          <label id="leaveStartLabel" for="leaveStartPicker">Start Date <b>*</b></label><div><input id="leaveStart" type="hidden"><button id="leaveStartPicker" type="button" class="control leave-date-picker" aria-labelledby="leaveStartLabel leaveStartPicker" aria-haspopup="dialog">Select date</button></div>
+          <label id="leaveEndLabel" for="leaveEndPicker">End Date <b>*</b></label><div><input id="leaveEnd" type="hidden"><button id="leaveEndPicker" type="button" class="control leave-date-picker" aria-labelledby="leaveEndLabel leaveEndPicker" aria-haspopup="dialog" aria-describedby="leaveEndDateHint">Select date</button><small id="leaveEndDateHint" class="leave-hint leave-date-error" role="status"></small></div>
           <label for="leaveLevel">Level <b>*</b></label><div><input id="leaveLevel" class="control readonly" readonly aria-describedby="leaveLevelHint"><small id="leaveLevelHint" class="leave-hint">Automatic: less than 3 working days = Emergency; 3 or more = Normal (Mon–Fri, excluding company PH).</small></div>
           <label for="leavePortion">Full/Half Day <b>*</b></label><select id="leavePortion" class="control" required><option>Full Day</option><option>Half Day AM</option><option>Half Day PM</option></select>
           <label for="leaveDays">Day <b>*</b></label><div><input id="leaveDays" class="control readonly" type="number" min="0.5" step="0.5" readonly><small id="leaveDayHint" class="leave-hint" role="status">Automatically calculated according to the selected Leave Type.</small></div>
@@ -235,6 +235,13 @@
         <p id="leaveMessage" role="status" class="leave-hint"></p>
         <div class="form-actions"><button id="leaveCancel" type="button" class="btn outline">Cancel</button><button id="leaveSave" type="submit" class="btn primary" disabled>Save</button></div>
       </form>
+      <dialog id="leaveDateDialog" class="hr-edit-dialog leave-date-dialog" aria-labelledby="leaveDateTitle">
+        <h2 id="leaveDateTitle">Select date</h2>
+        <div class="leave-date-nav"><button id="leaveDatePrev" type="button" class="btn outline" aria-label="Previous month">&#8249;</button><select id="leaveDateMonth" class="control" aria-label="Month"></select><select id="leaveDateYear" class="control" aria-label="Year"></select><button id="leaveDateNext" type="button" class="btn outline" aria-label="Next month">&#8250;</button></div>
+        <div class="leave-date-grid" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+        <div id="leaveDateDays" class="leave-date-grid" aria-label="Calendar dates"></div>
+        <div class="hr-paging"><button id="leaveDateCancel" type="button" class="btn outline">Cancel</button></div>
+      </dialog>
     </section>
     <section id="hrView" class="view hidden">
       <div class="page-hero"><div><div class="page-title-line"><span class="page-icon square-icon">⚙</span><h1>HR Settings</h1></div><p>Manage company HR configurations</p></div></div>
