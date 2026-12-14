@@ -1,0 +1,139 @@
+'use strict';
+let otFormData=null,otFormSeq=0,otSaving=false,otReportData=[],otReportSeq=0,otReportPage=1,otDescending=true,otApprovalItems=[],otApprovalStage='before',otApprovalError='',otSelected=null,otDetailSeq=0,otDetailBusy=false,otPhotoUrls=[];
+function otDuration(n){return Number.isFinite(n)?Math.floor(n/60)+'h '+String(Math.floor(n%60)).padStart(2,'0')+'m':'—'}
+function otVisible(view){return !$('#'+view+'View').classList.contains('hidden')}
+function otResetDetail(){
+  ++otDetailSeq;otSelected=null;
+  if($('#otDetailDialog').open)$('#otDetailDialog').close();
+  for(const u of otPhotoUrls)URL.revokeObjectURL(u);otPhotoUrls=[];
+  $('#otDetailInfo').textContent='';$('#otDetailImages').textContent='';$('#otDetailFiles').value='';$('#otActionReason').value='';$('#otDetailMessage').textContent='';
+}
+function otResetSession(){++otFormSeq;++otReportSeq;otFormData=null;otReportData=[];otApprovalItems=[];otApprovalError='';otResetDetail();$('#otForm').reset();$('#otReportRows').textContent='';$('#otSave').disabled=true}
+async function otLoadForm(){
+  const seq=++otFormSeq,identity=currentUser;otFormData=null;
+  $('#otForm').reset();$('#otSave').disabled=true;$('#otFormMessage').textContent='Loading...';
+  try{
+    const d=await api('/api/ot/form');
+    if(seq!==otFormSeq||identity!==currentUser||!otVisible('overtime'))return;
+    otFormData=d;$('#otStaff').value=d.name;$('#otDept').value=d.department;$('#otDate').min=d.date;$('#otDate').value=d.date;
+    $('#otBeforeFiles').disabled=!d.imagesConfigured||d.readOnly;
+    $('#otSave').disabled=d.readOnly;
+    $('#otFormMessage').textContent=d.readOnly?'Preview is read-only.':d.imagesConfigured?'':'Image storage is not configured. Applications can be saved without images.';
+  }catch(e){if(seq===otFormSeq&&identity===currentUser)$('#otFormMessage').textContent=e.message}
+}
+async function otReadFiles(input){
+  const files=Array.from(input.files||[]);
+  if(files.length>5||files.some(f=>!['image/jpeg','image/png'].includes(f.type)||f.size>2*1024*1024)||files.reduce((n,f)=>n+f.size,0)>8*1024*1024)throw Error('Select up to five JPEG/PNG images; 2 MB each and 8 MB combined.');
+  return Promise.all(files.map(f=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(Error('Unable to read image.'));r.readAsDataURL(f)})));
+}
+async function otSubmit(e){
+  e.preventDefault();const d=otFormData,identity=currentUser;
+  if(!d||d.readOnly||identity?.preview||otSaving)return;
+  otSaving=true;$('#otSave').disabled=true;let saved=false;
+  try{
+    const images=await otReadFiles($('#otBeforeFiles'));
+    if(identity!==currentUser||d!==otFormData)return;
+    await api('/api/ot/submit',{method:'POST',body:JSON.stringify({id:d.id,date:$('#otDate').value,minutes:Number($('#otHours').value)*60+Number($('#otMinutes').value),purpose:$('#otPurpose').value,remarks:$('#otRemarks').value})});
+    saved=true;
+    if(identity!==currentUser||d!==otFormData)return;
+    if(images.length)await api('/api/ot/images',{method:'POST',body:JSON.stringify({id:d.id,type:'Before',images})});
+    if(identity!==currentUser||d!==otFormData)return;
+    toast('Overtime saved.');setView('report');setReportPanel('otsubmission');
+  }catch(err){
+    if(identity===currentUser&&d===otFormData)$('#otFormMessage').textContent=saved?'Application saved. Image upload failed: '+err.message+' Retry Save or open OT Submission to upload images.':err.message;
+  }finally{otSaving=false;if(identity===currentUser&&d===otFormData)$('#otSave').disabled=false}
+}
+async function otLoadReport(){
+  const seq=++otReportSeq,identity=currentUser;
+  $('#otReportMeta').textContent='Loading...';$('#otReportRows').textContent='';otReportData=[];otReportPage=1;
+  try{
+    const data=await api('/api/ot/list?'+new URLSearchParams({month:$('#otMonth').value}));
+    if(seq!==otReportSeq||identity!==currentUser||reportPanel!=='otsubmission')return;
+    otReportData=data.items;
+    const dep=$('#otDepartment'),prior=dep.value;dep.replaceChildren(new Option('All Departments',''));
+    [...new Set(data.items.map(x=>x.department).filter(Boolean))].sort().forEach(x=>dep.add(new Option(x,x)));dep.value=[...dep.options].some(x=>x.value===prior)?prior:'';
+    otRenderReport();
+  }catch(e){if(seq===otReportSeq&&identity===currentUser&&reportPanel==='otsubmission')$('#otReportMeta').textContent=e.message}
+}
+function otRenderReport(){
+  const q=$('#otSearch').value.trim().toLowerCase(),department=$('#otDepartment').value,status=$('#otStatus').value;
+  const rows=otReportData.filter(x=>(!department||x.department===department)&&(!status||x.status===status)&&(!q||[x.name,x.staffCode,x.department,x.purpose].join(' ').toLowerCase().includes(q))).sort((a,b)=>(otDescending?-1:1)*a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+  const max=Math.max(1,Math.ceil(rows.length/10));otReportPage=Math.min(max,Math.max(1,otReportPage));
+  $('#otReportMeta').textContent=rows.length+' records · Actual OT is indicative, not payroll.';
+  $('#otPage').textContent=otReportPage+' / '+max;$('#otPrev').disabled=otReportPage<=1;$('#otNext').disabled=otReportPage>=max;
+  $('#otReportRows').innerHTML=rows.slice((otReportPage-1)*10,otReportPage*10).map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'<small>'+esc(x.staffCode)+'</small></td><td>'+esc(x.department)+'</td><td>'+esc(otDuration(x.minutes))+'</td><td>'+esc(otDuration(x.actualMinutes))+'</td><td>'+esc(x.purpose)+'</td><td>'+esc(x.before)+'</td><td>'+esc(x.after)+'</td><td>'+esc(x.status)+'</td><td><button type="button" class="btn outline" data-ot-record="'+esc(x.id)+'">View</button></td></tr>').join('')||'<tr><td colspan="10" class="empty-cell">No OT records</td></tr>';
+}
+function otOpenReport(){if(!$('#otMonth').value)$('#otMonth').value=todayMY().slice(0,7);otLoadReport()}
+function otRenderApprovals(q=''){
+  $('#otApprovalStage').classList.remove('hidden');$('#approvalTitle').textContent='OT Approval';
+  $('#otBeforeCount').textContent=otApprovalItems.filter(x=>x.stage==='before').length;
+  $('#otAfterCount').textContent=otApprovalItems.filter(x=>x.stage==='after').length;
+  $('#otApprovalCount').textContent=otApprovalError?'—':otApprovalItems.length;
+  $$('[data-ot-stage]').forEach(b=>b.classList.toggle('active',b.dataset.otStage===otApprovalStage));
+  $('#approvalTableHead').innerHTML='<tr><th>Date</th><th>Staff</th><th>Department</th><th>Estimated OT</th><th>Actual OT</th><th>Purpose</th><th>Images</th><th>Action</th></tr>';
+  const list=otApprovalItems.filter(x=>x.stage===otApprovalStage&&(!q||[x.name,x.department,x.staffCode,x.purpose].join(' ').toLowerCase().includes(q)));
+  $('#approvalRows').innerHTML=list.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.department)+'</td><td>'+esc(otDuration(x.minutes))+'</td><td>'+esc(otDuration(x.actualMinutes))+'</td><td>'+esc(x.purpose)+'</td><td>'+x.images.length+'</td><td><button type="button" class="btn outline" data-ot-approve="'+esc(x.id)+'">Review</button></td></tr>').join('')||'<tr><td colspan="8" class="empty-cell">'+esc(otApprovalError||'No pending items')+'</td></tr>';
+}
+function otOpenDetail(x,source){
+  if(!x||otDetailBusy)return;otResetDetail();otSelected={x,source,identity:currentUser};const seq=otDetailSeq;
+  $('#otDetailTitle').textContent='OT · '+x.name;
+  const pairs=[['Date',x.date],['Staff ID',x.staffCode],['Department',x.department],['Estimated OT',otDuration(x.minutes)],['Actual OT',otDuration(x.actualMinutes)],['OT Purpose',x.purpose],['Remarks',x.remarks],['Status',x.status],['Before Approval',x.before],['Approved By',x.beforeBy],['Before Reason',x.beforeReason],['After Approval',x.after],['After Approved By',x.afterBy],['After Reason',x.afterReason]];
+  $('#otDetailInfo').innerHTML=pairs.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v||'—')+'</dd>').join('');
+  const gallery=$('#otDetailImages');
+  for(const type of ['Before','After']){
+    const h=document.createElement('h3');h.textContent=type+' Images';gallery.append(h);
+    const images=x.images.filter(i=>i.type===type);
+    if(!images.length){const p=document.createElement('p');p.textContent='No images';gallery.append(p)}
+    for(const image of images){
+      const b=document.createElement('button');b.type='button';b.className='btn outline';b.textContent='View '+type+' Image '+image.slot;
+      b.onclick=async()=>{
+        b.disabled=true;
+        try{
+          const query=new URLSearchParams({id:x.id,key:image.key,slot:String(image.slot),type:image.type});
+          const response=await fetch('/api/ot/image?'+query,{cache:'no-store',headers:previewEmail?{'x-tbh-preview-email':previewEmail}:{}});
+          if(!response.ok)throw Error('Image not available.');
+          const blob=await response.blob();if(seq!==otDetailSeq||otSelected?.identity!==currentUser)return;
+          const u=URL.createObjectURL(blob);otPhotoUrls.push(u);
+          const img=document.createElement('img');img.src=u;img.alt=type+' OT evidence';img.style.maxWidth='100%';img.loading='lazy';b.replaceWith(img);
+        }catch(e){if(seq===otDetailSeq){b.disabled=false;$('#otDetailMessage').textContent=e.message}}
+      };gallery.append(b);
+    }
+  }
+  const type=x.uploadAfter?'After':x.uploadBefore?'Before':'';
+  $('#otImageForm').classList.toggle('hidden',source!=='report'||!type||!!currentUser?.preview);
+  $('#otImageLabel').textContent='Add '+type+' Images';
+  $('#otActionForm').classList.toggle('hidden',source!=='approval'||!x.stage||!!currentUser?.preview);
+  $('#otDetailDialog').showModal();
+}
+async function otDetailSubmit(e,kind){
+  e.preventDefault();const selected=otSelected;if(!selected||selected.identity!==currentUser||currentUser?.preview||otDetailBusy)return;
+  const {x,source}=selected;otDetailBusy=true;
+  const buttons=$$('#otDetailDialog button');buttons.forEach(b=>b.disabled=true);
+  try{
+    if(kind==='image'){
+      const images=await otReadFiles($('#otDetailFiles'));if(!images.length)throw Error('Select images.');
+      if(selected!==otSelected||selected.identity!==currentUser)return;
+      await api('/api/ot/images',{method:'POST',body:JSON.stringify({id:x.id,type:x.uploadAfter?'After':'Before',images})});
+    }else{
+      const action=e.submitter?.value;if(!['approve','reject'].includes(action))return;
+      await api('/api/ot/approval',{method:'POST',body:JSON.stringify({id:x.id,stage:x.stage,action,reason:$('#otActionReason').value})});
+    }
+    if(selected!==otSelected||selected.identity!==currentUser)return;
+    otResetDetail();toast(kind==='image'?'Images uploaded.':'OT approval saved.');
+    if(source==='approval')loadApprovals();else otLoadReport();
+  }catch(err){if(selected===otSelected)$('#otDetailMessage').textContent=err.message}
+  finally{otDetailBusy=false;buttons.forEach(b=>b.disabled=false)}
+}
+function otBind(){
+  $('#otForm').onsubmit=otSubmit;$('#otCancel').onclick=()=>setView('report');
+  $('#otMonth').onchange=otLoadReport;$('#otRefresh').onclick=otLoadReport;
+  for(const id of ['otDepartment','otStatus','otSearch'])$('#'+id).oninput=()=>{otReportPage=1;otRenderReport()};
+  $('#otPrev').onclick=()=>{otReportPage--;otRenderReport()};$('#otNext').onclick=()=>{otReportPage++;otRenderReport()};
+  $('#otSortDate').onclick=()=>{otDescending=!otDescending;otReportPage=1;otRenderReport()};
+  $('#otReportRows').onclick=e=>{const b=e.target.closest('[data-ot-record]');if(b)otOpenDetail(otReportData.find(x=>x.id===b.dataset.otRecord),'report')};
+  $('#approvalRows').addEventListener('click',e=>{const b=e.target.closest('[data-ot-approve]');if(b)otOpenDetail(otApprovalItems.find(x=>x.id===b.dataset.otApprove),'approval')});
+  $$('[data-ot-stage]').forEach(b=>b.onclick=()=>{otApprovalStage=b.dataset.otStage;otRenderApprovals($('#approvalSearch').value.trim().toLowerCase())});
+  $('#otImageForm').onsubmit=e=>otDetailSubmit(e,'image');$('#otActionForm').onsubmit=e=>otDetailSubmit(e,'approval');
+  $('#otDetailClose').onclick=()=>{if(!otDetailBusy)otResetDetail()};
+  $('#otDetailDialog').addEventListener('cancel',e=>{e.preventDefault();if(!otDetailBusy)otResetDetail()});
+}
