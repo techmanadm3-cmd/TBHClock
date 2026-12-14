@@ -57,6 +57,8 @@ function harness({permission='granted',single=true}={}){
  h.watch.ok(makeSample(10));assert.equal((await p).coords.accuracy,10);
  h=harness();p=h.run();h.primary.ok(makeSample(85));h.watch.ok(makeSample(60));h.fire(30000);assert.equal((await p).coords.accuracy,60);
  h=harness();p=h.run();h.primary.ok(makeSample(5,Date.now()-15000));h.watch.ok(makeSample(5,Date.now()-15000));h.fire(30000);await assert.rejects(p,e=>e.code==='GPS_STALE_SAMPLE');
+ h=harness();p=h.run();h.fire(8000);h.fire(30000);await assert.rejects(p,e=>e.code===3);assert.equal(h.cleared.length,1);
+ h=harness();p=h.run();h.primary.fail({code:2});h.watch.fail({code:2});h.fire(1000);h.watch.fail({code:2});h.fire(30000);await assert.rejects(p,e=>e.code===2);
  h=harness();p=h.run();h.primary.fail({code:1});await assert.rejects(p,e=>e.code===1);
  h=harness({permission:'denied'});p=h.run();await assert.rejects(p,e=>e.code===1);
  h=harness({permission:'hang'});p=h.run();h.fire(800);h.primary.ok(makeSample());assert.equal((await p).coords.accuracy,5);

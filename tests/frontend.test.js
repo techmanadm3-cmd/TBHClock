@@ -117,7 +117,7 @@ assert(!app.includes('https://www.google.com/maps?q='), 'Unused manager Google M
 assert(html.includes('id="retryLocationBtn"'), 'Location retry control missing');
 assert(app.includes('const GPS_MAX_ACCURACY_M=50')&&app.includes('const GPS_TARGET_ACCURACY_M=GPS_MAX_ACCURACY_M'), 'GPS target and acceptance limit must be 50m');
 assert(app.includes('navigator.geolocation.watchPosition'), 'GPS must collect multiple samples');
-assert(app.includes("setTimeout(()=>{"), 'GPS sampling timeout guard missing');
+assert(app.includes('const timer=setTimeout(exhausted,limit)')&&app.includes('Math.min(GPS_CAPTURE_LIMIT_MS,timeoutMs)'), 'GPS sampling must have a bounded overall timeout');
 assert(app.includes("if(best)return finish(resolve,best)"), 'GPS timeout must retain best sample for display; save validation separately enforces 50m');
 assert(app.includes("captureClockLocation({silent:true,force:true})"), 'Open Camera must force GPS from user gesture');
 assert(app.includes("maximumAge:0")&&!app.includes("maximumAge:force?"), 'Every GPS request must bypass browser cache');

@@ -7,7 +7,7 @@ function $(id){
   return els.get(id);
 }
 const ctx=vm.createContext({$});
-vm.runInContext(app.slice(app.indexOf('function clockSaveErrorMessage('),app.indexOf('function showClockSuccess(')),ctx);
+vm.runInContext(app.slice(app.indexOf('function locationErrorMessage('),app.indexOf('function clockLocationPermissionState('))+app.slice(app.indexOf('function clockSaveErrorMessage('),app.indexOf('function showClockSuccess(')),ctx);
 function message(error,submitted=false){ctx.error=error;ctx.submitted=submitted;return vm.runInContext('clockSaveErrorMessage(error,submitted)',ctx)}
 assert.match(message(undefined),/Unable to save Clock/);
 assert.match(message({}),/Unable to save Clock/);
@@ -16,6 +16,11 @@ assert.equal(message(new Error('Remarks is required for Adjustment = Yes')),'Rem
 assert.match(message({code:'CLOCK_FORM_EXPIRED'}),/Refresh Clock/);
 assert.match(message({code:'LOCATION_ACCURACY_LOW'}),/50 m/);
 assert.match(message({code:1}),/Location permission/);
+assert.match(message({code:2}),/could not obtain a position/);
+assert.match(message({code:3}),/timed out/);
+assert.match(message({code:'GPS_STALE_SAMPLE'}),/automatic date and time/);
+assert.match(message({code:'GPS_UNSUPPORTED'}),/Chrome\/Safari|Chrome or Safari/);
+assert.match(message({code:'GPS_CANCELLED'}),/interrupted/);
 assert.match(message({status:409,message:'You have already recorded In'}),/already recorded/);
 assert.match(message({status:503,message:'Activity audit is unavailable. Please contact IT.'},true),/Activity audit is unavailable/);
 assert.match(message({status:500,message:'internal database details'},true),/Check your attendance history/);
