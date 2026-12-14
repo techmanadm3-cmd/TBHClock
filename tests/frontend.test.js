@@ -70,7 +70,9 @@ assert(app.includes("Please make adjustment for today In."),'Missing In adjustme
 assert(app.includes("function clientClockSequenceError(type,context=clockContext)"),'Client shared context error helper missing');
 assert(app.includes("await loadClockContext({preserveSelection:true,quiet:true})"),'Clock save must refresh context before POST');
 
-const clockSection=html.slice(html.indexOf('<section id="clockView"'),html.indexOf('<section id="leaveView"'));
+const clockStart=html.indexOf('<section id="clockView"');
+const clockSection=html.slice(clockStart,html.indexOf('</section>\n    <section id="overtimeView"',clockStart));
+assert(html.indexOf('<section id="overtimeView"')>clockStart,'Overtime must follow Clock');
 assert(clockSection.includes('id="clockView"')&&clockSection.includes('id="clockCamera"'), 'Clock section must be present');
 assert(!/type\s*=\s*["']file["']/i.test(clockSection), 'Clock image must not expose a file upload control');
 const leaveSection=html.slice(html.indexOf('<section id="leaveView"'),html.indexOf('<section id="reportView"'));
