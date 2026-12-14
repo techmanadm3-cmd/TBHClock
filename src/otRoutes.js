@@ -36,9 +36,8 @@ function createOTHandler({sheets,lock,audit,cache,readJson,json,loadClock,loadDa
       // Narrow report date range before attendance calculation; older records remain accessible by month.
       const month=url.searchParams.get('month')||malaysiaNow().date.slice(0,7);
       if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))fail(400,'Invalid month.');
-      const source=p.endsWith('/list')?[raw[0],...raw.slice(1).filter(r=>(normalizeDate(r[1])||'').startsWith(month))]:raw;
       const [clockRows,dateDimRows,scheduleAssignments,scheduleRules]=await Promise.all([loadClock(),loadDateDim(),loadStaffSchedule(),loadScheduleRules()]);
-      const items=OT.makeItems({raw:source,imageRaw,staff,user,clockRows,dateDimRows,scheduleAssignments,scheduleRules});
+      const items=OT.makeItems({raw,imageRaw,staff,user,clockRows,dateDimRows,scheduleAssignments,scheduleRules,month:p.endsWith('/list')?month:'',pendingOnly:p.endsWith('/approval')});
       return json(res,200,{items:p.endsWith('/approval')?items.filter(x=>x.stage):items,readOnly:!!user.preview,imagesConfigured:drive.configured()});
     }
     if(method==='GET'&&p==='/api/ot/image'){
