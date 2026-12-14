@@ -452,7 +452,7 @@ assert(!app.includes('await locationPromise'),'Camera must not wait for GPS');
 assert(html.includes('id="gpsDiagnosticText"')&&app.includes('GPS_STALE_SAMPLE'),'GPS diagnostics and distinct errors required');
 
 assert(app.includes('navigator.userAgentData?.platform')&&server.includes("req.headers['sec-ch-ua-platform']"),'Native Android platform hint must be checked in both layers');
-assert(app.includes('GPS_PERMISSION_CONFLICT')&&app.includes('GPS_CLOCK_MISMATCH')&&app.includes("stage:'Resume'"),'R3 diagnostic and resume guards required');
+assert(app.includes('GPS_PERMISSION_CONFLICT')&&app.includes('GPS_CLOCK_MISMATCH')&&app.includes("stage:recoveryReturn?'Retry':'Resume'"),'R3 diagnostic and resume guards required');
 
 assert(html.includes('id="clockLocationRecovery"')&&html.includes('id="clockOpenLocationSettings"')&&html.includes('id="clockRetryLocationDialog"')&&html.includes('id="clockAllowLocationPermission"')&&html.includes('id="clockLocationSettingsGuide"'),'Separate GPS recovery controls missing');
 assert(app.includes('android.settings.LOCATION_SOURCE_SETTINGS')&&app.includes('S.browser_fallback_url=')&&app.includes('if(!clockFormActive()){void refreshClockForm();return}'),'Settings attempt and expired form recovery required');
