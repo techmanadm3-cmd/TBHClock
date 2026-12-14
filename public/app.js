@@ -1370,12 +1370,13 @@ function updateLeaveDays(){
   $('#leaveEnd').disabled=false;
   const b=$('#leaveEnd').value;
   $('#leaveEnd').min=a;
+  const invalidRange=!!a&&!!b&&b<a;
   const valid=!!a&&!!b&&b>=a;
   const type=$('#leaveType').value,calendarDays=isCalendarLeave(type);
   const span=valid?countLeaveDays(type,a,b,leaveFormData?.nonWorkingDates||[]):0;
   $('#leaveDays').max=span>0?span:'';
   $('#leaveDays').value=valid?leaveDaysForPortion(span,portion):'';
-  $('#leaveDayHint').textContent=leaveCalendarLoading?'Checking company public holidays...':leaveCalendarError|| (calendarDays?'Automatically calculated: calendar days, including weekends and company public holidays.':valid&&span===0?'No working days in the selected dates. Leave cannot be applied.':'Automatically calculated: Monday–Friday only, excluding company public holidays.');
+  $('#leaveDayHint').textContent=invalidRange?'End Date must be on or after Start Date.':leaveCalendarLoading?'Checking company public holidays...':leaveCalendarError|| (calendarDays?'Automatically calculated: calendar days, including weekends and company public holidays.':valid&&span===0?'No working days in the selected dates. Leave cannot be applied.':'Automatically calculated: Monday–Friday only, excluding company public holidays.');
   if(leaveCalendarLoading||leaveCalendarError){$('#leaveDays').value='';$('#leaveLevel').value=''}
   refreshLeaveBalance();
 }
@@ -1433,6 +1434,11 @@ async function readLeaveAttachment(file){
 async function submitLeave(e){
   e.preventDefault();
   if(leaveSaving||leaveCalendarLoading||leaveCalendarError||!leaveFormData||!currentUser?.canUseLeave||currentUser?.preview||leaveFormData.readOnly)return;
+  const start=$('#leaveStart').value,end=$('#leaveEnd').value;
+  if(!start||!end||end<start){
+    $('#leaveMessage').textContent='End Date must be on or after Start Date.';
+    updateLeaveDays();return;
+  }
   leaveSaving=true;$('#leaveSave').disabled=true;$('#leaveCancel').disabled=true;
   $('#leaveMessage').textContent='Saving...';
   try{
@@ -2307,6 +2313,7 @@ $('#hrAdd').onclick=()=>openHREdit();$('#hrRows').onclick=e=>{const b=e.target.c
 $('#hrEditStaff').onchange=()=>updateHREditTypes();$('#hrEditType').onchange=fillHREdit;$('#hrEditForm').onsubmit=saveHR;
 $('#hrEditCancel').onclick=()=>{if(!hrSaving)$('#hrEditDialog').close()};$('#hrEditDialog').addEventListener('cancel',e=>{if(hrSaving)e.preventDefault()});
 $('#leaveStart').onchange=()=>{if($('#leaveEnd').value<$('#leaveStart').value)$('#leaveEnd').value=$('#leaveStart').value;refreshLeaveCalendar()};
+$('#leaveEnd').oninput=()=>{const start=$('#leaveStart').value,end=$('#leaveEnd').value;if(!start||!end||end<start)updateLeaveDays()};
 $('#leaveEnd').onchange=refreshLeaveCalendar;
 $('#leavePortion').onchange=updateLeaveDays;
 $('#menuBtn').onclick=toggleMenu;

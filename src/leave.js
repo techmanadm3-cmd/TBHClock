@@ -53,7 +53,8 @@ function validateLeave(body,staff,types,now=new Date(),dateDimRows=[]){
   const type=types.find(t=>t.name===body.type);
   if(!type||!leaveTypeForStaff(type,staff))throw Error('Select an applicable Leave Type.');
   const start=normalizeDate(body.start),end=normalizeDate(body.end);
-  if(!start||!end||end<start)throw Error('Select a valid Start and End Date.');
+  if(!start||!end)throw Error('Select a valid Start and End Date.');
+  if(end<start)throw Error('End Date must be on or after Start Date.');
   const join=normalizeDate(staff['Join Date']);
   if(join&&start<join)throw Error('Leave cannot start before your Join Date.');
   const span=countLeaveDays(type.name,start,end,dateDimRows);

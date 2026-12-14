@@ -195,3 +195,22 @@ assert.equal(ui.leaveDaysForPortion(2,''),0);
 assert(h.includes('<option>Full Day</option><option>Half Day AM</option><option>Half Day PM</option>'));
 assert(a.includes("$('#leavePortion').onchange=updateLeaveDays;"));
 console.log('AM/PM leave: compulsory selection, saved existing column, multi-day, PH/weekend, calendar and frontend calculation PASS');
+
+// Date ordering is independent of the full/half-day selection.
+for(const portion of ['Full Day','Half Day AM','Half Day PM']){
+ const half=portion!=='Full Day';
+ assert.throws(()=>validateLeave({...body,start:'2026-12-08',end:'2026-12-07',portion,days:half?.5:1},staff,types,asOf),/End Date must be on or after Start Date/);
+ assert.equal(validateLeave({...body,start:'2026-12-07',end:'2026-12-07',portion,days:half?.5:1},staff,types,asOf).days,half?.5:1);
+ assert.equal(validateLeave({...body,portion,days:half?1.5:2},staff,types,asOf).days,half?1.5:2);
+}
+const dateFields=new Map();
+const dateNode=id=>{if(!dateFields.has(id))dateFields.set(id,{value:'',textContent:'',disabled:false});return dateFields.get(id)};
+const dateUI=vm.createContext({$:dateNode,todayMY:()=> '2026-12-08',leaveFormData:{nonWorkingDates:[]},leaveCalendarLoading:false,leaveCalendarError:'',refreshLeaveBalance(){}});
+vm.runInContext(a.slice(a.indexOf('function countLeaveWorkingDays('),a.indexOf('async function refreshLeaveCalendar(){')),dateUI);
+dateNode('#leaveStart').value='2026-12-08';dateNode('#leaveEnd').value='2026-12-07';dateNode('#leaveType').value='Annual Leave';dateNode('#leavePortion').value='Half Day AM';
+dateUI.updateLeaveDays();
+assert.equal(dateNode('#leaveEnd').min,'2026-12-08');assert.equal(dateNode('#leaveDays').value,'');assert.equal(dateNode('#leaveDayHint').textContent,'End Date must be on or after Start Date.');
+dateNode('#leaveEnd').value='2026-12-08';dateUI.updateLeaveDays();assert.equal(dateNode('#leaveDays').value,.5);
+dateNode('#leaveEnd').value='2026-12-09';dateUI.updateLeaveDays();assert.equal(dateNode('#leaveDays').value,1.5);
+assert(a.includes("if(!start||!end||end<start){"));
+console.log('Leave date order: equal/greater allowed, reverse rejected, frontend min and feedback PASS');
