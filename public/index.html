@@ -517,13 +517,14 @@
   <h2 id="clockErrorTitle">Unable to Save Clock</h2>
   <p id="clockErrorMessage"></p>
   <section id="clockLocationRecovery" class="clock-location-recovery hidden" aria-label="Location recovery steps">
-    <div class="clock-location-steps">
-      <strong id="clockLocationRecoveryHeading">What to do next</strong>
+    <button id="clockRetryLocationDialog" class="btn primary" type="button">Retry Location</button>
+    <a id="clockOpenLocationSettings" class="btn outline hidden" href="#clockLocationBox">Allow Permission</a>
+    <button id="clockAllowLocationPermission" class="btn outline hidden" type="button">Allow Permission</button>
+    <p id="clockLocationSettingsNote" class="clock-location-note" role="status" aria-live="polite"></p>
+    <details id="clockLocationSettingsGuide" class="clock-location-steps">
+      <summary id="clockLocationRecoveryHeading">Open Settings Guide</summary>
       <ol id="clockLocationRecoverySteps"></ol>
-      <p id="clockLocationSettingsNote" class="clock-location-note"></p>
-    </div>
-    <a id="clockOpenLocationSettings" class="btn outline hidden" href="#clockLocationBox">Try Open Phone Settings</a>
-    <button id="clockRetryLocationDialog" class="btn primary" type="button">Retry Location / Allow Permission</button>
+    </details>
     <p class="clock-location-note">Return here after changing your settings. If your Clock Form expires, refresh it and take a new photo. If the problem continues, send GPS Diagnostics to IT.</p>
   </section>
   <button id="clockErrorOk" class="btn primary" type="button" autofocus>OK</button>

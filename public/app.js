@@ -92,7 +92,7 @@ const GPS_MAX_ACCURACY_M=50;
 const GPS_TARGET_ACCURACY_M=GPS_MAX_ACCURACY_M;
 const GPS_CAPTURE_LIMIT_MS=30000;
 const GPS_REQUEST_TIMESTAMP_TOLERANCE_MS=3000;
-let clockLocationJob=null,clockLocationLastError=null,clockLocationLastAcceptedMs=0,clockLocationPopupForm=null;
+let clockLocationJob=null,clockLocationLastError=null,clockLocationLastAcceptedMs=0,clockLocationPopupForm=null,clockLocationSettingsPending=false;
 function hasAcceptedGPS(location){return !!location&&typeof location.accuracy==='number'&&Number.isFinite(location.accuracy)&&location.accuracy>=0&&location.accuracy<=GPS_MAX_ACCURACY_M}
 function gpsAccuracyLabel(accuracy){return Number(accuracy.toFixed(1))+' m'}
 function positionToClockLocation(position,requestedAt=0,minExclusive=0){
@@ -348,7 +348,7 @@ function clearClockFormEvidence(){
   cancelClockLocationCapture();
   clockLocation=null;clockLocationLastError=null;clockLocationLastAcceptedMs=0;clockLocationPopupForm=null;
   renderGpsDiagnostic(null);
-  clockLocationNeedsRefresh=false;
+  clockLocationNeedsRefresh=false;clockLocationSettingsPending=false;
   hideClockMap();
   $('#clockLocation').value='Location needs refresh';
   $('#clockLocationMeta').textContent='Refresh Clock to capture a new location.';
@@ -803,15 +803,16 @@ function clockLocationRecoveryInfo(error,ua='',hint=''){
     steps.push('Open tbhhr.techman.my directly in your mobile browser and allow Location in website permissions.');
   }
   if(code===2||code===3||code==='LOCATION_ACCURACY_LOW'||code==='GPS_INVALID_SAMPLE')steps.push('If location is already allowed, move near a window or outdoors. On Android, enable Google Location Accuracy if available.');
-  steps.push('Return to Clock and tap Retry Location / Allow Permission.');
+  steps.push('Return to Clock and tap Retry Location.');
   return {title,steps,android,ios};
 }
 function configureClockLocationRecovery(error){
-  const section=$('#clockLocationRecovery'),link=$('#clockOpenLocationSettings'),ok=$('#clockErrorOk');
+  const section=$('#clockLocationRecovery'),link=$('#clockOpenLocationSettings'),allow=$('#clockAllowLocationPermission'),guide=$('#clockLocationSettingsGuide'),ok=$('#clockErrorOk');
   const enabled=isClockLocationFailure(error);
   section.classList.toggle('hidden',!enabled);
   link.classList.add('hidden');
   link.removeAttribute('href');
+  allow.classList.add('hidden');allow.disabled=false;guide.open=false;
   ok.textContent=enabled?'Close':'OK';
   if(!enabled){$('#clockErrorTitle').textContent='Unable to Save Clock';return}
   const info=clockLocationRecoveryInfo(error,String(navigator.userAgent||''),String(navigator.userAgentData?.platform||''));
@@ -826,16 +827,18 @@ function configureClockLocationRecovery(error){
     const fallback=window.location.href.split('#')[0]+'#clockLocationBox';
     link.href='intent:#Intent;action=android.settings.LOCATION_SOURCE_SETTINGS;category=android.intent.category.BROWSABLE;S.browser_fallback_url='+encodeURIComponent(fallback)+';end';
     link.classList.remove('hidden');
-    note.textContent='The shortcut may open phone Location settings on supported Android browsers. If it does not open, follow the steps above. Browser and website permissions must also be allowed.';
+    note.textContent='Allow Permission tries to open Android Location settings. If your browser blocks it, open the Settings Guide.';
   }else{
-    note.textContent='Your browser cannot reliably open system Settings directly. Open Settings manually using the steps above.';
+    allow.classList.remove('hidden');
+    note.textContent='Allow Permission checks browser permission and requests access if available. If access is blocked, use the Settings Guide. iPhone websites cannot open system Settings directly.';
   }
+  if(error?.code===1||error?.code==='GPS_PERMISSION_CONFLICT')guide.open=true;
 }
 function maybeShowClockLocationRecovery(error,{stage='Form',manual=false}={}){
   if(!isClockLocationFailure(error)||isDesktopClockBlocked()||document.hidden||$('#clockView').classList.contains('hidden')||$('#clockSuccessDialog').open||clockSaveInFlight||stage==='Save')return false;
   const dialog=$('#clockErrorDialog');
   if(dialog.open)return false;
-  if(!manual&&stage!=='Retry'&&clockLocationPopupForm===clockForm)return false;
+  if(!manual&&stage!=='Retry'&&stage!=='Permission'&&clockLocationPopupForm===clockForm)return false;
   clockLocationPopupForm=clockForm;
   configureClockLocationRecovery(error);
   $('#clockErrorMessage').textContent=error?.code==='LOCATION_REQUIRED'?'A current location is required before you can clock.':locationErrorMessage(error);
@@ -844,14 +847,36 @@ function maybeShowClockLocationRecovery(error,{stage='Form',manual=false}={}){
     return false;
   }
 }
-function retryClockLocationFromDialog(){
+function retryClockLocationFromDialog(stage='Retry'){
   if(clockSaveInFlight||isDesktopClockBlocked())return;
   clearClockSaveError();
   clockLocationNeedsRefresh=false;
-  // Retrying is a real user gesture, so the browser can prompt when allowed.
+  clockLocationSettingsPending=false;
   // A form that expired in Settings must issue a new token and clear its photo.
   if(!clockFormActive()){void refreshClockForm();return}
-  void captureClockLocation({silent:false,force:true,restart:true,stage:'Retry'});
+  void captureClockLocation({silent:false,force:true,restart:true,stage});
+}
+async function allowClockLocationPermission(){
+  if(clockSaveInFlight||isDesktopClockBlocked()||!$('#clockErrorDialog').open)return;
+  const button=$('#clockAllowLocationPermission');
+  if(button.disabled)return;
+  button.disabled=true;
+  const form=clockForm;
+  try{
+    const state=await clockLocationPermissionState();
+    if(!$('#clockErrorDialog').open||$('#clockLocationRecovery').classList.contains('hidden')||clockForm!==form)return;
+    if(state==='denied'){
+      $('#clockLocationSettingsGuide').open=true;
+      $('#clockLocationSettingsNote').textContent='Location is blocked. Change the Safari website / phone permission using the Settings Guide, then tap Retry Location.';
+      return;
+    }
+    // The browser owns permission prompts; no Settings URL or forced grant.
+    retryClockLocationFromDialog('Permission');
+  }finally{button.disabled=false}
+}
+function markClockLocationSettingsPending(){
+  clockLocationSettingsPending=true;
+  $('#clockLocationSettingsGuide').open=true;
 }
 function clearClockSaveError(){
   const inline=$('#clockSaveError');
@@ -971,10 +996,15 @@ function suspendClockLocation(){
 }
 function resumeClockLocation(){
   if(!clockFormActive()){if(clockForm)expireClockForm();return}
-  if(document.hidden||!currentUser||$('#clockView').classList.contains('hidden')||isDesktopClockBlocked()||clockSaveInFlight||$('#clockSuccessDialog').open||$('#clockErrorDialog').open||clockLocationJob)return;
+  if(document.hidden||!currentUser||$('#clockView').classList.contains('hidden')||isDesktopClockBlocked()||clockSaveInFlight||$('#clockSuccessDialog').open||clockLocationJob)return;
   if(!clockLocationNeedsRefresh)return;
-  clockLocationNeedsRefresh=false;
-  captureClockLocation({silent:true,force:true,stage:'Resume'});
+  const recoveryReturn=clockLocationSettingsPending;
+  if($('#clockErrorDialog').open){
+    if(!recoveryReturn||$('#clockLocationRecovery').classList.contains('hidden'))return;
+    clearClockSaveError();
+  }
+  clockLocationNeedsRefresh=false;clockLocationSettingsPending=false;
+  captureClockLocation({silent:true,force:true,stage:recoveryReturn?'Retry':'Resume'});
 }
 
 function canUseApprovalClient(){return !!currentUser?.canOpenApproval||!!currentUser?.canOpenLeaveApproval}
@@ -2293,7 +2323,9 @@ $('#clockTime').onchange=()=>{if(adjustment==='Yes')loadClockContext({preserveSe
 $('#saveClockBtn').onclick=saveClock;
 $('#refreshClockFormBtn').onclick=refreshClockForm;
 $('#clockErrorOk').onclick=()=>{$('#clockErrorDialog').close();resumeClockLocation()};
-$('#clockRetryLocationDialog').onclick=retryClockLocationFromDialog;
+$('#clockRetryLocationDialog').onclick=()=>retryClockLocationFromDialog('Retry');
+$('#clockAllowLocationPermission').onclick=allowClockLocationPermission;
+$('#clockOpenLocationSettings').onclick=markClockLocationSettingsPending;
 $('#clockSuccessOk').onclick=confirmClockSuccess;
 $('#clockSuccessDialog').addEventListener('cancel',e=>e.preventDefault());
 $('#cancelClockBtn').onclick=cancelClock;

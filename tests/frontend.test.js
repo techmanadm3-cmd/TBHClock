@@ -454,5 +454,8 @@ assert(html.includes('id="gpsDiagnosticText"')&&app.includes('GPS_STALE_SAMPLE')
 assert(app.includes('navigator.userAgentData?.platform')&&server.includes("req.headers['sec-ch-ua-platform']"),'Native Android platform hint must be checked in both layers');
 assert(app.includes('GPS_PERMISSION_CONFLICT')&&app.includes('GPS_CLOCK_MISMATCH')&&app.includes("stage:'Resume'"),'R3 diagnostic and resume guards required');
 
-assert(html.includes('id="clockLocationRecovery"')&&html.includes('id="clockOpenLocationSettings"')&&html.includes('id="clockRetryLocationDialog"'),'GPS recovery controls missing');
+assert(html.includes('id="clockLocationRecovery"')&&html.includes('id="clockOpenLocationSettings"')&&html.includes('id="clockRetryLocationDialog"')&&html.includes('id="clockAllowLocationPermission"')&&html.includes('id="clockLocationSettingsGuide"'),'Separate GPS recovery controls missing');
 assert(app.includes('android.settings.LOCATION_SOURCE_SETTINGS')&&app.includes('S.browser_fallback_url=')&&app.includes('if(!clockFormActive()){void refreshClockForm();return}'),'Settings attempt and expired form recovery required');
+
+assert(!html.includes('>Retry Location / Allow Permission<'),'Retry and Allow Permission must be separate');
+assert(app.includes("retryClockLocationFromDialog('Retry')")&&app.includes("retryClockLocationFromDialog('Permission')")&&app.includes("if(state==='denied')"),'Separate retry and browser permission paths required');
