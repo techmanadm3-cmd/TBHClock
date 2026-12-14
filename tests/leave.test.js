@@ -139,7 +139,7 @@ assert.throws(()=>validateLeave({...body,start:'2026-12-31',end:'2027-01-04',day
 assert(s.includes("if(req.method==='GET'&&url.pathname==='/api/leave/calendar')"));
 assert(/if\(req\.method==='GET'&&url\.pathname==='\/api\/leave\/form'\)\{\s*const dims=rowsToObjects\(await sheets\.get\('DateDim!A:D'\)\);/.test(s),'Leave form must read live full DateDim, independent of CRLF/LF');
 assert(a.includes("api('/api/leave/calendar',{cache:'no-store'})"));
-assert(a.includes("$('#leaveEnd').onchange=()=>{enforceLeaveDateOrder();refreshLeaveCalendar()};"));
+assert(a.includes("$('#leaveEnd').onchange=()=>{warnLeaveDateOrder();refreshLeaveCalendar()};"));
 assert(a.includes('!leaveCalendarLoading&&!leaveCalendarError'));
 assert(require('../src/preview')&&fs.readFileSync('src/preview.js','utf8').includes("'/api/leave/calendar'"));
 console.log('Live calendar: actual DateDim New Year 2027 format, cross-year PH excluded, fresh form and date-change refresh guards PASS');
@@ -215,27 +215,33 @@ dateNode('#leaveEnd').value='2026-12-09';dateUI.updateLeaveDays();assert.equal(d
 assert(a.includes("if(!start||!end||end<start){"));
 console.log('Leave date order: equal/greater allowed, reverse rejected, frontend min and feedback PASS');
 
-for(const portion of ['Full Day','Half Day AM','Half Day PM']){
- dateNode('#leavePortion').value=portion;
- dateNode('#leaveStart').value='2026-12-14';dateNode('#leaveEnd').value='2026-12-05';
- assert.equal(dateUI.enforceLeaveDateOrder(),true);
- assert.equal(dateNode('#leaveEnd').value,'2026-12-14');
- dateUI.updateLeaveDays();
- assert.equal(dateNode('#leaveDays').value,portion==='Full Day'?1:.5);
- dateNode('#leaveEnd').value='2026-12-15';
- assert.equal(dateUI.enforceLeaveDateOrder(),false);
- dateUI.updateLeaveDays();
- assert.equal(dateNode('#leaveDays').value,portion==='Full Day'?2:1.5);
-}
-dateNode('#leaveEnd').value='';assert.equal(dateUI.enforceLeaveDateOrder(),false);assert.equal(dateNode('#leaveEnd').value,'');
+const dateWarnings=[];
+dateUI.toast=(message,type)=>dateWarnings.push({message,type});
 const dateEvents=new Map();
 dateUI.refreshLeaveCalendar=()=>{dateEvents.set('refresh',(dateEvents.get('refresh')||0)+1);dateUI.updateLeaveDays()};
 const dateHandlers=a.split(/\r?\n/).filter(l=>/^\$\('#leave(?:Start|End)'\)\.on(?:change|input|blur)=/.test(l)).join('\n');
 vm.runInContext(dateHandlers,dateUI);
-dateNode('#leaveStart').value='2026-12-14';dateNode('#leaveEnd').value='2026-12-05';dateNode('#leaveEnd').onchange();
-assert.equal(dateNode('#leaveEnd').value,'2026-12-14');assert.equal(dateEvents.get('refresh'),1);
-dateNode('#leaveEnd').value='2026-12-05';dateNode('#leaveEnd').onblur();
-assert.equal(dateNode('#leaveEnd').value,'2026-12-14');assert.equal(dateEvents.get('refresh'),2);
-dateNode('#leaveEnd').value='2026-12-15';dateNode('#leaveEnd').onchange();assert.equal(dateNode('#leaveEnd').value,'2026-12-15');
-dateNode('#leaveStart').value='2026-12-16';dateNode('#leaveStart').onchange();assert.equal(dateNode('#leaveEnd').value,'2026-12-16');
-console.log('Date picker: committed reverse date automatically corrected on change/blur; valid range preserved PASS');
+for(const portion of ['Full Day','Half Day AM','Half Day PM']){
+ dateNode('#leavePortion').value=portion;
+ dateNode('#leaveStart').value='2026-12-14';dateNode('#leaveEnd').value='2026-12-05';
+ const before=dateWarnings.length;
+ dateNode('#leaveEnd').onchange();
+ assert.equal(dateNode('#leaveEnd').value,'2026-12-05');
+ assert.equal(dateNode('#leaveStart').value,'2026-12-14');
+ assert.equal(dateNode('#leaveDays').value,'');
+ assert.equal(dateWarnings.length,before+1);
+ assert.deepEqual(dateWarnings.at(-1),{message:'End Date must be on or after Start Date.',type:'error'});
+ dateNode('#leaveEnd').onblur();
+ assert.equal(dateWarnings.length,before+1);
+ dateNode('#leaveEnd').value='2026-12-14';dateNode('#leaveEnd').onchange();
+ assert.equal(dateNode('#leaveDays').value,portion==='Full Day'?1:.5);
+ dateNode('#leaveEnd').value='2026-12-15';dateNode('#leaveEnd').onchange();
+ assert.equal(dateNode('#leaveDays').value,portion==='Full Day'?2:1.5);
+ assert.equal(dateWarnings.length,before+1);
+}
+dateNode('#leaveStart').value='2026-12-16';dateNode('#leaveStart').onchange();
+assert.equal(dateNode('#leaveEnd').value,'2026-12-15');
+assert.equal(dateWarnings.length,4);
+dateNode('#leaveEnd').value='';dateNode('#leaveEnd').onchange();
+assert.equal(dateNode('#leaveEnd').value,'');assert.equal(dateWarnings.length,4);
+console.log('Date picker: reverse date warning without auto-correction, no duplicate blur warning, valid range preserved PASS');

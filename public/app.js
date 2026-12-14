@@ -1363,16 +1363,18 @@ function calculateLeaveLevel(a,todayDate,nonWorkingDates=[]){
   }
   return Number.isFinite(start)?(working<3?'Emergency':'Normal'):'';
 }
-// Native date inputs may accept typed values outside min. Correct committed
-// invalid dates, but do not interrupt partially typed date segments.
-function enforceLeaveDateOrder(){
-  const start=$('#leaveStart').value,end=$('#leaveEnd');
-  end.min=start;
-  if(start&&end.value&&end.value<start){
-    end.value=start;
-    return true;
+// Warn about committed invalid dates without changing either date.
+let lastLeaveDateWarning='';
+function warnLeaveDateOrder(){
+  const start=$('#leaveStart').value,end=$('#leaveEnd').value;
+  const invalid=!!start&&!!end&&end<start;
+  if(!invalid){lastLeaveDateWarning='';return false}
+  const key=start+'|'+end;
+  if(lastLeaveDateWarning!==key){
+    lastLeaveDateWarning=key;
+    toast('End Date must be on or after Start Date.','error');
   }
-  return false;
+  return true;
 }
 function updateLeaveDays(){
   const a=$('#leaveStart').value;
@@ -1421,6 +1423,7 @@ async function loadLeaveForm(){
   leaveFormData=null;leaveBalanceData=null;leaveBalanceLoading=false;leaveBalanceError='';++leaveBalanceSeq;
   ++leaveCalendarSeq;leaveCalendarLoading=false;leaveCalendarError='';
   $('#leaveForm').reset();
+  lastLeaveDateWarning='';
   $('#leaveSave').disabled=true;
   $('#leaveMessage').textContent='Loading...';
   try{
@@ -1448,7 +1451,7 @@ async function submitLeave(e){
   const start=$('#leaveStart').value,end=$('#leaveEnd').value;
   if(!start||!end||end<start){
     $('#leaveMessage').textContent='End Date must be on or after Start Date.';
-    updateLeaveDays();return;
+    warnLeaveDateOrder();updateLeaveDays();return;
   }
   leaveSaving=true;$('#leaveSave').disabled=true;$('#leaveCancel').disabled=true;
   $('#leaveMessage').textContent='Saving...';
@@ -2323,10 +2326,10 @@ $('#companyCalCancel').onclick=()=>{if(!companyCalSaving)$('#companyCalDialog').
 $('#hrAdd').onclick=()=>openHREdit();$('#hrRows').onclick=e=>{const b=e.target.closest('[data-hr-id]');if(b)openHREdit(b.dataset.hrId,b.dataset.hrType)};
 $('#hrEditStaff').onchange=()=>updateHREditTypes();$('#hrEditType').onchange=fillHREdit;$('#hrEditForm').onsubmit=saveHR;
 $('#hrEditCancel').onclick=()=>{if(!hrSaving)$('#hrEditDialog').close()};$('#hrEditDialog').addEventListener('cancel',e=>{if(hrSaving)e.preventDefault()});
-$('#leaveStart').onchange=()=>{if($('#leaveStart').value&&!$('#leaveEnd').value)$('#leaveEnd').value=$('#leaveStart').value;enforceLeaveDateOrder();refreshLeaveCalendar()};
+$('#leaveStart').onchange=()=>{warnLeaveDateOrder();refreshLeaveCalendar()};
 $('#leaveEnd').oninput=()=>{const start=$('#leaveStart').value,end=$('#leaveEnd').value;if(!start||!end||end<start)updateLeaveDays()};
-$('#leaveEnd').onchange=()=>{enforceLeaveDateOrder();refreshLeaveCalendar()};
-$('#leaveEnd').onblur=()=>{if(enforceLeaveDateOrder())refreshLeaveCalendar()};
+$('#leaveEnd').onchange=()=>{warnLeaveDateOrder();refreshLeaveCalendar()};
+$('#leaveEnd').onblur=()=>{if(warnLeaveDateOrder())updateLeaveDays()};
 $('#leavePortion').onchange=updateLeaveDays;
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;
