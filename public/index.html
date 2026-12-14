@@ -151,7 +151,7 @@
           <label>Location <b>*</b></label>
           <div id="clockLocationBox" class="location-box">
             <input id="clockLocation" class="control readonly location-input" type="text" value="Getting current location..." readonly>
-            <div id="clockLocationMeta" class="location-meta">Location captured automatically from this device.</div>
+            <div id="clockLocationMeta" class="location-meta" role="status" aria-live="polite">Location captured automatically from this device.</div>
             <div id="locationActionRow" class="location-action-row hidden">
               <button type="button" id="retryLocationBtn" class="btn outline retry-location-btn">Retry Location</button>
               <button type="button" id="locationPermissionHelpBtn" class="btn outline location-help-btn hidden">How to Enable Location</button>
@@ -173,11 +173,13 @@
                   <li>Open this website in Chrome.</li>
                   <li>Open Site settings for this website.</li>
                   <li>Set Location permission to Allow.</li>
-                  <li>Make sure phone Location / GPS is turned on.</li>
+                  <li>Turn on phone Location / GPS. In Settings → Apps → Chrome → Permissions → Location, allow access while using Chrome and enable precise location.</li>
+                  <li>Enable Google Location Accuracy and Wi-Fi scanning if available. Move near a window or outdoors if the signal is weak.</li>
                   <li>Return here and tap Retry Location.</li>
                 </ol>
               </div>
             </div>
+            <details id="gpsDiagnostic" class="gps-diagnostic hidden"><summary>GPS Diagnostics (share with IT if needed)</summary><pre id="gpsDiagnosticText"></pre><small>Diagnostic information does not include coordinates, staff name or email.</small></details>
             <div id="clockLocationMapPanel" class="location-map-panel hidden">
               <iframe id="clockLocationMap" class="location-map" title="Current clock location map (fixed GPS center)" tabindex="-1" inert loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
               <div class="location-map-zoom" aria-label="Map zoom">

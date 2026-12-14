@@ -126,13 +126,13 @@ assert(app.includes('locationErrorMessage(error)'), 'Readable GPS failure state 
 assert(app.includes("Location received · Checking for a better GPS sample..."), 'GPS improvement status missing');
 assert(app.includes("Location accepted (maximum 50 m)"), 'GPS status must show accepted location');
 assert(app.includes("accuracy is too low for Clock"), 'Save must reject coarse GPS');
-assert(app.includes("const fresh=await captureClockLocation({silent:true,force:true})"), 'Every save must request uncached GPS');
+assert(app.includes("const fresh=await captureClockLocation({silent:true,force:true,restart:true})"), 'Every save must request uncached GPS');
 assert(app.includes("if(!hasAcceptedGPS(fresh))"), 'Save must reject low accuracy before POST');
 assert(html.includes('id="locationPermissionHelpBtn"'), 'How to Enable Location button missing');
 assert(html.includes('id="locationPermissionHelp"'), 'Location permission instructions missing');
 assert(html.includes('iPhone / Safari'), 'iPhone Safari location instructions missing');
 assert(html.includes('Android / Chrome'), 'Android Chrome location instructions missing');
-assert(app.includes("const helpRecommended=!!(e&&e.code===1)"), 'Permission help must appear for denied GPS permission');
+assert(app.includes("setLocationPermissionHelp(true);renderGpsDiagnostic(diagnostic)"), 'Location help and diagnostics must appear for GPS failures');
 assert(app.includes("'Hide Location Help'"), 'Location help toggle state missing');
 assert(app.includes('setLocationPermissionHelp(false)'), 'Successful GPS must hide permission help');
 
@@ -445,3 +445,8 @@ assert(sharedFooterCss.includes('.sidebar-collapsed #app .workspace-info-footer{
 assert(sharedFooterCss.includes('#app .workspace{padding-bottom:calc(var(--workspace-footer-height) + 24px'));
 assert(sharedFooterCss.includes('#app .workspace-info-footer,.sidebar-collapsed #app .workspace-info-footer{left:0'));
 console.log('Shared fixed workspace footer: bottom alignment, collapsed and mobile layout, reserved content space PASS');
+
+assert(app.includes('GPS_CAPTURE_LIMIT_MS=30000')&&app.includes('navigator.geolocation.getCurrentPosition')&&app.includes('navigator.geolocation.watchPosition'),'GPS fallback and bounded acquisition required');
+assert(app.includes('previous.controller.abort()')&&app.includes('if(clockLocationJob&&!restart)return clockLocationJob.promise'),'GPS requests must be coordinated and cancellable');
+assert(!app.includes('await locationPromise'),'Camera must not wait for GPS');
+assert(html.includes('id="gpsDiagnosticText"')&&app.includes('GPS_STALE_SAMPLE'),'GPS diagnostics and distinct errors required');

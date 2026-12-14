@@ -15,9 +15,24 @@ assert.throws(()=>test({...base,latitude:null}),/Invalid latitude/);
 assert.throws(()=>test({...base,capturedAt:new Date(now-11*60000).toISOString()}),/outdated/);
 // Anywhere in the world is eligible if coordinates and accuracy are valid; no company geofence.
 assert.match(test({...base,latitude:51.5,longitude:-0.12}),/^GPS\|/);
+assert.throws(()=>test({...base,capturedAt:new Date(now-121000).toISOString()}),/outdated/);
 let next={...base},calls=[];
-const front=vm.createContext({clockLocation:base,captureClockLocation:async opts=>{calls.push(opts);front.clockLocation=next;return next}});
+const front=vm.createContext({clockLocation:base,clockLocationLastError:null,captureClockLocation:async opts=>{calls.push(opts);front.clockLocation=next;return next}});
 vm.runInContext(section(app,'const GPS_MAX_ACCURACY_M=50;','function positionToClockLocation(')+section(app,'async function ensureFreshClockLocation()','function dataUrlBytes('),front);
+const makeSample=(accuracy=5,timestamp=Date.now())=>({coords:{latitude:5.4,longitude:100.3,accuracy},timestamp});
+function harness({permission='granted',single=true}={}){
+  let id=0,primary,watch,watchStarts=0,cleared=[],timers=new Map(),permissionState=permission;
+  const geo={
+    watchPosition(ok,fail,opts){watch={ok,fail,opts,id:++id};watchStarts++;return id},
+    clearWatch(id){cleared.push(id)}
+  };
+  if(single)geo.getCurrentPosition=(ok,fail,opts)=>{primary={ok,fail,opts}};
+  const ctx=vm.createContext({navigator:{permissions:{query:()=>permissionState==='hang'?new Promise(()=>{}):Promise.resolve({state:permissionState})},geolocation:geo},setTimeout(fn,ms){timers.set(++id,{fn,ms});return id},clearTimeout(id){timers.delete(id)}});
+  vm.runInContext(section(app,'const GPS_MAX_ACCURACY_M=50;','function gpsDiagnosticStart('),ctx);
+  const fire=ms=>{const found=[...timers.entries()].find(([,v])=>v.ms===ms);assert.ok(found,'timer '+ms);timers.delete(found[0]);found[1].fn()};
+  const run=(signal)=>{ctx.signal=signal;return vm.runInContext('collectAccuratePosition({signal})',ctx)};
+  return {ctx,run,fire,timers,cleared,get primary(){return primary},get watch(){return watch},get watchStarts(){return watchStarts},set permission(x){permissionState=x}};
+}
 (async()=>{
  for(const accuracy of [5,50,50.1,3000]){
    next={...base,accuracy};
@@ -26,40 +41,30 @@ vm.runInContext(section(app,'const GPS_MAX_ACCURACY_M=50;','function positionToC
    else await assert.rejects(p,/accuracy is too low/);
  }
  next=null;await assert.rejects(vm.runInContext('ensureFreshClockLocation()',front),/Location access/);
- assert.equal(calls.length,5);assert(calls.every(x=>x.force===true));
- console.log('GPS exact 50m boundary, backend rejection, fresh Save capture and no geofence PASS');
-})().catch(e=>{console.error(e);process.exitCode=1});
-
-assert.throws(()=>test({...base,capturedAt:new Date(now-121000).toISOString()}),/outdated/);
-const liveNow=Date.now();
-const sample={coords:{latitude:5.4,longitude:100.3,accuracy:5},timestamp:liveNow};
-const timerFns=[];
-let callback,failCallback,options,cleared=[],permissionState='granted';
-const geo=vm.createContext({
-  navigator:{permissions:{query:async()=>({state:permissionState})},geolocation:{
-    watchPosition:(ok,fail,opts)=>{callback=ok;failCallback=fail;options=opts;return 1},
-    clearWatch:id=>cleared.push(id)
-  }},
-  setTimeout:fn=>{timerFns.push(fn);return timerFns.length},clearTimeout:()=>{}
-});
-vm.runInContext(section(app,'const GPS_MAX_ACCURACY_M=50;','async function captureClockLocation('),geo);
-geo.sample=sample;geo.liveNow=liveNow;
-assert.equal(vm.runInContext('positionToClockLocation({...sample,timestamp:undefined},liveNow)',geo),null);
-assert.equal(vm.runInContext('positionToClockLocation({...sample,timestamp:liveNow-15000},liveNow)',geo),null);
-assert.ok(vm.runInContext('positionToClockLocation(sample,liveNow)',geo));
-(async()=>{
-  let result=vm.runInContext('collectAccuratePosition()',geo);
-  assert.equal(options.maximumAge,0);
-  callback({...sample,timestamp:Date.now()-15000});
-  callback({...sample,timestamp:Date.now()});
-  assert.equal((await result).coords.accuracy,5);
-  permissionState='denied';
-  result=vm.runInContext('collectAccuratePosition()',geo);
-  await assert.rejects(result,e=>e.code===1);
-  permissionState='granted';
-  result=vm.runInContext('collectAccuratePosition()',geo);
-  failCallback({code:1});
-  await assert.rejects(result,e=>e.code===1);
-  assert(cleared.length>=3);
-  console.log('GPS cache, missing timestamp and denied permission rejection PASS');
+ assert.equal(calls.length,5);assert(calls.every(x=>x.force===true&&x.restart===true));
+ let h=harness(),p=h.run();
+ assert.equal(h.primary.opts.maximumAge,0);
+ assert.equal(h.primary.opts.enableHighAccuracy,true);
+ h.primary.ok(makeSample(5));assert.equal((await p).coords.accuracy,5);assert.equal(h.watchStarts,0);
+ h=harness();p=h.run();
+ h.primary.ok(makeSample(80));assert.equal(h.watch.opts.maximumAge,0);
+ h.watch.ok(makeSample(5));assert.equal((await p).coords.accuracy,5);assert.equal(h.cleared.length,1);
+ h=harness();p=h.run();
+ h.fire(8000);assert.equal(h.watchStarts,1);
+ h.primary.ok(makeSample(2)); // late primary result must not complete fallback
+ h.watch.ok(makeSample(7));assert.equal((await p).coords.accuracy,7);
+ h=harness();p=h.run();h.primary.fail({code:2});h.watch.fail({code:2});h.fire(1000);assert.equal(h.watchStarts,2);
+ h.watch.ok(makeSample(10));assert.equal((await p).coords.accuracy,10);
+ h=harness();p=h.run();h.primary.ok(makeSample(85));h.watch.ok(makeSample(60));h.fire(30000);assert.equal((await p).coords.accuracy,60);
+ h=harness();p=h.run();h.primary.ok(makeSample(5,Date.now()-15000));h.watch.ok(makeSample(5,Date.now()-15000));h.fire(30000);await assert.rejects(p,e=>e.code==='GPS_STALE_SAMPLE');
+ h=harness();p=h.run();h.primary.fail({code:1});await assert.rejects(p,e=>e.code===1);
+ h=harness({permission:'denied'});p=h.run();await assert.rejects(p,e=>e.code===1);
+ h=harness({permission:'hang'});p=h.run();h.fire(800);h.primary.ok(makeSample());assert.equal((await p).coords.accuracy,5);
+ h=harness({single:false});p=h.run();h.watch.ok(makeSample());assert.equal((await p).coords.accuracy,5);
+ h=harness();const controller=new AbortController();p=h.run(controller.signal);h.primary.fail({code:3});controller.abort();await assert.rejects(p,e=>e.code==='GPS_CANCELLED');assert.equal(h.cleared.length,1);h.watch.ok(makeSample());
+ h=harness();h.ctx.sample=makeSample();h.ctx.now=Date.now();
+ assert.equal(vm.runInContext('positionToClockLocation({...sample,timestamp:undefined},now)',h.ctx),null);
+ assert.equal(vm.runInContext('positionToClockLocation({...sample,coords:{...sample.coords,latitude:null}},now)',h.ctx),null);
+ assert.ok(vm.runInContext('positionToClockLocation(sample,now)',h.ctx));
+ console.log('GPS: exact 50m, fresh Save, one-shot/watch fallback, retry, bounded permission, cancellation, stale data and no geofence PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
