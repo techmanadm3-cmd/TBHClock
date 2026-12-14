@@ -143,6 +143,15 @@ if ! curl --max-time 15 -fsS "http://127.0.0.1:$NEW_PORT/api/health/activity-aud
 fi
 echo "DEPLOY_ACTIVITY_AUDIT=PASS"
 
+# Verify the candidate's OT storage using its own runtime credential before ingress.
+# Read-only metadata/token check; the operator separately certifies a test image round trip.
+if ! TBHCLOCK_HOST_PORT="$NEW_PORT" docker compose -f "$NEW_COMPOSE" -p "$NEW_PROJECT" --env-file "$SHARED/.env" exec -T hr-web node -e 'const {OTDrive}=require("./src/otDrive"); new OTDrive().ready().then(()=>console.log("OT_DRIVE_READY=PASS")).catch(()=>{console.error("OT_DRIVE_READY=FAIL");process.exitCode=1})'; then
+  echo "DEPLOY_OT_DRIVE=FAIL" >&2
+  TBHCLOCK_HOST_PORT="$NEW_PORT" docker compose -f "$NEW_COMPOSE" -p "$NEW_PROJECT" --env-file "$SHARED/.env" down --timeout 10 --remove-orphans || true
+  exit 88
+fi
+echo "DEPLOY_OT_DRIVE=PASS"
+
 # Check the candidate's actual auth configuration before changing ingress.
 EXPECTED_AUTH_MODE=$(sed -n 's/^AUTH_MODE=//p' "$SHARED/.env" | tail -n 1)
 EXPECTED_AUTH_MODE=${EXPECTED_AUTH_MODE:-public}
