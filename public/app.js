@@ -549,6 +549,7 @@ const PUBLIC_USER={staffCode:'',name:'Public Access',department:'',permission:'T
 let authMode='public';
 
 function showAuthGate(message=''){
+  otResetSession();
   ++activitySeq;activityRows=[];if($('#activityDetailDialog').open)$('#activityDetailDialog').close();
   closeLeaveDocument();
   window.TBHUserGuide?.close();
