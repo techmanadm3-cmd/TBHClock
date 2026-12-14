@@ -64,7 +64,7 @@ assert.equal(node('#leaveSave').disabled,false);
 assert(!node('#leaveType').innerHTML.includes(unpaid.name));
 ui.leaveBalanceData.advance=adv([req('Pending',.5)]);
 ui.renderLeaveTypeOptions();ui.showLeaveBalance();assert.equal(node('#leaveSave').disabled,true);
-node('#leaveDays').value='0.5';node('#leavePortion').value='Half Day';ui.showLeaveBalance();assert.equal(node('#leaveSave').disabled,false);
+node('#leaveDays').value='0.5';node('#leavePortion').value='Half Day AM';ui.showLeaveBalance();assert.equal(node('#leaveSave').disabled,false);
 ui.leaveBalanceData.advance=adv([req('Pending',1)]);ui.leaveBalanceData.unpaid={allowed:true};
 ui.renderLeaveTypeOptions();ui.showLeaveBalance();
 assert(node('#leaveType').innerHTML.includes(advance.name));assert(node('#leaveType').innerHTML.includes(unpaid.name));assert.equal(node('#leaveSave').disabled,true);

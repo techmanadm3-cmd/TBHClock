@@ -62,3 +62,15 @@ assert(app.includes("currentUser===identity&&previewEmail===preview"));
 assert(app.includes("if(!isCurrent())return;"));
 assert(app.includes('No clock photo'));
 console.log('Working Hours photos: event-level identity, cross-midnight evidence, duplicate and scope isolation, shared secure photo viewer PASS');
+
+// Multi-date half-day requests only mark the correct eligible boundary.
+for(const portion of ['Half Day AM','Half Day PM']){
+ const request={...leaveRows[0],'Start date':'11/12/2026','End date':'15/12/2026','Full/Half Day':portion};
+ const report=buildMonthlyAttendance({month:'2026-12',current:{date:'2026-12-16',time:'14:00:00'},staff,staffRows,clockRows:[],leaveRows:[request],dateDimRows:[{Date:'14/12/2026',Day:'PH',PH:'Test holiday'}]});
+ const get=d=>report.find(r=>r.date===d);
+ assert.equal(get('2026-12-11').status,portion==='Half Day PM'?'Half-day Leave / No Clock':'Approved Leave');
+ assert.equal(get('2026-12-15').status,portion==='Half Day AM'?'Half-day Leave / No Clock':'Approved Leave');
+ assert.equal(get(portion==='Half Day PM'?'2026-12-11':'2026-12-15').leave,'Annual Leave ('+portion+')');
+ for(const date of ['2026-12-12','2026-12-13','2026-12-14'])assert.equal(get(date).leave,'');
+}
+console.log('Monthly attendance: multi-day AM/PM allocation across weekend and PH PASS');

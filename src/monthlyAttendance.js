@@ -1,4 +1,5 @@
-const {buildDailyAttendance,normalizeDate,normalizeTime,shiftYmd,isBeforeJoinDate}=require('./attendance');
+const {buildDailyAttendance,normalizeDate,normalizeTime,shiftYmd,isBeforeJoinDate,leavePortionOnDate}=require('./attendance');
+const {isCalendarLeave}=require('./leave');
 const {canViewStaff}=require('./access');
 const {requestDate}=require('./entitlement');
 const str=v=>String(v??'').trim();
@@ -41,7 +42,7 @@ function approvedLeaveForStaff(staff,staffRows,leaveRows){
     const modern=/^L-[a-f0-9]{32}$/.test(str(r['Request id']));
     const owner=modern?str(r['Log By'])===str(staff.Key)&&staffRows.filter(s=>str(s.Key)===str(staff.Key)).length===1:person===key||(uniqueName&&person===name);
     return owner&&['APPROVED','APPROVE','YES','TRUE','1'].includes(norm(r.Approval));
-  }).map(r=>({start:requestDate(r['Start date']),end:requestDate(r['End date']),type:str(r['Leave Type']),half:norm(r['Full/Half Day'])==='HALF DAY'})).filter(r=>r.start&&r.end&&r.start<=r.end);
+  }).map(r=>({start:requestDate(r['Start date']),end:requestDate(r['End date']),type:str(r['Leave Type']),portion:str(r['Full/Half Day']),half:['HALF DAY','HALF DAY AM','HALF DAY PM'].includes(norm(r['Full/Half Day'])),calendarDays:isCalendarLeave(r['Leave Type'])})).filter(r=>r.start&&r.end&&r.start<=r.end);
 }
 function buildMonthlyAttendance({month,current,staff,staffRows,clockRows,leaveRows=[],scheduleAssignments=[],scheduleRules=[],dateDimRows=[]}){
   const bounds=monthBounds(month,current.date);
@@ -58,12 +59,12 @@ function buildMonthlyAttendance({month,current,staff,staffRows,clockRows,leaveRo
     if(isBeforeJoinDate(staff,date))continue;
     const result=buildDailyAttendance({dateYmd:date,staffRows:[dailyStaff],clockRows:relevant,scheduleAssignments,scheduleRules,dateDimRows});
     const x=result.items[0];if(!x)continue;
-    const leave=leaves.filter(r=>r.start<=date&&r.end>=date);
+    const leave=leaves.map(r=>({...r,dayPortion:leavePortionOnDate(r,date,dateDimRows)})).filter(r=>r.dayPortion);
     let status=x.status==='Complete'?'Present':x.status;
     if(status==='Missing Out'&&date===current.date)status='In Progress';
     if(status==='Missing Out'&&x.isNightShift&&shiftYmd(date,1)===current.date&&current.time<'06:00:00')status='In Progress';
     if(status==='Absent'){
-      if(leave.some(l=>!l.half))status='Approved Leave';
+      if(leave.some(l=>l.dayPortion==='Full Day'))status='Approved Leave';
       else if(leave.length)status='Half-day Leave / No Clock';
       else if(inactive)status='No Clock (Inactive)';
       else if(date===current.date)status='Not Clocked In';
@@ -73,7 +74,7 @@ function buildMonthlyAttendance({month,current,staff,staffRows,clockRows,leaveRo
       const r=clockEvidence(eventIndex,key,e);
       return {...e,location:str(r.Location),remarks:str(r.Remarks),adjustment:str(r.Adjustment),approval:str(r.Approval),approvalBy:str(r['Approvel By']),photo:localPhotoName(r)};
     });
-    rows.push({date,shift:x.clockIn?(x.isNightShift?'Night':'Normal'):'',clockIn:x.clockIn,clockOut:x.clockOut,clockOutDate:x.clockOutDate,durationMinutes:x.durationMinutes,status,leave:leave.map(l=>l.type+(l.half?' (Half Day)':'')).join(', '),events});
+    rows.push({date,shift:x.clockIn?(x.isNightShift?'Night':'Normal'):'',clockIn:x.clockIn,clockOut:x.clockOut,clockOutDate:x.clockOutDate,durationMinutes:x.durationMinutes,status,leave:leave.map(l=>l.type+(l.dayPortion==='Full Day'?'':' ('+l.dayPortion+')')).join(', '),events});
   }
   return rows;
 }

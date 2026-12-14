@@ -189,6 +189,22 @@ function validateClockEvent({type,dateYmd,time,staff,clockRows}){
   const date=normalizeDate(dateYmd),t=normalizeTime(time),events=eventsForStaff(clockRows,staff);
   return decision({type,date,time:t,identities:clockIdentityRows(clockRows,staff),paired:pairShifts(events),staff});
 }
+// Date-specific allocation for AM/PM requests. Legacy unspecific Half Day
+// retains its original half-day treatment; no historical records are rewritten.
+function leavePortionOnDate(leave,date,dateDimRows=[]){
+  if(!date||date<leave.start||date>leave.end)return '';
+  const portion=String(leave.portion||'').trim().toUpperCase();
+  if(!['HALF DAY AM','HALF DAY PM'].includes(portion))return leave.half||portion==='HALF DAY'?'Half Day':'Full Day';
+  const excluded=new Set(dateDimRows.filter(isExplicitNonWorkingDay).map(r=>normalizeDate(r.Date)));
+  const eligible=d=>leave.calendarDays||(!isWeekend(d)&&!excluded.has(d));
+  if(!eligible(date))return '';
+  // PM leave starts on the first eligible afternoon; AM leave ends on the
+  // last eligible morning. Other eligible dates are full days of leave.
+  const am=portion==='HALF DAY AM',step=am?-1:1;
+  let boundary=am?leave.end:leave.start;
+  while(boundary!==date&&!eligible(boundary))boundary=shiftYmd(boundary,step);
+  return boundary===date?(am?'Half Day AM':'Half Day PM'):'Full Day';
+}
 const LEAVE_CUTOVER='2027-01-01';
 function buildClockContext({dateYmd,time,staff,clockRows,dateDimRows=[],assignments=[],rules=[],approvedLeaves=[],leaveDataAvailable=false}){
   const date=normalizeDate(dateYmd),t=normalizeTime(time)||'23:59:59',at=stamp(date,t);
@@ -215,7 +231,7 @@ function buildClockContext({dateYmd,time,staff,clockRows,dateDimRows=[],assignme
   const previousRecords=identities.filter(e=>e.date===previousWorkDate);
   const previousInRecorded=!!previous||previousRecords.some(e=>e.type==='In');
   const missingOut=!!previousWorkDate&&!previousOut&&previousInRecorded;
-  const approvedFullLeave=approvedLeaves.some(l=>!l.half&&l.start<=previousWorkDate&&l.end>=previousWorkDate);
+  const approvedFullLeave=approvedLeaves.some(l=>leavePortionOnDate(l,previousWorkDate,dateDimRows)==='Full Day');
   // Apply cutover to the attendance date, not the date the employee returns.
   // Do not classify unknown legacy leave as approved or invent attendance.
   let previousAttendanceStatus='Not Required';
@@ -306,4 +322,4 @@ function buildDailyAttendance({dateYmd,staffRows,clockRows,scheduleAssignments=[
   return {date:dateYmd,dayType:dateDim?.PH||['PH','PUBLIC HOLIDAY'].includes(String(dateDim?.Day||'').toUpperCase())?'PH':isWeekend(dateYmd)?'Rest Day':dateDim?.Day||'',holiday:dateDim?.PH||'',kpi,items,...(Number.isFinite(asOfAt)?{currentWorkingItems}:{})};
 }
 module.exports={CLOCK_TYPES,rowsToObjects,normalizeDate,normalizeTime,parseTime,ymdToDmy,shiftYmd,malaysiaNow,normalizeJoinDate,isBeforeJoinDate,
-  LEAVE_CUTOVER,findPreviousScheduledWorkDate,isMissingOutFromPrevious,isAutoNightShift,isWeekend,isExplicitNonWorkingDay,lateForIn,eventsForStaff,pairShifts,validateClockEvent,buildClockContext,buildDailyAttendance};
+  LEAVE_CUTOVER,leavePortionOnDate,findPreviousScheduledWorkDate,isMissingOutFromPrevious,isAutoNightShift,isWeekend,isExplicitNonWorkingDay,lateForIn,eventsForStaff,pairShifts,validateClockEvent,buildClockContext,buildDailyAttendance};

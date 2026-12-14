@@ -1009,7 +1009,7 @@ function showLeaveBalance(){
   $('#leaveBalanceLabel').classList.toggle('hidden',!required);
   $('#leaveBalance').classList.toggle('hidden',!required);
   const start=$('#leaveStart').value,end=$('#leaveEnd').value,year=start.slice(0,4),days=Number($('#leaveDays').value);
-  let ok=!!leaveFormData&&!leaveSaving&&!currentUser?.preview&&!leaveFormData?.readOnly&&!!start&&!!end&&end>=start&&days>0&&($('#leavePortion').value!=='Half Day'||start===end);
+  let ok=!!leaveFormData&&!leaveSaving&&!currentUser?.preview&&!leaveFormData?.readOnly&&!!start&&!!end&&end>=start&&days>0&&['Full Day','Half Day AM','Half Day PM'].includes($('#leavePortion').value);
   ok=ok&&!!$('#leaveType').value&&!leaveCalendarLoading&&!leaveCalendarError;
   if(isUnpaidLeaveType($('#leaveType').value))ok=ok&&!leaveBalanceLoading&&leaveBalanceData?.year===year&&leaveBalanceData?.start===start&&!!leaveBalanceData?.unpaid?.allowed&&year===end.slice(0,4)&&$('#leaveBroughtForward').value==='N';
   if(required){
@@ -1145,6 +1145,10 @@ function countLeaveDays(type,a,b,nonWorkingDates=[]){
   const start=Date.parse(a+'T00:00:00Z'),end=Date.parse(b+'T00:00:00Z');
   return Number.isFinite(start)&&Number.isFinite(end)&&end>=start?(end-start)/86400000+1:0;
 }
+function leaveDaysForPortion(span,portion){
+  if(!['Full Day','Half Day AM','Half Day PM'].includes(portion))return 0;
+  return span>0?span-(portion==='Full Day'?0:0.5):0;
+}
 function calculateLeaveLevel(a,todayDate,nonWorkingDates=[]){
   const today=Date.parse(todayDate+'T00:00:00Z'),start=Date.parse(a+'T00:00:00Z');
   const holidays=new Set(nonWorkingDates);
@@ -1157,16 +1161,15 @@ function calculateLeaveLevel(a,todayDate,nonWorkingDates=[]){
 function updateLeaveDays(){
   const a=$('#leaveStart').value;
   $('#leaveLevel').value=calculateLeaveLevel(a,todayMY(),leaveFormData?.nonWorkingDates||[]);
-  const half=$('#leavePortion').value==='Half Day';
-  if(half&&a)$('#leaveEnd').value=a;
-  $('#leaveEnd').disabled=half;
+  const portion=$('#leavePortion').value;
+  $('#leaveEnd').disabled=false;
   const b=$('#leaveEnd').value;
   $('#leaveEnd').min=a;
   const valid=!!a&&!!b&&b>=a;
   const type=$('#leaveType').value,calendarDays=isCalendarLeave(type);
   const span=valid?countLeaveDays(type,a,b,leaveFormData?.nonWorkingDates||[]):0;
   $('#leaveDays').max=span>0?span:'';
-  $('#leaveDays').value=valid?(span>0?(half?0.5:span):0):'';
+  $('#leaveDays').value=valid?leaveDaysForPortion(span,portion):'';
   $('#leaveDayHint').textContent=leaveCalendarLoading?'Checking company public holidays...':leaveCalendarError|| (calendarDays?'Automatically calculated: calendar days, including weekends and company public holidays.':valid&&span===0?'No working days in the selected dates. Leave cannot be applied.':'Automatically calculated: Monday–Friday only, excluding company public holidays.');
   if(leaveCalendarLoading||leaveCalendarError){$('#leaveDays').value='';$('#leaveLevel').value=''}
   refreshLeaveBalance();
@@ -2100,7 +2103,7 @@ $('#hrEditStaff').onchange=()=>updateHREditTypes();$('#hrEditType').onchange=fil
 $('#hrEditCancel').onclick=()=>{if(!hrSaving)$('#hrEditDialog').close()};$('#hrEditDialog').addEventListener('cancel',e=>{if(hrSaving)e.preventDefault()});
 $('#leaveStart').onchange=()=>{if($('#leaveEnd').value<$('#leaveStart').value)$('#leaveEnd').value=$('#leaveStart').value;refreshLeaveCalendar()};
 $('#leaveEnd').onchange=refreshLeaveCalendar;
-$('#leavePortion').onchange=()=>{if($('#leavePortion').value==='Half Day')$('#leaveEnd').value=$('#leaveStart').value;refreshLeaveCalendar()};
+$('#leavePortion').onchange=updateLeaveDays;
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;
 $$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));

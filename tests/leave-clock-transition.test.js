@@ -28,3 +28,10 @@ assert.equal(ctx('2026-12-10',[e('2026-12-10','In')]).typeErrors.In.code,'DUPLIC
 assert.match(validateClockEvent({type:'Out',dateYmd:'2026-12-10',time:'18:00',staff,clockRows:[]}).error,/In/);
 assert.equal(buildDailyAttendance({dateYmd:'2026-12-09',staffRows:[staff],clockRows:[]}).items[0].status,'Absent');
 console.log('Legacy leave transition, 2027 full/half/pending/rejected leave, actual missing Out, weekend/PH, Join Date and duplicate guards PASS');
+
+for(const portion of ['Half Day AM','Half Day PM']){
+ const leave=approved('04/01/2027','05/01/2027',portion);
+ check(ctx('2027-01-05',[],[leave]),false,portion==='Half Day PM'?'Missing Attendance':'Approved Leave');
+ check(ctx('2027-01-06',[],[leave]),false,portion==='Half Day AM'?'Missing Attendance':'Approved Leave');
+}
+console.log('Clock context: multi-day AM/PM full days excuse absence; half days do not PASS');

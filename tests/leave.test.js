@@ -14,7 +14,15 @@ assert.throws(()=>validateLeave({...body,type:'Sick Leave'},staff,types),/docume
 assert.throws(()=>validateLeave({...body,days:3},staff,types),/match the selected dates/);
 assert.throws(()=>validateLeave({...body,portion:'Half Day'},staff,types),/Half Day/);
 assert.throws(()=>validateLeave({...body,start:'2024-01-01'},staff,types),/Join Date/);
-assert.equal(validateLeave({...body,end:body.start,portion:'Half Day',days:.5},staff,types).days,.5);
+for(const portion of ['Half Day AM','Half Day PM']){
+  assert.equal(validateLeave({...body,end:body.start,portion,days:.5},staff,types).days,.5);
+  const half=validateLeave({...body,portion,days:1.5},staff,types);
+  assert.equal(half.days,1.5);
+  assert.equal(leaveRow(half,staff,user,[])[6],portion);
+  assert.equal(leaveRow(half,staff,user,[])[7],1.5);
+  assert.throws(()=>validateLeave({...body,portion,days:2},staff,types),/match the selected dates/);
+}
+assert.throws(()=>validateLeave({...body,portion:'',days:2},staff,types),/Half Day/);
 assert.throws(()=>attachmentBytes('data:application/pdf;base64,YWJj'),/content/);
 assert.equal(attachmentBytes('data:application/pdf;base64,'+Buffer.from('%PDF-1.4').toString('base64')).ext,'pdf');
 const row=leaveRow(v,staff,user,[],new Date('2026-12-07T04:00:00Z'));
@@ -97,9 +105,9 @@ assert.equal(workingLeaveDays('2026-12-11','2026-12-24'),10);
 assert.equal(validateLeave(weekendSpan,staff,types,asOf).days,2);
 assert.equal(validateLeave({...weekendSpan,days:1},staff,types,asOf,ph).days,1);
 assert.throws(()=>validateLeave({...weekendSpan,days:4},staff,types,asOf),/match the selected dates/);
-for(const portion of ['Full Day','Half Day']){
-  assert.throws(()=>validateLeave({...body,start:'2026-12-12',end:'2026-12-12',portion,days:portion==='Half Day'?.5:1},staff,types,asOf),/at least one working day/);
-  assert.throws(()=>validateLeave({...body,start:'2026-12-14',end:'2026-12-14',portion,days:portion==='Half Day'?.5:1},staff,types,asOf,ph),/at least one working day/);
+for(const portion of ['Full Day','Half Day AM','Half Day PM']){
+  assert.throws(()=>validateLeave({...body,start:'2026-12-12',end:'2026-12-12',portion,days:portion==='Full Day'?1:.5},staff,types,asOf),/at least one working day/);
+  assert.throws(()=>validateLeave({...body,start:'2026-12-14',end:'2026-12-14',portion,days:portion==='Full Day'?1:.5},staff,types,asOf,ph),/at least one working day/);
 }
 assert.throws(()=>validateLeave({...body,start:'2026-12-12',end:'2026-12-13',days:0},staff,types,asOf),/at least one working day/);
 assert.equal(leaveRow(validateLeave(weekendSpan,staff,types,asOf),staff,user,[],asOf)[7],2);
@@ -155,7 +163,10 @@ for(const t of calendarTypes){
  assert.throws(()=>validateLeave({...req,days:2},member,calendarTypes,asOf,ph),/match the selected dates/);
  assert.equal(validateLeave({...req,start:'2026-12-12',end:'2026-12-13',days:2},member,calendarTypes,asOf,ph).days,2);
  assert.equal(validateLeave({...req,start:'2026-12-14',end:'2026-12-14',days:1},member,calendarTypes,asOf,ph).days,1);
- assert.equal(validateLeave({...req,start:'2026-12-13',end:'2026-12-13',portion:'Half Day',days:.5},member,calendarTypes,asOf,ph).days,.5);
+ for(const portion of ['Half Day AM','Half Day PM']){
+  assert.equal(validateLeave({...req,start:'2026-12-13',end:'2026-12-13',portion,days:.5},member,calendarTypes,asOf,ph).days,.5);
+  assert.equal(validateLeave({...req,portion,days:3.5},member,calendarTypes,asOf,ph).days,3.5);
+ }
  assert.equal(countLeaveDays(t.name,'2026-12-31','2027-01-04',crossYearDims),5);
  assert.equal(ui.countLeaveDays(t.name,'2026-12-31','2027-01-04',excluded),5);
  const {checkBalance}=require('../src/entitlement');
@@ -171,3 +182,16 @@ for(const type of ['Annual Leave 年假','Sick Leave 病假','Compassionate Leav
 assert(a.includes("const span=valid?countLeaveDays(type,a,b,leaveFormData?.nonWorkingDates||[]):0;"));
 assert(/function updateLeaveDocument\(\)\{[\s\S]*?updateLeaveDays\(\);\s*\}/.test(a));
 console.log('Calendar leave: three types, weekend and PH inclusive, stored Day, balance enforcement, client parity PASS');
+
+for(const portion of ['Half Day AM','Half Day PM']){
+  assert.equal(validateLeave({...weekendSpan,portion,days:1.5},staff,types,asOf).days,1.5);
+  assert.equal(validateLeave({...weekendSpan,portion,days:.5},staff,types,asOf,ph).days,.5);
+  assert.equal(ui.leaveDaysForPortion(2,portion),1.5);
+  assert.equal(ui.leaveDaysForPortion(1,portion),.5);
+  assert.equal(ui.leaveDaysForPortion(0,portion),0);
+}
+assert.equal(ui.leaveDaysForPortion(2,'Full Day'),2);
+assert.equal(ui.leaveDaysForPortion(2,''),0);
+assert(h.includes('<option>Full Day</option><option>Half Day AM</option><option>Half Day PM</option>'));
+assert(a.includes("$('#leavePortion').onchange=updateLeaveDays;"));
+console.log('AM/PM leave: compulsory selection, saved existing column, multi-day, PH/weekend, calendar and frontend calculation PASS');

@@ -58,11 +58,10 @@ function validateLeave(body,staff,types,now=new Date(),dateDimRows=[]){
   if(join&&start<join)throw Error('Leave cannot start before your Join Date.');
   const span=countLeaveDays(type.name,start,end,dateDimRows);
   const portion=body.portion;
-  if(!['Full Day','Half Day'].includes(portion))throw Error('Select Full or Half Day.');
+  if(!['Full Day','Half Day AM','Half Day PM'].includes(portion))throw Error('Select Full Day, Half Day AM or Half Day PM.');
   const level=leaveLevel(start,now,dateDimRows);
-  if(portion==='Half Day'&&start!==end)throw Error('Half Day must be 0.5 day on one date.');
   if(span<=0)throw Error('Leave must include at least one working day. Rest days and company public holidays cannot be taken as leave.');
-  const days=portion==='Half Day'?0.5:span;
+  const days=span-(portion==='Full Day'?0:0.5);
   if(body.days!==days)throw Error('Leave Days must match the selected dates and Full/Half Day.');
   const reason=str(body.reason);
   if(!reason||reason.length>2000)throw Error('Leave Reason is required (maximum 2000 characters).');
