@@ -139,7 +139,7 @@ assert.throws(()=>validateLeave({...body,start:'2026-12-31',end:'2027-01-04',day
 assert(s.includes("if(req.method==='GET'&&url.pathname==='/api/leave/calendar')"));
 assert(/if\(req\.method==='GET'&&url\.pathname==='\/api\/leave\/form'\)\{\s*const dims=rowsToObjects\(await sheets\.get\('DateDim!A:D'\)\);/.test(s),'Leave form must read live full DateDim, independent of CRLF/LF');
 assert(a.includes("api('/api/leave/calendar',{cache:'no-store'})"));
-assert(a.includes("$('#leaveEnd').onchange=()=>{warnLeaveDateOrder();refreshLeaveCalendar()};"));
+assert(a.includes("$('#leaveEnd').onchange=refreshLeaveCalendar;"));
 assert(a.includes('!leaveCalendarLoading&&!leaveCalendarError'));
 assert(require('../src/preview')&&fs.readFileSync('src/preview.js','utf8').includes("'/api/leave/calendar'"));
 console.log('Live calendar: actual DateDim New Year 2027 format, cross-year PH excluded, fresh form and date-change refresh guards PASS');
@@ -209,7 +209,7 @@ const dateUI=vm.createContext({$:dateNode,todayMY:()=> '2026-12-08',leaveFormDat
 vm.runInContext(a.slice(a.indexOf('function countLeaveWorkingDays('),a.indexOf('async function refreshLeaveCalendar(){')),dateUI);
 dateNode('#leaveStart').value='2026-12-08';dateNode('#leaveEnd').value='2026-12-07';dateNode('#leaveType').value='Annual Leave';dateNode('#leavePortion').value='Half Day AM';
 dateUI.updateLeaveDays();
-assert.equal(dateNode('#leaveEnd').min,'2026-12-08');assert.equal(dateNode('#leaveDays').value,'');assert.equal(dateNode('#leaveDayHint').textContent,'End Date must be on or after Start Date.');
+assert.equal(dateNode('#leaveEnd').min,'2026-12-08');assert.equal(dateNode('#leaveDays').value,'');assert.equal(dateNode('#leaveEndDateHint').textContent,'End Date must be on or after Start Date.');
 dateNode('#leaveEnd').value='2026-12-08';dateUI.updateLeaveDays();assert.equal(dateNode('#leaveDays').value,.5);
 dateNode('#leaveEnd').value='2026-12-09';dateUI.updateLeaveDays();assert.equal(dateNode('#leaveDays').value,1.5);
 assert(a.includes("if(!start||!end||end<start){"));
@@ -217,31 +217,30 @@ console.log('Leave date order: equal/greater allowed, reverse rejected, frontend
 
 const dateWarnings=[];
 dateUI.toast=(message,type)=>dateWarnings.push({message,type});
-const dateEvents=new Map();
-dateUI.refreshLeaveCalendar=()=>{dateEvents.set('refresh',(dateEvents.get('refresh')||0)+1);dateUI.updateLeaveDays()};
+dateUI.refreshLeaveCalendar=()=>dateUI.updateLeaveDays();
 const dateHandlers=a.split(/\r?\n/).filter(l=>/^\$\('#leave(?:Start|End)'\)\.on(?:change|input|blur)=/.test(l)).join('\n');
 vm.runInContext(dateHandlers,dateUI);
 for(const portion of ['Full Day','Half Day AM','Half Day PM']){
  dateNode('#leavePortion').value=portion;
  dateNode('#leaveStart').value='2026-12-14';dateNode('#leaveEnd').value='2026-12-05';
- const before=dateWarnings.length;
- dateNode('#leaveEnd').onchange();
+ dateNode('#leaveEnd').oninput();
  assert.equal(dateNode('#leaveEnd').value,'2026-12-05');
  assert.equal(dateNode('#leaveStart').value,'2026-12-14');
  assert.equal(dateNode('#leaveDays').value,'');
- assert.equal(dateWarnings.length,before+1);
- assert.deepEqual(dateWarnings.at(-1),{message:'End Date must be on or after Start Date.',type:'error'});
- dateNode('#leaveEnd').onblur();
- assert.equal(dateWarnings.length,before+1);
- dateNode('#leaveEnd').value='2026-12-14';dateNode('#leaveEnd').onchange();
+ assert.equal(dateNode('#leaveEndDateHint').textContent,'End Date must be on or after Start Date.');
+ dateNode('#leaveEnd').onchange();dateNode('#leaveEnd').onblur();
+ assert.equal(dateWarnings.length,0);
+ dateNode('#leaveEnd').value='2026-12-14';dateNode('#leaveEnd').oninput();
+ assert.equal(dateNode('#leaveEndDateHint').textContent,'');
  assert.equal(dateNode('#leaveDays').value,portion==='Full Day'?1:.5);
  dateNode('#leaveEnd').value='2026-12-15';dateNode('#leaveEnd').onchange();
  assert.equal(dateNode('#leaveDays').value,portion==='Full Day'?2:1.5);
- assert.equal(dateWarnings.length,before+1);
 }
 dateNode('#leaveStart').value='2026-12-16';dateNode('#leaveStart').onchange();
 assert.equal(dateNode('#leaveEnd').value,'2026-12-15');
-assert.equal(dateWarnings.length,4);
+assert.equal(dateNode('#leaveEndDateHint').textContent,'End Date must be on or after Start Date.');
 dateNode('#leaveEnd').value='';dateNode('#leaveEnd').onchange();
-assert.equal(dateNode('#leaveEnd').value,'');assert.equal(dateWarnings.length,4);
-console.log('Date picker: reverse date warning without auto-correction, no duplicate blur warning, valid range preserved PASS');
+assert.equal(dateNode('#leaveEnd').value,'');assert.equal(dateNode('#leaveEndDateHint').textContent,'');assert.equal(dateWarnings.length,0);
+assert(h.includes('aria-describedby="leaveEndDateHint"'));
+assert(fs.readFileSync('public/styles.css','utf8').includes('#leaveView .leave-date-error{color:#b42318}'));
+console.log('Date picker: inline red warning, no pop-up or automatic date changes, valid range preserved PASS');

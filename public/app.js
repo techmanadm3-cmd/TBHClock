@@ -1363,19 +1363,6 @@ function calculateLeaveLevel(a,todayDate,nonWorkingDates=[]){
   }
   return Number.isFinite(start)?(working<3?'Emergency':'Normal'):'';
 }
-// Warn about committed invalid dates without changing either date.
-let lastLeaveDateWarning='';
-function warnLeaveDateOrder(){
-  const start=$('#leaveStart').value,end=$('#leaveEnd').value;
-  const invalid=!!start&&!!end&&end<start;
-  if(!invalid){lastLeaveDateWarning='';return false}
-  const key=start+'|'+end;
-  if(lastLeaveDateWarning!==key){
-    lastLeaveDateWarning=key;
-    toast('End Date must be on or after Start Date.','error');
-  }
-  return true;
-}
 function updateLeaveDays(){
   const a=$('#leaveStart').value;
   $('#leaveLevel').value=calculateLeaveLevel(a,todayMY(),leaveFormData?.nonWorkingDates||[]);
@@ -1384,12 +1371,13 @@ function updateLeaveDays(){
   const b=$('#leaveEnd').value;
   $('#leaveEnd').min=a;
   const invalidRange=!!a&&!!b&&b<a;
+  $('#leaveEndDateHint').textContent=invalidRange?'End Date must be on or after Start Date.':'';
   const valid=!!a&&!!b&&b>=a;
   const type=$('#leaveType').value,calendarDays=isCalendarLeave(type);
   const span=valid?countLeaveDays(type,a,b,leaveFormData?.nonWorkingDates||[]):0;
   $('#leaveDays').max=span>0?span:'';
   $('#leaveDays').value=valid?leaveDaysForPortion(span,portion):'';
-  $('#leaveDayHint').textContent=invalidRange?'End Date must be on or after Start Date.':leaveCalendarLoading?'Checking company public holidays...':leaveCalendarError|| (calendarDays?'Automatically calculated: calendar days, including weekends and company public holidays.':valid&&span===0?'No working days in the selected dates. Leave cannot be applied.':'Automatically calculated: Monday–Friday only, excluding company public holidays.');
+  $('#leaveDayHint').textContent=invalidRange?'':leaveCalendarLoading?'Checking company public holidays...':leaveCalendarError|| (calendarDays?'Automatically calculated: calendar days, including weekends and company public holidays.':valid&&span===0?'No working days in the selected dates. Leave cannot be applied.':'Automatically calculated: Monday–Friday only, excluding company public holidays.');
   if(leaveCalendarLoading||leaveCalendarError){$('#leaveDays').value='';$('#leaveLevel').value=''}
   refreshLeaveBalance();
 }
@@ -1423,7 +1411,7 @@ async function loadLeaveForm(){
   leaveFormData=null;leaveBalanceData=null;leaveBalanceLoading=false;leaveBalanceError='';++leaveBalanceSeq;
   ++leaveCalendarSeq;leaveCalendarLoading=false;leaveCalendarError='';
   $('#leaveForm').reset();
-  lastLeaveDateWarning='';
+  $('#leaveEndDateHint').textContent='';
   $('#leaveSave').disabled=true;
   $('#leaveMessage').textContent='Loading...';
   try{
@@ -1450,8 +1438,7 @@ async function submitLeave(e){
   if(leaveSaving||leaveCalendarLoading||leaveCalendarError||!leaveFormData||!currentUser?.canUseLeave||currentUser?.preview||leaveFormData.readOnly)return;
   const start=$('#leaveStart').value,end=$('#leaveEnd').value;
   if(!start||!end||end<start){
-    $('#leaveMessage').textContent='End Date must be on or after Start Date.';
-    warnLeaveDateOrder();updateLeaveDays();return;
+    updateLeaveDays();return;
   }
   leaveSaving=true;$('#leaveSave').disabled=true;$('#leaveCancel').disabled=true;
   $('#leaveMessage').textContent='Saving...';
@@ -2326,10 +2313,11 @@ $('#companyCalCancel').onclick=()=>{if(!companyCalSaving)$('#companyCalDialog').
 $('#hrAdd').onclick=()=>openHREdit();$('#hrRows').onclick=e=>{const b=e.target.closest('[data-hr-id]');if(b)openHREdit(b.dataset.hrId,b.dataset.hrType)};
 $('#hrEditStaff').onchange=()=>updateHREditTypes();$('#hrEditType').onchange=fillHREdit;$('#hrEditForm').onsubmit=saveHR;
 $('#hrEditCancel').onclick=()=>{if(!hrSaving)$('#hrEditDialog').close()};$('#hrEditDialog').addEventListener('cancel',e=>{if(hrSaving)e.preventDefault()});
-$('#leaveStart').onchange=()=>{warnLeaveDateOrder();refreshLeaveCalendar()};
-$('#leaveEnd').oninput=()=>{const start=$('#leaveStart').value,end=$('#leaveEnd').value;if(!start||!end||end<start)updateLeaveDays()};
-$('#leaveEnd').onchange=()=>{warnLeaveDateOrder();refreshLeaveCalendar()};
-$('#leaveEnd').onblur=()=>{if(warnLeaveDateOrder())updateLeaveDays()};
+$('#leaveStart').oninput=updateLeaveDays;
+$('#leaveStart').onchange=refreshLeaveCalendar;
+$('#leaveEnd').oninput=updateLeaveDays;
+$('#leaveEnd').onchange=refreshLeaveCalendar;
+$('#leaveEnd').onblur=updateLeaveDays;
 $('#leavePortion').onchange=updateLeaveDays;
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;
