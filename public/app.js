@@ -92,7 +92,7 @@ const GPS_MAX_ACCURACY_M=50;
 const GPS_TARGET_ACCURACY_M=GPS_MAX_ACCURACY_M;
 const GPS_CAPTURE_LIMIT_MS=30000;
 const GPS_REQUEST_TIMESTAMP_TOLERANCE_MS=3000;
-let clockLocationJob=null,clockLocationLastError=null,clockLocationLastAcceptedMs=0;
+let clockLocationJob=null,clockLocationLastError=null,clockLocationLastAcceptedMs=0,clockLocationPopupForm=null;
 function hasAcceptedGPS(location){return !!location&&typeof location.accuracy==='number'&&Number.isFinite(location.accuracy)&&location.accuracy>=0&&location.accuracy<=GPS_MAX_ACCURACY_M}
 function gpsAccuracyLabel(accuracy){return Number(accuracy.toFixed(1))+' m'}
 function positionToClockLocation(position,requestedAt=0,minExclusive=0){
@@ -279,6 +279,7 @@ function captureClockLocation({silent=false,force=false,restart=false,stage='For
       if(hasAcceptedGPS(sample))clockLocationLastAcceptedMs=Math.max(clockLocationLastAcceptedMs,Date.parse(sample.capturedAt));
       diagnostic.result=hasAcceptedGPS(sample)?'Accepted':'LOCATION_ACCURACY_LOW';
       renderClockLocation();renderGpsDiagnostic(diagnostic);
+      if(!hasAcceptedGPS(sample))maybeShowClockLocationRecovery({code:'LOCATION_ACCURACY_LOW'},{stage});
       return clockLocation;
     }catch(e){
       if(!current())return null;
@@ -288,7 +289,8 @@ function captureClockLocation({silent=false,force=false,restart=false,stage='For
       if(input)input.value='Location unavailable';
       if(meta)meta.textContent=locationErrorMessage(e);
       hideClockMap();setLocationPermissionHelp(true);renderGpsDiagnostic(diagnostic);
-      if(!silent)toast(locationErrorMessage(e),'error');
+      const shown=maybeShowClockLocationRecovery(e,{stage});
+      if(!silent&&!shown)toast(locationErrorMessage(e),'error');
       return null;
     }finally{
       if(clockLocationJob===job){clockLocationJob=null;if(retry)retry.disabled=clockSaveInFlight}
@@ -301,7 +303,7 @@ async function ensureFreshClockLocation(){
   const fresh=await captureClockLocation({silent:true,force:true,restart:true,stage:'Save'});
   if(!fresh||fresh!==clockLocation){
     const error=clockLocationLastError;
-    throw Object.assign(new Error(error?locationErrorMessage(error):'Location access is required to clock in/out. Please enable Location permission and retry.'),{code:error?.code});
+    throw Object.assign(new Error(error?locationErrorMessage(error):'Location access is required to clock in/out. Please enable Location permission and retry.'),{code:error?.code||'LOCATION_REQUIRED'});
   }
   if(!hasAcceptedGPS(fresh))throw Object.assign(new Error('GPS accuracy is too low for Clock. Enable Precise Location and retry (maximum 50 m).'),{code:'LOCATION_ACCURACY_LOW'});
   return fresh;
@@ -344,7 +346,7 @@ function syncNormalClockTime(){if(adjustment==='No'){const now=clockServerNow();
 function clearClockFormEvidence(){
   clearClockPhoto();
   cancelClockLocationCapture();
-  clockLocation=null;clockLocationLastError=null;clockLocationLastAcceptedMs=0;
+  clockLocation=null;clockLocationLastError=null;clockLocationLastAcceptedMs=0;clockLocationPopupForm=null;
   renderGpsDiagnostic(null);
   clockLocationNeedsRefresh=false;
   hideClockMap();
@@ -777,12 +779,87 @@ function clockSaveErrorMessage(error,submitted=false){
   if(status>=400)return 'Clock save was rejected (HTTP '+status+'). Please review your details or contact IT.';
   return 'Unable to save Clock. Please check your photo, location and clock details, then try again. Contact IT if the problem continues.';
 }
+function isClockLocationFailure(error){
+  return [1,2,3,'GPS_PERMISSION_CONFLICT','GPS_STALE_SAMPLE','GPS_CLOCK_MISMATCH','GPS_INVALID_SAMPLE','GPS_UNSUPPORTED','GPS_CANCELLED','LOCATION_ACCURACY_LOW','LOCATION_REQUIRED','LOCATION_CHANGED'].includes(error?.code);
+}
+function clockLocationRecoveryInfo(error,ua='',hint=''){
+  const android=/Android/i.test(ua)||/^Android$/i.test(hint);
+  const ios=/iPhone|iPad|iPod/i.test(ua)||/Macintosh/i.test(ua);
+  const browser=/SamsungBrowser/i.test(ua)?'Samsung Internet':/EdgA/i.test(ua)?'Edge':/Firefox/i.test(ua)?'Firefox':/Chrome/i.test(ua)?'Chrome':'your browser';
+  const code=error?.code;
+  const title=code===1||code==='GPS_PERMISSION_CONFLICT'?'Location Permission Required':code==='LOCATION_ACCURACY_LOW'?'Location Accuracy Too Low':code===3?'Location Request Timed Out':code==='GPS_STALE_SAMPLE'||code==='GPS_CLOCK_MISMATCH'?'Check Phone Date & Time':'Unable to Detect Location';
+  const steps=[];
+  if(code==='GPS_STALE_SAMPLE'||code==='GPS_CLOCK_MISMATCH')steps.push('Turn on automatic date, time and time zone in your phone Settings.');
+  if(android){
+    steps.push('Open phone Settings → Location and turn Location ON.');
+    steps.push('Settings → Apps → '+browser+' → Permissions → Location: allow while using the app and turn on Precise location.');
+    steps.push('In '+browser+', open tbhhr.techman.my. Tap the site information icon beside the address → Permissions → Location → Allow. Turn off Desktop site if enabled.');
+  }else if(ios){
+    steps.push('Settings → Privacy & Security → Location Services: turn it ON.');
+    steps.push('Allow location while using Safari Websites (or the browser you use), and turn Precise Location ON.');
+    steps.push('Open tbhhr.techman.my in Safari → Page Menu → Website Settings → Location → Allow.');
+  }else{
+    steps.push('Turn on Location Services and allow Precise Location for your browser in phone Settings.');
+    steps.push('Open tbhhr.techman.my directly in your mobile browser and allow Location in website permissions.');
+  }
+  if(code===2||code===3||code==='LOCATION_ACCURACY_LOW'||code==='GPS_INVALID_SAMPLE')steps.push('If location is already allowed, move near a window or outdoors. On Android, enable Google Location Accuracy if available.');
+  steps.push('Return to Clock and tap Retry Location / Allow Permission.');
+  return {title,steps,android,ios};
+}
+function configureClockLocationRecovery(error){
+  const section=$('#clockLocationRecovery'),link=$('#clockOpenLocationSettings'),ok=$('#clockErrorOk');
+  const enabled=isClockLocationFailure(error);
+  section.classList.toggle('hidden',!enabled);
+  link.classList.add('hidden');
+  link.removeAttribute('href');
+  ok.textContent=enabled?'Close':'OK';
+  if(!enabled){$('#clockErrorTitle').textContent='Unable to Save Clock';return}
+  const info=clockLocationRecoveryInfo(error,String(navigator.userAgent||''),String(navigator.userAgentData?.platform||''));
+  $('#clockErrorTitle').textContent=info.title;
+  const list=$('#clockLocationRecoverySteps');
+  list.replaceChildren(...info.steps.map(step=>{const li=document.createElement('li');li.textContent=step;return li}));
+  const note=$('#clockLocationSettingsNote');
+  if(info.android){
+    // Browser security may block system Settings activities. This is an
+    // optional, user-initiated attempt, not a guarantee that Settings opens.
+    // The same-document fallback and steps remain available.
+    const fallback=window.location.href.split('#')[0]+'#clockLocationBox';
+    link.href='intent:#Intent;action=android.settings.LOCATION_SOURCE_SETTINGS;category=android.intent.category.BROWSABLE;S.browser_fallback_url='+encodeURIComponent(fallback)+';end';
+    link.classList.remove('hidden');
+    note.textContent='The shortcut may open phone Location settings on supported Android browsers. If it does not open, follow the steps above. Browser and website permissions must also be allowed.';
+  }else{
+    note.textContent='Your browser cannot reliably open system Settings directly. Open Settings manually using the steps above.';
+  }
+}
+function maybeShowClockLocationRecovery(error,{stage='Form',manual=false}={}){
+  if(!isClockLocationFailure(error)||isDesktopClockBlocked()||document.hidden||$('#clockView').classList.contains('hidden')||$('#clockSuccessDialog').open||clockSaveInFlight||stage==='Save')return false;
+  const dialog=$('#clockErrorDialog');
+  if(dialog.open)return false;
+  if(!manual&&stage!=='Retry'&&clockLocationPopupForm===clockForm)return false;
+  clockLocationPopupForm=clockForm;
+  configureClockLocationRecovery(error);
+  $('#clockErrorMessage').textContent=error?.code==='LOCATION_REQUIRED'?'A current location is required before you can clock.':locationErrorMessage(error);
+  try{dialog.showModal();$('#clockRetryLocationDialog').focus();return true}catch{
+    $('#locationPermissionHelp').classList.remove('hidden');
+    return false;
+  }
+}
+function retryClockLocationFromDialog(){
+  if(clockSaveInFlight||isDesktopClockBlocked())return;
+  clearClockSaveError();
+  clockLocationNeedsRefresh=false;
+  // Retrying is a real user gesture, so the browser can prompt when allowed.
+  // A form that expired in Settings must issue a new token and clear its photo.
+  if(!clockFormActive()){void refreshClockForm();return}
+  void captureClockLocation({silent:false,force:true,restart:true,stage:'Retry'});
+}
 function clearClockSaveError(){
   const inline=$('#clockSaveError');
   inline.textContent='';
   inline.classList.add('hidden');
   const dialog=$('#clockErrorDialog');
   if(dialog.open)dialog.close();
+  configureClockLocationRecovery(null);
 }
 function showClockSaveError(error,submitted=false){
   const message=clockSaveErrorMessage(error,submitted);
@@ -790,9 +867,14 @@ function showClockSaveError(error,submitted=false){
   inline.textContent=message;
   inline.classList.remove('hidden');
   $('#clockErrorMessage').textContent=message;
+  // Only known GPS failures get recovery actions; uncertain saves retain
+  // the existing attendance-history warning and never offer automatic resubmit.
+  const recovery=isClockLocationFailure(error)&&!submitted;
+  configureClockLocationRecovery(recovery?error:null);
+  if(recovery)clockLocationPopupForm=clockForm;
   const dialog=$('#clockErrorDialog');
   // Persistent inline text also works when a browser cannot display a native dialog.
-  try{if(!dialog.open)dialog.showModal();$('#clockErrorOk').focus()}catch{}
+  try{if(!dialog.open)dialog.showModal();$(recovery?'#clockRetryLocationDialog':'#clockErrorOk').focus()}catch{if(recovery)$('#locationPermissionHelp').classList.remove('hidden')}
 }
 function showClockSuccess(result,payload){
   const type=result.type||payload.type;
@@ -843,7 +925,7 @@ async function saveClock(){
     if(selectedType!==intendedType||adjustment!==intendedMode)throw new Error('Clock Type or Adjustment changed. Please review and save again.');
     if(await clockLocationPermissionDenied()){invalidateClockLocation();throw Object.assign(new Error(locationErrorMessage({code:'GPS_PERMISSION_CONFLICT'})),{code:'GPS_PERMISSION_CONFLICT'});}
     if(requireClockForm()!==form)throw Object.assign(new Error('Clock Form changed. Please retake your photo and location.'),{code:'CLOCK_FORM_EXPIRED'});
-    if(verifiedLocation!==clockLocation||!hasAcceptedGPS(verifiedLocation))throw new Error('Location changed. Please retry Save.');
+    if(verifiedLocation!==clockLocation||!hasAcceptedGPS(verifiedLocation))throw Object.assign(new Error('Location changed. Please retry Save.'),{code:'LOCATION_CHANGED'});
     syncNormalClockTime();
     const payload={staffCode,type:intendedType,date:$('#clockDate').value,time:$('#clockTime').value,adjustment,remarks:$('#clockRemarks').value.trim(),captureSource:'camera',image:capturedClockImage,location:verifiedLocation,formToken:form.token};
     submitted=true;
@@ -2211,6 +2293,7 @@ $('#clockTime').onchange=()=>{if(adjustment==='Yes')loadClockContext({preserveSe
 $('#saveClockBtn').onclick=saveClock;
 $('#refreshClockFormBtn').onclick=refreshClockForm;
 $('#clockErrorOk').onclick=()=>{$('#clockErrorDialog').close();resumeClockLocation()};
+$('#clockRetryLocationDialog').onclick=retryClockLocationFromDialog;
 $('#clockSuccessOk').onclick=confirmClockSuccess;
 $('#clockSuccessDialog').addEventListener('cancel',e=>e.preventDefault());
 $('#cancelClockBtn').onclick=cancelClock;
@@ -2222,9 +2305,11 @@ $('#clockMapZoomIn').onclick=()=>zoomClockMap(-1);
 $('#clockMapZoomOut').onclick=()=>zoomClockMap(1);
 $('#retryLocationBtn').onclick=()=>{if(!clockSaveInFlight)captureClockLocation({silent:false,force:true,restart:true,stage:'Retry'})};
 $('#locationPermissionHelpBtn').onclick=()=>{
-  const help=$('#locationPermissionHelp');
-  const open=help.classList.toggle('hidden');
-  $('#locationPermissionHelpBtn').textContent=open?'How to Enable Location':'Hide Location Help';
+  const error=clockLocationLastError||{code:clockLocation&&!hasAcceptedGPS(clockLocation)?'LOCATION_ACCURACY_LOW':'LOCATION_REQUIRED'};
+  if(!maybeShowClockLocationRecovery(error,{manual:true})){
+    const help=$('#locationPermissionHelp');
+    help.classList.remove('hidden');
+  }
 };
 $('#dateInput').onchange=()=>loadReport($('#dateInput').value);
 $('#detailRefreshBtn').onclick=()=>loadReport($('#detailDateInput').value);

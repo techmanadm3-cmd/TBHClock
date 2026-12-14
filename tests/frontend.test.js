@@ -133,7 +133,7 @@ assert(html.includes('id="locationPermissionHelp"'), 'Location permission instru
 assert(html.includes('iPhone / Safari'), 'iPhone Safari location instructions missing');
 assert(html.includes('Android / Chrome'), 'Android Chrome location instructions missing');
 assert(app.includes("setLocationPermissionHelp(true);renderGpsDiagnostic(diagnostic)"), 'Location help and diagnostics must appear for GPS failures');
-assert(app.includes("'Hide Location Help'"), 'Location help toggle state missing');
+assert(app.includes('maybeShowClockLocationRecovery(error,{manual:true})'), 'Location Help must reopen recovery dialog');
 assert(app.includes('setLocationPermissionHelp(false)'), 'Successful GPS must hide permission help');
 
 assert(app.includes("const reportTableState={"), 'Report table filter/sort state missing');
@@ -453,3 +453,6 @@ assert(html.includes('id="gpsDiagnosticText"')&&app.includes('GPS_STALE_SAMPLE')
 
 assert(app.includes('navigator.userAgentData?.platform')&&server.includes("req.headers['sec-ch-ua-platform']"),'Native Android platform hint must be checked in both layers');
 assert(app.includes('GPS_PERMISSION_CONFLICT')&&app.includes('GPS_CLOCK_MISMATCH')&&app.includes("stage:'Resume'"),'R3 diagnostic and resume guards required');
+
+assert(html.includes('id="clockLocationRecovery"')&&html.includes('id="clockOpenLocationSettings"')&&html.includes('id="clockRetryLocationDialog"'),'GPS recovery controls missing');
+assert(app.includes('android.settings.LOCATION_SOURCE_SETTINGS')&&app.includes('S.browser_fallback_url=')&&app.includes('if(!clockFormActive()){void refreshClockForm();return}'),'Settings attempt and expired form recovery required');

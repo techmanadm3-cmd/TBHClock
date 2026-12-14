@@ -3,10 +3,10 @@ const fs=require('fs'),vm=require('vm');
 const app=fs.readFileSync('public/app.js','utf8'),html=fs.readFileSync('public/index.html','utf8');
 const els=new Map();
 function $(id){
-  if(!els.has(id)){const classes=new Set(['hidden']);els.set(id,{textContent:'',open:false,classList:{add:x=>classes.add(x),remove:x=>classes.delete(x),contains:x=>classes.has(x)},showModal(){this.open=true},close(){this.open=false},focus(){this.focused=true}})}
+  if(!els.has(id)){const classes=new Set(['hidden']);els.set(id,{textContent:'',open:false,classList:{add:x=>classes.add(x),remove:x=>classes.delete(x),contains:x=>classes.has(x),toggle(x,v){if(v)classes.add(x);else classes.delete(x);return v}},removeAttribute(k){delete this[k]},replaceChildren(...children){this.children=children},showModal(){this.open=true},close(){this.open=false},focus(){this.focused=true}})}
   return els.get(id);
 }
-const ctx=vm.createContext({$});
+const ctx=vm.createContext({$,navigator:{userAgent:'Mozilla/5.0 (Linux; Android 15) Chrome Mobile'},window:{location:{href:'https://tbhhr.techman.my/'}},document:{createElement:()=>({textContent:''})},clockForm:{},clockLocationPopupForm:null});
 vm.runInContext(app.slice(app.indexOf('function locationErrorMessage('),app.indexOf('function clockLocationPermissionState('))+app.slice(app.indexOf('function clockSaveErrorMessage('),app.indexOf('function showClockSuccess(')),ctx);
 function message(error,submitted=false){ctx.error=error;ctx.submitted=submitted;return vm.runInContext('clockSaveErrorMessage(error,submitted)',ctx)}
 assert.match(message(undefined),/Unable to save Clock/);
@@ -41,6 +41,15 @@ assert.ok($('#clockSaveError').classList.contains('hidden'));
 $('#clockErrorDialog').showModal=()=>{throw Error('Unsupported dialog')};
 vm.runInContext('showClockSaveError(error)',ctx);
 assert.ok(!$('#clockSaveError').classList.contains('hidden'));
+vm.runInContext('configureClockLocationRecovery({code:1})',ctx);
+assert.equal($('#clockErrorTitle').textContent,'Location Permission Required');
+assert.match($('#clockOpenLocationSettings').href,/android\.settings\.LOCATION_SOURCE_SETTINGS/);
+assert.ok(!$('#clockOpenLocationSettings').classList.contains('hidden'));
+assert.ok($('#clockLocationRecoverySteps').children.some(x=>x.textContent.includes('Precise location')));
+ctx.navigator.userAgent='Mozilla/5.0 (iPhone) Safari';vm.runInContext('configureClockLocationRecovery({code:3})',ctx);
+assert.ok($('#clockOpenLocationSettings').classList.contains('hidden'));
+assert.ok($('#clockLocationRecoverySteps').children.some(x=>x.textContent.includes('Safari')));
+vm.runInContext('configureClockLocationRecovery(null)',ctx);assert.ok($('#clockLocationRecovery').classList.contains('hidden'));
 assert.ok(html.includes('id="clockErrorDialog"')&&html.includes('aria-describedby="clockErrorMessage"')&&html.includes('id="clockSaveError"'));
 assert.ok(app.includes('showClockSaveError(e,submitted)')&&app.includes("j?.ok!==true||!j.key||!j.time"));
 console.log('Clock save error: nonempty messages, safe HTTP handling, uncertain save, persistent dialog and inline fallback PASS');
