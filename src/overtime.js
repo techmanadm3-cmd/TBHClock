@@ -66,16 +66,23 @@ function actualMinutes(record,target,attendance){
   if(attendance.dayType==='PH'||attendance.holiday||row.scheduleSource==='Unassigned')return null;
   return Number.isFinite(row.actualOTMinutes)?row.actualOTMinutes:null;
 }
-function makeItems({raw,imageRaw,staff,user,clockRows=[],dateDimRows=[],scheduleAssignments=[],scheduleRules=[]}){
+function makeItems({raw,imageRaw,staff,user,clockRows=[],dateDimRows=[],scheduleAssignments=[],scheduleRules=[],month='',pendingOnly=false}){
   const actor=activeLeaveStaff(user,staff);if(!actor)fail(403,'Active staff account required.');
   const imageRows=uniqueRows(parse(imageRaw,IMAGE_HEADERS)),records=uniqueRows(parse(raw,OT_HEADERS));
-  const visible=records.flatMap(({record})=>{const target=owner(record,staff);return canView(actor,target)?[{record,target}]:[]});
+  const imageIndex=new Map();for(const x of imageRows){const id=str(x.record['Ref Key']);if(!imageIndex.has(id))imageIndex.set(id,[]);imageIndex.get(id).push(x);}
+  const visible=records.flatMap(({record})=>{
+    const target=owner(record,staff);if(!canView(actor,target))return [];
+    const images=imagesFor(record,imageIndex.get(str(record.Key))||[]);
+    if(month&&!normalizeDate(record.Date).startsWith(arguments[0].month))return [];
+    if(pendingOnly&&(!canApprove(actor,target)||!pendingStage(record,images)))return [];
+    return [{record,target,images}];
+  });
   const byDate=new Map();
   for(const {record,target} of visible){const date=normalizeDate(record.Date);if(!date)continue;if(!byDate.has(date))byDate.set(date,new Map());byDate.get(date).set(str(target.Key),target)}
   const attendance=new Map();
   for(const [date,targets] of byDate)attendance.set(date,buildDailyAttendance({dateYmd:date,staffRows:[...targets.values()],clockRows,dateDimRows,scheduleAssignments,scheduleRules}));
-  return visible.map(({record,target})=>{
-    const id=str(record.Key),date=normalizeDate(record.Date)||str(record.Date),images=imagesFor(record,imageRows);
+  return visible.map(({record,target,images})=>{
+    const id=str(record.Key),date=normalizeDate(record.Date)||str(record.Date);
     const stage=pendingStage(record,images),own=str(actor.Key)===str(target.Key),before=approval(record.Approval),after=approval(record['After Approval']);
     return {id,date,staffCode:str(target.Key),name:str(target['Staff Name']),department:str(target.Department1),minutes:duration(record['Estimated Hours of OT']),actualMinutes:actualMinutes(record,target,attendance.get(date)),purpose:str(record['OT Purpose']),remarks:str(record.Remarks),before,after,status:status(record,images),beforeBy:str(record['Approved By']),afterBy:str(record['After Approved By']),beforeReason:str(record['Before Reason']),afterReason:str(record['After Reason']),images:images.map(({path,...x})=>x),stage:canApprove(actor,target)?stage:'',uploadBefore:own&&before==='Pending'&&after==='Pending'&&!user.preview,uploadAfter:own&&before==='Approve'&&after==='Pending'&&!user.preview,readOnly:!!user.preview};
   }).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
