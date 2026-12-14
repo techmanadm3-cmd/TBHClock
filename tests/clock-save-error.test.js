@@ -21,6 +21,8 @@ assert.match(message({code:3}),/timed out/);
 assert.match(message({code:'GPS_STALE_SAMPLE'}),/automatic date and time/);
 assert.match(message({code:'GPS_UNSUPPORTED'}),/Chrome\/Safari|Chrome or Safari/);
 assert.match(message({code:'GPS_CANCELLED'}),/interrupted/);
+assert.match(message({code:'GPS_CLOCK_MISMATCH'}),/automatic date and time/);
+assert.match(message({code:'GPS_PERMISSION_CONFLICT'}),/conflicting location permission/);
 assert.match(message({status:409,message:'You have already recorded In'}),/already recorded/);
 assert.match(message({status:503,message:'Activity audit is unavailable. Please contact IT.'},true),/Activity audit is unavailable/);
 assert.match(message({status:500,message:'internal database details'},true),/Check your attendance history/);

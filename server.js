@@ -40,7 +40,9 @@ function isDesktopClockRequest(req) {
   const ua = String(req.headers['user-agent'] || '');
   const mobileUa = /(Android|iPhone|iPad|iPod|Mobile)/i.test(ua);
   const desktopUa = /(Windows NT|Macintosh|X11|CrOS)/i.test(ua);
-  return desktopUa && !mobileUa;
+  const platform=String(req.headers['sec-ch-ua-platform']||'').trim().replace(/^"|"$/g,'');
+  const androidHint=/^Android$/i.test(platform)&&!/(Windows NT|Macintosh|CrOS)/i.test(ua);
+  return desktopUa && !mobileUa && !androidHint;
 }
 async function withClockSaveLock(key, fn) {
   const previous = clockSaveLocks.get(key) || Promise.resolve();

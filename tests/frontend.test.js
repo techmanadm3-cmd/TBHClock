@@ -126,7 +126,7 @@ assert(app.includes('locationErrorMessage(error)'), 'Readable GPS failure state 
 assert(app.includes("Location received · Checking for a better GPS sample..."), 'GPS improvement status missing');
 assert(app.includes("Location accepted (maximum 50 m)"), 'GPS status must show accepted location');
 assert(app.includes("accuracy is too low for Clock"), 'Save must reject coarse GPS');
-assert(app.includes("const fresh=await captureClockLocation({silent:true,force:true,restart:true})"), 'Every save must request uncached GPS');
+assert(app.includes("const fresh=await captureClockLocation({silent:true,force:true,restart:true,stage:'Save'})"), 'Every save must request uncached GPS');
 assert(app.includes("if(!hasAcceptedGPS(fresh))"), 'Save must reject low accuracy before POST');
 assert(html.includes('id="locationPermissionHelpBtn"'), 'How to Enable Location button missing');
 assert(html.includes('id="locationPermissionHelp"'), 'Location permission instructions missing');
@@ -419,7 +419,7 @@ assert(css.includes('pointer-events:none;user-select:none;margin:0'),'Map must p
 assert(app.includes('function zoomClockMap(direction)')&&app.includes('mapEmbedUrl(clockLocation.latitude,clockLocation.longitude)'),'Zoom must preserve the actual GPS center');
 console.log('Fixed GPS map center and zoom controls PASS');
 
-assert(app.includes('timestamp<requestedAt-1000')&&!app.includes('position.timestamp||Date.now()'),'GPS samples need actual fresh device timestamps');
+assert(app.includes('timestamp<requestedAt-GPS_REQUEST_TIMESTAMP_TOLERANCE_MS')&&app.includes('timestamp<=minExclusive')&&!app.includes('position.timestamp||Date.now()'),'GPS samples need actual fresh device timestamps and cannot reuse prior Save evidence');
 assert(app.includes('clockLocationPermissionDenied()'),'Explicit denied permission must block GPS');
 assert(app.includes('if(document.hidden)suspendClockLocation();else resumeClockLocation()'),'GPS must invalidate on background and refresh on return');
 assert(server.includes('nowMs - capturedMs > 2*60*1000'),'API must reject stale location within a shorter freshness window');
@@ -450,3 +450,6 @@ assert(app.includes('GPS_CAPTURE_LIMIT_MS=30000')&&app.includes('navigator.geolo
 assert(app.includes('previous.controller.abort()')&&app.includes('if(clockLocationJob&&!restart)return clockLocationJob.promise'),'GPS requests must be coordinated and cancellable');
 assert(!app.includes('await locationPromise'),'Camera must not wait for GPS');
 assert(html.includes('id="gpsDiagnosticText"')&&app.includes('GPS_STALE_SAMPLE'),'GPS diagnostics and distinct errors required');
+
+assert(app.includes('navigator.userAgentData?.platform')&&server.includes("req.headers['sec-ch-ua-platform']"),'Native Android platform hint must be checked in both layers');
+assert(app.includes('GPS_PERMISSION_CONFLICT')&&app.includes('GPS_CLOCK_MISMATCH')&&app.includes("stage:'Resume'"),'R3 diagnostic and resume guards required');

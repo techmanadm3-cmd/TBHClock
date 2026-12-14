@@ -30,7 +30,7 @@ function harness({permission='granted',single=true}={}){
   const ctx=vm.createContext({navigator:{permissions:{query:()=>permissionState==='hang'?new Promise(()=>{}):Promise.resolve({state:permissionState})},geolocation:geo},setTimeout(fn,ms){timers.set(++id,{fn,ms});return id},clearTimeout(id){timers.delete(id)}});
   vm.runInContext(section(app,'const GPS_MAX_ACCURACY_M=50;','function gpsDiagnosticStart('),ctx);
   const fire=ms=>{const found=[...timers.entries()].find(([,v])=>v.ms===ms);assert.ok(found,'timer '+ms);timers.delete(found[0]);found[1].fn()};
-  const run=(signal)=>{ctx.signal=signal;return vm.runInContext('collectAccuratePosition({signal})',ctx)};
+  const run=(signal,opts={})=>{ctx.signal=signal;ctx.opts=opts;return vm.runInContext('collectAccuratePosition({signal,...opts})',ctx)};
   return {ctx,run,fire,timers,cleared,get primary(){return primary},get watch(){return watch},get watchStarts(){return watchStarts},set permission(x){permissionState=x}};
 }
 (async()=>{
@@ -41,7 +41,7 @@ function harness({permission='granted',single=true}={}){
    else await assert.rejects(p,/accuracy is too low/);
  }
  next=null;await assert.rejects(vm.runInContext('ensureFreshClockLocation()',front),/Location access/);
- assert.equal(calls.length,5);assert(calls.every(x=>x.force===true&&x.restart===true));
+ assert.equal(calls.length,5);assert(calls.every(x=>x.force===true&&x.restart===true&&x.stage==='Save'));
  let h=harness(),p=h.run();
  assert.equal(h.primary.opts.maximumAge,0);
  assert.equal(h.primary.opts.enableHighAccuracy,true);
@@ -51,8 +51,8 @@ function harness({permission='granted',single=true}={}){
  h.watch.ok(makeSample(5));assert.equal((await p).coords.accuracy,5);assert.equal(h.cleared.length,1);
  h=harness();p=h.run();
  h.fire(8000);assert.equal(h.watchStarts,1);
- h.primary.ok(makeSample(2)); // late primary result must not complete fallback
- h.watch.ok(makeSample(7));assert.equal((await p).coords.accuracy,7);
+ h.primary.ok(makeSample(2)); // fresh late primary success still belongs to this request
+ assert.equal((await p).coords.accuracy,2);assert.equal(h.cleared.length,1);
  h=harness();p=h.run();h.primary.fail({code:2});h.watch.fail({code:2});h.fire(1000);assert.equal(h.watchStarts,2);
  h.watch.ok(makeSample(10));assert.equal((await p).coords.accuracy,10);
  h=harness();p=h.run();h.primary.ok(makeSample(85));h.watch.ok(makeSample(60));h.fire(30000);assert.equal((await p).coords.accuracy,60);
@@ -60,13 +60,38 @@ function harness({permission='granted',single=true}={}){
  h=harness();p=h.run();h.fire(8000);h.fire(30000);await assert.rejects(p,e=>e.code===3);assert.equal(h.cleared.length,1);
  h=harness();p=h.run();h.primary.fail({code:2});h.watch.fail({code:2});h.fire(1000);h.watch.fail({code:2});h.fire(30000);await assert.rejects(p,e=>e.code===2);
  h=harness();p=h.run();h.primary.fail({code:1});await assert.rejects(p,e=>e.code===1);
- h=harness({permission:'denied'});p=h.run();await assert.rejects(p,e=>e.code===1);
+ h=harness({permission:'denied'});p=h.run();await new Promise(setImmediate);h.fire(8000);h.fire(30000);await assert.rejects(p,e=>e.code===1);
  h=harness({permission:'hang'});p=h.run();h.fire(800);h.primary.ok(makeSample());assert.equal((await p).coords.accuracy,5);
  h=harness({single:false});p=h.run();h.watch.ok(makeSample());assert.equal((await p).coords.accuracy,5);
  h=harness();const controller=new AbortController();p=h.run(controller.signal);h.primary.fail({code:3});controller.abort();await assert.rejects(p,e=>e.code==='GPS_CANCELLED');assert.equal(h.cleared.length,1);h.watch.ok(makeSample());
+ h=harness();const prior=Date.now()-500;p=h.run(undefined,{minExclusive:prior});h.primary.ok(makeSample(5,prior));h.watch.ok(makeSample(5,Date.now()));assert.equal((await p).coords.accuracy,5);
+ h=harness();p=h.run(undefined,{formIssuedAt:Date.now()});h.primary.ok(makeSample(5,Date.now()-2500));h.watch.ok(makeSample(5));assert.equal((await p).coords.accuracy,5);
+ h=harness();p=h.run();h.primary.ok(makeSample(5,Date.now()-2000));assert.equal((await p).coords.accuracy,5);
  h=harness();h.ctx.sample=makeSample();h.ctx.now=Date.now();
  assert.equal(vm.runInContext('positionToClockLocation({...sample,timestamp:undefined},now)',h.ctx),null);
  assert.equal(vm.runInContext('positionToClockLocation({...sample,coords:{...sample.coords,latitude:null}},now)',h.ctx),null);
  assert.ok(vm.runInContext('positionToClockLocation(sample,now)',h.ctx));
  console.log('GPS: exact 50m, fresh Save, one-shot/watch fallback, retry, bounded permission, cancellation, stale data and no geofence PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+const deviceCases=[
+ ['Mozilla/5.0 (Linux; Android 15) Chrome Mobile','Android',false],
+ ['Mozilla/5.0 (X11; Linux x86_64) Chrome','Android',false],
+ ['Mozilla/5.0 (X11; Linux x86_64) Chrome','Linux',true],
+ ['Mozilla/5.0 (X11; Linux x86_64) Chrome','',true],
+ ['Mozilla/5.0 (Windows NT 10.0) Chrome','Android',true],
+ ['Mozilla/5.0 (Macintosh; Intel Mac OS X) Safari','',true],
+ ['Mozilla/5.0 (iPhone) Mobile Safari','',false],
+ ['Mozilla/5.0 (CrOS x86_64) Chrome','Chrome OS',true]
+];
+const clientDevice=vm.createContext({navigator:{}});
+vm.runInContext(section(app,'function clockDeviceClassification()','const CLOCK_MAP_PADS'),clientDevice);
+const serverDevice=vm.createContext({});
+vm.runInContext(section(server,'function isDesktopClockRequest(req)','async function withClockSaveLock('),serverDevice);
+for(const [ua,platform,blocked] of deviceCases){
+ clientDevice.navigator={userAgent:ua,userAgentData:platform?{platform}:undefined};
+ serverDevice.req={headers:{'user-agent':ua,'sec-ch-ua-platform':platform?JSON.stringify(platform):''}};
+ assert.equal(vm.runInContext('isDesktopClockDevice()',clientDevice),blocked);
+ assert.equal(vm.runInContext('isDesktopClockRequest(req)',serverDevice),blocked);
+}
+console.log('R3 device identification: Android hint parity and desktop restriction PASS');
