@@ -144,8 +144,8 @@ fi
 echo "DEPLOY_ACTIVITY_AUDIT=PASS"
 
 # Verify the candidate's OT storage using its own runtime credential before ingress.
-# Read-only metadata/token check; the operator separately certifies a test image round trip.
-if ! TBHCLOCK_HOST_PORT="$NEW_PORT" docker compose -f "$NEW_COMPOSE" -p "$NEW_PROJECT" --env-file "$SHARED/.env" exec -T hr-web node -e 'const {OTDrive}=require("./src/otDrive"); new OTDrive().ready().then(()=>console.log("OT_DRIVE_READY=PASS")).catch(()=>{console.error("OT_DRIVE_READY=FAIL");process.exitCode=1})'; then
+# Upload/read one uniquely named synthetic image, then trash only that test image.
+if ! TBHCLOCK_HOST_PORT="$NEW_PORT" docker compose -f "$NEW_COMPOSE" -p "$NEW_PROJECT" --env-file "$SHARED/.env" exec -T hr-web node ops/ot-drive-preflight.js; then
   echo "DEPLOY_OT_DRIVE=FAIL" >&2
   TBHCLOCK_HOST_PORT="$NEW_PORT" docker compose -f "$NEW_COMPOSE" -p "$NEW_PROJECT" --env-file "$SHARED/.env" down --timeout 10 --remove-orphans || true
   exit 88
