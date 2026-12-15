@@ -2201,7 +2201,7 @@ async function loadApprovals(){
   const seq=++approvalLoadSeq,identity=currentUser;
   const clock=!!identity?.canOpenApproval,leave=!!identity?.canOpenLeaveApproval,ot=!!identity?.canOpenOTApproval;
   const allowed=tab=>isOTApprovalTab(tab)?ot:tab==='leave'?leave:clock;
-  $('[data-approval-tab]').forEach(b=>b.classList.toggle('hidden',!allowed(b.dataset.approvalTab)));
+  $$('[data-approval-tab]').forEach(b=>b.classList.toggle('hidden',!allowed(b.dataset.approvalTab)));
   if(!allowed(approvalTab))approvalTab=clock?'late':ot?'ot-before':'leave';
   otApprovalItems=[];otApprovalError='Loading...';otUpdateApprovalCounts();
   $$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===approvalTab));
