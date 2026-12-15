@@ -14,6 +14,23 @@ function createOTHandler({sheets,lock,audit,cache,readJson,json,loadClock,loadDa
   async function update(row,changes){await sheets.batchUpdateValues(Object.entries(changes).map(([h,v])=>({range:'OT!'+letter(OT.OT_HEADERS.indexOf(h))+row,values:[[v]]})),'RAW');cache.delete('ot')}
   function checkActor(user,staff){const a=activeLeaveStaff(user,staff);if(!a||authMode!=='sso')fail(403,'Overtime requires an active staff account.');return a}
   function checkWrite(user){if(user.preview||user.public)fail(403,'Read-only session.');}
+  function checkedImages(input,type){
+    if(!Array.isArray(input)||input.length<1||input.length>5)fail(400,type+' OT Images: select 1 to 5 images.');
+    const data=input.map(OT.imageBytes);
+    if(data.reduce((n,x)=>n+x.bytes.length,0)>8*1024*1024)fail(400,'Combined images must not exceed 8 MB.');
+    return data;
+  }
+  async function verifyApprovalEvidence(evidence,stage){
+    const type=OT.approvalEvidenceType(stage);
+    OT.requireApprovalEvidence(evidence,stage);
+    // Verify at least one actual retrievable file. Missing/unsupported legacy paths
+    // cannot be treated as evidence merely because their cells are nonempty.
+    for(const image of evidence.filter(x=>x.type===type)){
+      try{const file=await drive.download(image.path);if(file.bytes?.length&&['image/jpeg','image/png'].includes(file.mime))return;}
+      catch(e){if(e.statusCode!==404)throw e;}
+    }
+    fail(409,type+' OT Image is missing or unavailable. Upload valid evidence before approval.');
+  }
   async function imageUpload({id,type,images,user,existing,expectedRevision}){
     const key=OT.imageKey(id,type,images);
     function priorKey(list){const matches=list.filter(x=>str(x.record.Key)===key);if(matches.length>1||matches.some(x=>str(x.record['Ref Key'])!==id||str(x.record.Type)!==type))fail(409,'Image reference conflict.');return matches.length===1;}
@@ -62,25 +79,38 @@ function createOTHandler({sheets,lock,audit,cache,readJson,json,loadClock,loadDa
     return lock('ot-write',async()=>{
       const fresh=await freshStaff(),self=checkActor(user,fresh),{raw,images,allImages}=await rows(),now=new Date();
       if(p==='/api/ot/submit'){
-        const v=OT.validateApplication(body,self,now);
+        const v=OT.validateApplication(body,self,now),data=checkedImages(body.images,'Before');
         const existing=OT.parse(raw,OT.OT_HEADERS).filter(x=>str(x.record.Key)===v.id);
         if(existing.length){
           if(existing.length!==1||str(existing[0].record['Staff Name'])!==str(self.Key))fail(409,'OT reference conflict.');
           const r=existing[0].record;
           if(normalizeDate(r.Date)!==v.date||OT.duration(r['Estimated Hours of OT'])!==v.minutes||str(r['OT Purpose'])!==v.purpose||str(r.Remarks)!==v.remarks)fail(409,'This request already exists with different details. Open OT Submission.');
-          return json(res,200,{ok:true,id:v.id});
+          if(OT.approval(r.Approval)!=='Pending'||OT.approval(r['After Approval'])!=='Pending'){
+            if(OT.hasEvidence(OT.imagesFor(r,images),'Before'))return json(res,200,{ok:true,id:v.id,imagesSaved:true});
+            fail(409,'OT stage changed. Open OT Submission.');
+          }
+        }else{
+          await drive.ready();
+          await audit.run(user,{module:'Overtime',action:'Add',recordId:v.id,targetStaffId:self.Key,after:{Date:v.date,'Estimated OT Minutes':v.minutes,Approval:'Pending'}},async()=>{await sheets.append('OT!A:Y',OT.makeRow(v,self,user,now),'RAW');cache.delete('ot')});
         }
-        await audit.run(user,{module:'Overtime',action:'Add',recordId:v.id,targetStaffId:self.Key,after:{Date:v.date,'Estimated OT Minutes':v.minutes,Approval:'Pending'}},async()=>{await sheets.append('OT!A:Y',OT.makeRow(v,self,user,now),'RAW');cache.delete('ot')});
-        return json(res,200,{ok:true,id:v.id});
+        // Sheets and Drive cannot commit atomically. Recover the same application
+        // by key if the evidence write fails; it remains unapprovable until repaired.
+        try{
+          const latest=await rows(),r=OT.findRecord(latest.raw,v.id).record;
+          if(str(r['Staff Name'])!==str(self.Key)||OT.approval(r.Approval)!=='Pending'||OT.approval(r['After Approval'])!=='Pending')fail(409,'OT stage changed. Refresh.');
+          const expectedRevision=OT.revision(r,OT.imagesFor(r,latest.images));
+          await audit.run(user,{module:'Overtime',action:'Add',recordId:v.id,targetStaffId:self.Key,after:{Type:'Before','Attachment Count':data.length}},async()=>imageUpload({id:v.id,type:'Before',images:data,user,existing:latest.allImages,expectedRevision}));
+          return json(res,200,{ok:true,id:v.id,imagesSaved:true});
+        }catch{
+          return json(res,200,{ok:true,id:v.id,imagesSaved:false,message:'Application saved, but Before Images could not be confirmed. Approval is blocked until evidence is available. Retry Save or open OT Submission to upload images.'});
+        }
       }
       const {record}=OT.findRecord(raw,body.id),target=OT.owner(record,fresh),evidence=OT.imagesFor(record,images);
       if(p==='/api/ot/images'){
         if(!target||str(target.Key)!==str(self.Key))fail(403,'Image upload is not authorized.');
         const type=body.type,b=OT.approval(record.Approval),a=OT.approval(record['After Approval']);
         if(!((type==='Before'&&b==='Pending'&&a==='Pending')||(type==='After'&&b==='Approve'&&a==='Pending')))fail(409,'OT image stage changed. Refresh.');
-        if(!Array.isArray(body.images)||body.images.length<1||body.images.length>5)fail(400,'Select 1 to 5 images.');
-        const data=body.images.map(OT.imageBytes);
-        if(data.reduce((n,x)=>n+x.bytes.length,0)>8*1024*1024)fail(400,'Combined images must not exceed 8 MB.');
+        const data=checkedImages(body.images,type);
         const keyForRetry=OT.imageKey(str(record.Key),type,data);
         const same=allImages.filter(x=>str(x.record.Key)===keyForRetry);
         if(same.length>1||same.some(x=>str(x.record['Ref Key'])!==str(record.Key)||str(x.record.Type)!==type))fail(409,'Image reference conflict.');
@@ -93,6 +123,7 @@ function createOTHandler({sheets,lock,audit,cache,readJson,json,loadClock,loadDa
       }
       const changes=OT.approvalChange(record,evidence,self,target,body,user,now);
       OT.requireRevision(record,evidence,body.revision);
+      if(body.action==='approve')await verifyApprovalEvidence(evidence,body.stage);
       await audit.run(user,{module:'OT Approval',action:body.action==='approve'?'Approve':'Reject',recordId:str(record.Key),targetStaffId:target.Key,before:{Approval:record.Approval,'After Approval':record['After Approval']},after:{Approval:changes.Approval??record.Approval,'After Approval':changes['After Approval']??record['After Approval']}},async()=>{
         // Resolve by key again immediately before the write, including fresh authorization.
         const staffNow=await freshStaff(),actorNow=checkActor(user,staffNow),latest=await rows();
