@@ -84,7 +84,7 @@ function createOTHandler({sheets,lock,audit,cache,readJson,json,loadClock,loadDa
         if(existing.length){
           if(existing.length!==1||str(existing[0].record['Staff Name'])!==str(self.Key))fail(409,'OT reference conflict.');
           const r=existing[0].record;
-          if(normalizeDate(r.Date)!==v.date||OT.duration(r['Estimated Hours of OT'])!==v.minutes||str(r['OT Purpose'])!==v.purpose||str(r.Remarks)!==v.remarks)fail(409,'This request already exists with different details. Open OT Submission.');
+          if(OT.otDate(r.Date)!==v.date||OT.duration(r['Estimated Hours of OT'])!==v.minutes||str(r['OT Purpose'])!==v.purpose||str(r.Remarks)!==v.remarks)fail(409,'This request already exists with different details. Open OT Submission.');
           if(OT.approval(r.Approval)!=='Pending'||OT.approval(r['After Approval'])!=='Pending'){
             if(OT.hasEvidence(OT.imagesFor(r,images),'Before'))return json(res,200,{ok:true,id:v.id,imagesSaved:true});
             fail(409,'OT stage changed. Open OT Submission.');
