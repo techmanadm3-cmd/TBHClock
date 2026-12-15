@@ -2348,14 +2348,15 @@ function renderApprovals(){
   $('#approvalSearch').disabled=false;
   if(approvalTab==='claim'){
     $('#approvalTitle').textContent='Claim Approval';
-    $('#approvalTableHead').innerHTML='<tr><th>Date</th><th>Staff</th><th>Department</th><th>Amount</th><th>Clinic</th><th>Certificate / Expenses</th><th>Remarks</th><th>Evidence</th><th>Status / Action</th></tr>';
+    $('#approvalTableHead').innerHTML='<tr><th>Date</th><th>Staff</th><th>Department</th><th>Amount</th><th>Clinic</th><th>Medical Certificate</th><th>Medical Expenses</th><th>Remarks</th><th>Clinic Image</th><th>Status / Action</th></tr>';
     const q=$('#approvalSearch').value.trim().toLowerCase();
     const rows=claimApprovalItems.filter(x=>!q||[x.name,x.department,x.date,x.amount].join(' ').toLowerCase().includes(q));
     $('#approvalRows').innerHTML=rows.map(x=>{
       const attr=' data-claim-id="'+esc(x.id)+'"';
       const actions=x.actionable&&!currentUser?.preview?'<div class="approval-action-group"><button type="button" class="approval-action-btn approve" data-claim-action="approve"'+attr+'>Approve</button><button type="button" class="approval-action-btn reject" data-claim-action="reject"'+attr+'>Reject</button></div>':' — read only';
-      return '<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.department)+'</td><td>'+esc(x.amount)+'</td><td>'+esc(x.clinic||'—')+'</td><td>'+esc((x.certificate||'—')+' / '+(x.expenses||'—'))+'</td><td>'+esc(x.remarks||'—')+'</td><td>'+(x.receipt?'<button type="button" class="btn outline" data-claim-receipt'+attr+'>View</button>':'—')+'</td><td>'+esc(x.status)+actions+'</td></tr>';
-    }).join('')||'<tr><td colspan="9" class="empty-cell">'+esc(claimApprovalError||'No pending claim items.')+'</td></tr>';
+      const imageButton=(slot,label)=>x.images?.[slot]?'<button type="button" class="btn outline" data-claim-receipt="'+slot+'"'+attr+'>'+label+'</button>':'—';
+      return '<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.department)+'</td><td>'+esc(x.amount)+'</td><td>'+esc(x.clinic||'—')+'</td><td>'+imageButton('certificate','View MC')+'</td><td>'+imageButton('expenses','View Receipt')+'</td><td>'+esc(x.remarks||'—')+'</td><td>'+imageButton('clinic','View Image')+'</td><td>'+esc(x.status)+actions+'</td></tr>';
+    }).join('')||'<tr><td colspan="10" class="empty-cell">'+esc(claimApprovalError||'No pending claim items.')+'</td></tr>';
     return;
   }
   const q=$('#approvalSearch').value.trim().toLowerCase();
@@ -2465,12 +2466,13 @@ function claimSetEnabled(enabled){
 async function claimSubmit(e){
   e.preventDefault();if(!claimEnabled||claimSaving||currentUser?.preview)return;
   const identity=currentUser,seq=claimFormSeq;
-  const file=$('#claimReceipt').files[0];
-  if(file&&(!['image/jpeg','image/png'].includes(file.type)||file.size>3*1024*1024)){toast('Clinic image must be JPEG or PNG, up to 3 MB.','error');return}
-  const body={id:claimRequestId,date:$('#claimDate').value,type:$('#claimType').value,amount:$('#claimAmount').value,certificate:$('#claimCertificate').value,expenses:$('#claimMedicalExpenses').value,clinic:$('#claimClinic').value,remarks:$('#claimDescription').value};
+  const files={certificate:$('#claimCertificate').files[0],expenses:$('#claimMedicalExpenses').files[0],receipt:$('#claimReceipt').files[0]};
+  const selected=Object.values(files).filter(Boolean);
+  if(selected.some(file=>!['image/jpeg','image/png'].includes(file.type)||file.size>3*1024*1024)||selected.reduce((n,file)=>n+file.size,0)>6*1024*1024){toast('Use JPEG or PNG images, up to 3 MB each and 6 MB total.','error');return}
+  const body={id:claimRequestId,date:$('#claimDate').value,type:$('#claimType').value,amount:$('#claimAmount').value,clinic:$('#claimClinic').value,remarks:$('#claimDescription').value};
   claimSaving=true;claimSetEnabled(false);
   try{
-    body.receipt=file?await readLeaveAttachment(file):null;
+    for(const [slot,file] of Object.entries(files))body[slot]=file?await readLeaveAttachment(file):null;
     if(identity!==currentUser||seq!==claimFormSeq||$('#claimView').classList.contains('hidden'))return;
     const d=await api('/api/claim/submit',{method:'POST',body:JSON.stringify(body)});
     if(identity!==currentUser||seq!==claimFormSeq)return;
@@ -2483,13 +2485,13 @@ function claimResetReceipt(){
   $('#claimReceiptImage').removeAttribute('src');$('#claimReceiptStatus').textContent='';
   if($('#claimReceiptDialog').open)$('#claimReceiptDialog').close();
 }
-async function claimShowReceipt(id){
+async function claimShowReceipt(id,slot){
   claimResetReceipt();const seq=claimReceiptSeq,identity=currentUser;
-  const dialog=$('#claimReceiptDialog');dialog.showModal();$('#claimReceiptStatus').textContent='Loading...';
+  const dialog=$('#claimReceiptDialog');$('#claimReceiptTitle').textContent=({certificate:'Medical Certificate (MC)',expenses:'Medical Expenses (Receipt)',clinic:'Clinic Image'})[slot]||'Claim Image';dialog.showModal();$('#claimReceiptStatus').textContent='Loading...';
   try{
-    const d=await api('/api/claim/receipt?id='+encodeURIComponent(id));
+    const d=await api('/api/claim/receipt?id='+encodeURIComponent(id)+'&slot='+encodeURIComponent(slot));
     if(seq!==claimReceiptSeq||identity!==currentUser||!dialog.open)return;
-    if(!['image/jpeg','image/png'].includes(d.mime)||typeof d.data!=='string')throw Error('Invalid clinic image.');
+    if(!['image/jpeg','image/png'].includes(d.mime)||typeof d.data!=='string')throw Error('Invalid claim image.');
     $('#claimReceiptImage').src='data:'+d.mime+';base64,'+d.data;$('#claimReceiptStatus').textContent='';
   }catch(e){if(seq===claimReceiptSeq&&identity===currentUser)$('#claimReceiptStatus').textContent=e.message}
 }
@@ -2506,7 +2508,7 @@ $('#claimReceiptClose').onclick=claimResetReceipt;
 $('#claimReceiptDialog').addEventListener('close',()=>{++claimReceiptSeq;$('#claimReceiptImage').removeAttribute('src')});
 $('#approvalRows').addEventListener('click',e=>{
   const a=e.target.closest('[data-claim-action]'),r=e.target.closest('[data-claim-receipt]');
-  if(a)void claimApprovalAction(a);else if(r&&approvalTab==='claim')void claimShowReceipt(r.dataset.claimId);
+  if(a)void claimApprovalAction(a);else if(r&&approvalTab==='claim')void claimShowReceipt(r.dataset.claimId,r.dataset.claimReceipt);
 });
 $('#claimForm').onsubmit=claimSubmit;
 $('#claimCancel').onclick=()=>setView('report');
