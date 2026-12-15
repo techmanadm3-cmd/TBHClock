@@ -424,7 +424,7 @@ console.log('Fixed GPS map center and zoom controls PASS');
 assert(app.includes('timestamp===previousTimestamp')&&app.includes("previousTimestamp:stage==='Save'?clockLocationLastAcceptedMs:0")&&!app.includes('GPS_REQUEST_TIMESTAMP_TOLERANCE_MS'),'Fresh requests must reject repeated Save evidence without comparing phone wall time');
 assert(app.includes('clockLocationPermissionDenied()'),'Explicit denied permission must block GPS');
 assert(app.includes('if(document.hidden)suspendClockLocation();else resumeClockLocation()'),'GPS must invalidate on background and refresh on return');
-assert(server.includes('nowMs - capturedMs > 2*60*1000'),'API must reject stale location within a shorter freshness window');
+assert(!server.includes('nowMs - capturedMs > 2*60*1000')&&server.includes('clockFormEvidenceValid(form,body.image,body.location,submittedAt)'),'Signed form window replaces the extra location time restriction');
 console.log('Uncached GPS and permission revocation guards PASS');
 
 assert(html.includes('id="clockFormCountdown"')&&html.includes('id="refreshClockFormBtn"'),'3 minute countdown and explicit refresh required');
