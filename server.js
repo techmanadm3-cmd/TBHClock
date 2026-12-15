@@ -505,6 +505,7 @@ async function routeApi(req, res, url) {
     user.canUseOT=user.canUseLeave;
     user.canOpenOTApproval=AUTH_MODE==='sso'&&require('./src/overtime').canOpen(user,staffRows);
     user.canUseHR=AUTH_MODE==='sso'&&!!hrStaff(user,staffRows);
+    user.canUseClaimEntitlement=AUTH_MODE==='sso'&&require('./src/claimEntitlement').permissions(user,staffRows).view;
     user.canViewLoginLog=AUTH_MODE==='sso'&&canReadAudit(actor,staffRows,req.headers[PREVIEW_HEADER],user);
     user.canViewHistory=AUTH_MODE==='sso'&&!!historyScope(actor,staffRows,req.headers[PREVIEW_HEADER],user);
   }
@@ -517,6 +518,7 @@ async function routeApi(req, res, url) {
     return json(res,200,{user},{'cache-control':'no-store'});
   }
   if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
+  if(['/api/hr/claim-entitlements','/api/hr/claim-entitlements/save'].includes(url.pathname))return await require('./src/claimEntitlement').createHandler({sheets,authMode:AUTH_MODE,rowsToObjects,json,readJson,lock:withClockSaveLock,audit:activityAudit})(req,res,url,user);
   if(url.pathname.startsWith('/api/claim/'))return await require('./src/claim').createClaimReader({sheets,authMode:AUTH_MODE,rowsToObjects,json,policy:process.env.TBH_CLAIM_POLICY,readJson,lock:withClockSaveLock,audit:activityAudit,uploadRoot:UPLOAD_ROOT})(req,res,url,user);
   if(url.pathname.startsWith('/api/ot/'))return await routeOT(req,res,url,user);
   if(req.method==='POST'&&url.pathname==='/api/auth/access'){
