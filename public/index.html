@@ -221,7 +221,7 @@
         <div class="form-grid">
           <label for="otStaff">Staff Name <b>*</b></label><input id="otStaff" class="control readonly" readonly>
           <label for="otDept">Department</label><input id="otDept" class="control readonly" readonly>
-          <label for="otDate">OT Date <b>*</b></label><input id="otDate" class="control" type="date" required>
+          <label for="otDate">OT Date <b>*</b></label><span class="mobile-native-field"><input id="otDate" class="control" type="date" required></span>
           <label for="otDurationInput">Estimated Hours of OT <b>*</b></label><div class="ot-duration-field"><input id="otDurationInput" class="control" type="text" value="02:00" placeholder="HH:MM" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00" maxlength="5" required aria-describedby="otDurationHint" title="Enter duration as HH:MM, from 00:01 to 24:00"><small id="otDurationHint" class="leave-hint">HH:MM (e.g. 02:30 for 2 hours 30 minutes)</small></div>
           <label for="otPurpose">OT Purpose <b>*</b></label><textarea id="otPurpose" class="control" rows="3" maxlength="1000" required></textarea>
           <label for="otRemarks">Remarks</label><textarea id="otRemarks" class="control" rows="2" maxlength="2000"></textarea>
@@ -306,7 +306,7 @@
         <div class="table-head"><div><h2>Login History</h2><p id="auditStatus" role="status"></p></div><button id="auditRefresh" type="button" class="btn outline">Refresh</button></div>
         <div class="report-summary audit-summary"><div><span>Active Users</span><strong id="auditUsers">—</strong></div><div><span>Successful Logins</span><strong id="auditLogins">—</strong></div><div><span>Failed Logins</span><strong id="auditFailed">—</strong></div></div>
         <div class="hr-filters audit-filters">
-          <label>Date <input id="auditDate" type="date" class="control"></label>
+          <label>Date <span class="mobile-native-field"><input id="auditDate" type="date" class="control"></span></label>
           <label>Department <select id="auditDept" class="control"><option value="">All Departments</option></select></label>
           <label>Staff <select id="auditStaff" class="control"><option value="">All Staff</option></select></label>
           <label>Event <select id="auditEvent" class="control"><option value="">All Events</option><option>Login</option><option>Access</option><option>Logout</option><option>Failed Login</option></select></label>
@@ -321,7 +321,7 @@
       <section id="auditActivityPanel" class="staff-card hr-ent-card">
         <div class="table-head"><div><h2>Activity History</h2><p id="activityStatus" role="status"></p></div><button id="activityRefresh" class="btn outline" type="button">Refresh</button></div>
         <div class="hr-filters audit-filters">
-          <label>Date <input id="activityDate" type="date" class="control"></label>
+          <label>Date <span class="mobile-native-field"><input id="activityDate" type="date" class="control"></span></label>
           <label>User <select id="activityStaff" class="control"><option value="">All Users</option></select></label>
           <label>Module <select id="activityModule" class="control"><option value="">All Modules</option><option>Clock</option><option>Clock Late Approval</option><option>Clock Adjustment Approval</option><option>Leave</option><option>Leave Approval</option><option>Overtime</option><option>OT Approval</option><option>Staff</option><option>Leave Entitlement</option><option>Calendar</option></select></label>
           <label>Action <select id="activityAction" class="control"><option value="">All Actions</option><option>Add</option><option>Edit</option><option>Approve</option><option>Reject</option><option>Remove</option><option>Clock</option><option>Adjustment</option></select></label>
@@ -390,7 +390,7 @@
         <section id="otReportDetail" class="report-card report-detail hidden">
           <div class="table-head"><div><h2>OT Submission</h2><p id="otReportMeta" role="status"></p></div><button id="otRefresh" class="btn outline" type="button">Refresh</button></div>
           <div class="hr-filters">
-            <label class="ot-month-filter">Month <input id="otMonth" class="control" type="month" lang="en" aria-label="Month and year"></label>
+            <label class="ot-month-filter">Month <span class="mobile-native-field"><input id="otMonth" class="control" type="month" lang="en" aria-label="Month and year"></span></label>
             <label>Department <select id="otDepartment" class="control"><option value="">All Departments</option></select></label>
             <label>Status <select id="otStatus" class="control"><option value="">All Statuses</option><option>Awaiting Before Images</option><option>Pending Before</option><option>Awaiting After Images</option><option>Pending After</option><option>Completed</option><option>Rejected</option><option>Review</option></select></label>
             <label>Search <input id="otSearch" class="control" placeholder="Staff / OT purpose"></label>
@@ -414,7 +414,7 @@
         <section id="attendanceDetail" class="report-card report-detail hidden">
           <div class="attendance-controls">
             <label>Staff Name<select id="attendanceStaff" class="control" aria-label="Staff Name"></select></label>
-            <label>Month<input id="attendanceMonth" class="control" type="month" aria-label="Attendance month"></label>
+            <label>Month<span class="mobile-native-field"><input id="attendanceMonth" class="control" type="month" aria-label="Attendance month"></span></label>
           </div>
           <div id="attendanceMeta" class="attendance-meta" role="status"></div>
           <div class="table-wrap"><table class="attendance-table"><thead id="attendanceHead"></thead><tbody id="attendanceRows"></tbody></table></div>
