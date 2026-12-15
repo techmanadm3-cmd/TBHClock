@@ -1,5 +1,5 @@
 'use strict';
-let otFormData=null,otFormSeq=0,otSaving=false,otReportData=[],otReportSeq=0,otReportPage=1,otDescending=true,otApprovalItems=[],otApprovalError='',otSelected=null,otDetailSeq=0,otDetailBusy=false,otPhotoUrls=[];
+let otFormData=null,otFormSeq=0,otSaving=false,otReportData=[],otReportSeq=0,otReportPage=1,otDescending=true,otApprovalItems=[],otApprovalError='',otSelected=null,otDetailSeq=0,otDetailBusy=false,otPhotoUrls=[],otPhotoController=null;
 function otDuration(n){return Number.isFinite(n)&&n>=0?String(Math.floor(n/60)).padStart(2,'0')+':'+String(Math.floor(n%60)).padStart(2,'0'):'—'}
 function otParseDuration(value){
   if(typeof value!=='string'||!/^\d{2}:[0-5]\d$/.test(value))throw Error('Enter estimated OT as HH:MM (00:01 to 24:00).');
@@ -10,6 +10,7 @@ function otParseDuration(value){
 function otVisible(view){return !$('#'+view+'View').classList.contains('hidden')}
 function otResetDetail(){
   ++otDetailSeq;otSelected=null;
+  otPhotoController?.abort();otPhotoController=null;
   if($('#otDetailDialog').open)$('#otDetailDialog').close();
   for(const u of otPhotoUrls)URL.revokeObjectURL(u);otPhotoUrls=[];
   $('#otDetailInfo').textContent='';$('#otDetailImages').textContent='';$('#otDetailFiles').value='';$('#otActionReason').value='';$('#otDetailMessage').textContent='';
@@ -113,29 +114,52 @@ function otSetRejectMode(on){
   const reason=$('#otActionReason');reason.required=selected.rejecting;reason.value='';
   if(selected.rejecting)reason.focus();
 }
+function otPhotoActive(selected,seq,signal){
+  return !signal.aborted&&seq===otDetailSeq&&otSelected===selected&&selected.identity===currentUser;
+}
+async function otLoadPhoto(selected,seq,signal,image,figure,preview){
+  const caption=figure.querySelector('figcaption');
+  try{
+    if(!otPhotoActive(selected,seq,signal))return;
+    const query=new URLSearchParams({id:selected.x.id,key:image.key,slot:String(image.slot),type:image.type});
+    const response=await fetch('/api/ot/image?'+query,{cache:'no-store',credentials:'same-origin',signal,headers:preview?{'x-tbh-preview-email':preview}:{}});
+    if(!response.ok)throw Error('Image not available.');
+    const blob=await response.blob();
+    if(!otPhotoActive(selected,seq,signal))return;
+    if(!['image/jpeg','image/png'].includes(blob.type))throw Error('Unsupported image.');
+    const u=URL.createObjectURL(blob);otPhotoUrls.push(u);
+    const img=document.createElement('img');img.className='ot-evidence-photo';img.alt=image.type+' OT evidence '+image.slot;img.decoding='async';
+    img.onerror=()=>{if(otPhotoActive(selected,seq,signal)){img.remove();caption.textContent=image.type+' Image '+image.slot+' · Image not available.'}};
+    figure.insertBefore(img,caption);img.src=u;
+    caption.textContent=image.type+' Image '+image.slot;
+  }catch(e){
+    if(otPhotoActive(selected,seq,signal))caption.textContent=image.type+' Image '+image.slot+' · Image not available. Close and reopen to retry.';
+  }
+}
+async function otLoadPhotoQueue(selected,seq,signal,jobs,preview){
+  let next=0;
+  async function worker(){
+    while(otPhotoActive(selected,seq,signal)&&next<jobs.length){
+      const {image,figure}=jobs[next++];await otLoadPhoto(selected,seq,signal,image,figure,preview);
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(3,jobs.length)},()=>worker()));
+}
 function otOpenDetail(x,source){
   if(!x||otDetailBusy)return;otResetDetail();otSelected={x,source,identity:currentUser};const seq=otDetailSeq;
   $('#otDetailTitle').textContent='OT · '+x.name;
   const pairs=otDetailPairs(x);
   $('#otDetailInfo').innerHTML=pairs.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v||'—')+'</dd>').join('');
-  const gallery=$('#otDetailImages');
+  const gallery=$('#otDetailImages'),jobs=[];
   for(const type of ['Before','After']){
     const h=document.createElement('h3');h.textContent=type+' Images';gallery.append(h);
     const images=x.images.filter(i=>i.type===type);
-    if(!images.length){const p=document.createElement('p');p.textContent='No images';gallery.append(p)}
+    if(!images.length){const p=document.createElement('p');p.className='ot-evidence-empty';p.textContent='No images';gallery.append(p);continue}
+    const grid=document.createElement('div');grid.className='ot-evidence-grid';gallery.append(grid);
     for(const image of images){
-      const b=document.createElement('button');b.type='button';b.className='btn outline';b.textContent='View '+type+' Image '+image.slot;
-      b.onclick=async()=>{
-        b.disabled=true;
-        try{
-          const query=new URLSearchParams({id:x.id,key:image.key,slot:String(image.slot),type:image.type});
-          const response=await fetch('/api/ot/image?'+query,{cache:'no-store',headers:previewEmail?{'x-tbh-preview-email':previewEmail}:{}});
-          if(!response.ok)throw Error('Image not available.');
-          const blob=await response.blob();if(seq!==otDetailSeq||otSelected?.identity!==currentUser)return;
-          const u=URL.createObjectURL(blob);otPhotoUrls.push(u);
-          const img=document.createElement('img');img.src=u;img.alt=type+' OT evidence';img.style.maxWidth='100%';img.loading='lazy';b.replaceWith(img);
-        }catch(e){if(seq===otDetailSeq){b.disabled=false;$('#otDetailMessage').textContent=e.message}}
-      };gallery.append(b);
+      const figure=document.createElement('figure');figure.className='ot-evidence-item';
+      const caption=document.createElement('figcaption');caption.textContent=type+' Image '+image.slot+' · Loading…';caption.setAttribute('role','status');
+      figure.append(caption);grid.append(figure);jobs.push({image,figure});
     }
   }
   otSetEditMode(false);
@@ -145,6 +169,7 @@ function otOpenDetail(x,source){
   approveButton.disabled=!x.canApproveStage;
   if(source==='approval'&&x.stage&&!x.canApproveStage&&!currentUser?.preview)$('#otDetailMessage').textContent=(x.stage==='before'?'Before':'After')+' OT Image is required before approval.';
   $('#otDetailDialog').showModal();
+  if(jobs.length){otPhotoController=new AbortController();void otLoadPhotoQueue(otSelected,seq,otPhotoController.signal,jobs,previewEmail)}
 }
 async function otDetailSubmit(e,kind){
   e.preventDefault();const selected=otSelected;if(!selected||selected.identity!==currentUser||currentUser?.preview||otDetailBusy)return;
