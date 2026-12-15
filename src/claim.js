@@ -51,6 +51,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {malaysiaNow}=require('./attendance');
 const {attachmentBytes}=require('./leave');
 const POLICY='basic-v1';
+const IMAGE_SLOTS={certificate:'Medical Certificate',expenses:'Medical Expenses',clinic:'Clinic Image'};
 const isWebId=id=>/^C-[a-f0-9]{32}$/.test(str(id));
 const serial=d=>(Date.parse(d+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000;
 const stamp=now=>(now.getTime()+8*3600000-Date.UTC(1899,11,30))/86400000;
@@ -66,30 +67,39 @@ function medicalMaster(rows){
   return list;
 }
 function validateSubmission(body,self,now){
-  if(!body||!isWebId(body.id)||body.type!=='Medical'||!['','Yes','No'].includes(body.certificate)||!['','Yes','No'].includes(body.expenses))throw fail('Invalid claim fields.',400);
+  if(!body||!isWebId(body.id)||body.type!=='Medical')throw fail('Invalid claim fields.',400);
   const date=normalizeDate(body.date);
   if(typeof body.date!=='string'||date!==body.date||!date)throw fail('Enter a valid claim date.',400);
   const amount=body.amount===''?null:money(body.amount),clinic=str(body.clinic),remarks=str(body.remarks);
   if((body.amount!==''&&amount===null)||typeof body.clinic!=='string'||clinic.length>200||typeof body.remarks!=='string'||remarks.length>1000)throw fail('Invalid amount, clinic or remarks.',400);
-  let receipt=null,filename='';
-  if(body.receipt){
-    try{receipt=attachmentBytes(body.receipt)}catch{throw fail('Clinic image must be a valid JPEG or PNG, up to 3 MB.',400)}
-    if(!['jpg','png'].includes(receipt.ext))throw fail('Clinic image must be JPEG or PNG.',400);
-    filename=body.id+'-'+crypto.createHash('sha256').update(receipt.bytes).digest('hex').slice(0,16)+'.'+receipt.ext;
+  const images={};let total=0;
+  for(const [slot,input] of Object.entries({certificate:body.certificate,expenses:body.expenses,clinic:body.receipt})){
+    if(input===null||input===undefined||input==='')continue;
+    let image;
+    try{image=attachmentBytes(input)}catch{throw fail(IMAGE_SLOTS[slot]+' must be a valid JPEG or PNG, up to 3 MB.',400)}
+    if(!['jpg','png'].includes(image.ext))throw fail(IMAGE_SLOTS[slot]+' must be JPEG or PNG.',400);
+    total+=image.bytes.length;
+    const filename=body.id+'-'+slot+'-'+crypto.createHash('sha256').update(image.bytes).digest('hex').slice(0,16)+'.'+image.ext;
+    images[slot]={...image,filename};
   }
-  return {id:body.id,date,amount,clinic,remarks,certificate:body.certificate,expenses:body.expenses,receipt,filename};
+  if(total>6*1024*1024)throw fail('Claim images must be 6 MB or smaller in total.',400);
+  return {id:body.id,date,amount,clinic,remarks,images};
 }
 function canProcess(self,target){return !!self&&!!target&&!!str(self.Key)&&str(target.Key)!==str(self.Key)&&reportingTo(target)===str(self.Key)}
 function canOpenClaimApproval(user,staff){
   const self=activeLeaveStaff(user,staff);
   return !!self&&staff.some(target=>canProcess(self,target));
 }
-function storedReceipt(r){
-  const id=str(r.Key),v=str(r['Clinic Image']);
+function storedReceipt(r,slot='clinic'){
+  if(!Object.hasOwn(IMAGE_SLOTS,slot))return '';
+  const id=str(r.Key),v=str(r[IMAGE_SLOTS[slot]]);
   if(!isWebId(id)||!v.startsWith('claim-receipts/'+id+'-'))return '';
   const filename=v.slice('claim-receipts/'.length);
-  return /^[A-Za-z0-9-]+\.(jpg|png)$/.test(filename)&&new RegExp('^'+id+'-[a-f0-9]{16}\\.(jpg|png)$').test(filename)?filename:'';
+  const tag=slot==='clinic'?'(?:clinic-)?':slot+'-';
+  return new RegExp('^'+id+'-'+tag+'[a-f0-9]{16}\\.(jpg|png)$').test(filename)?filename:'';
 }
+function imageFlags(r){return Object.fromEntries(Object.keys(IMAGE_SLOTS).map(slot=>[slot,!!storedReceipt(r,slot)]))}
+function imagePath(v,slot){return v.images[slot]?'claim-receipts/'+v.images[slot].filename:''}
 function rowFor(raw,id){
   parse('Claim',raw);
   const found=raw.slice(1).map((r,i)=>({r,index:i+2})).filter(x=>str(x.r[0])===id);
@@ -122,14 +132,15 @@ function createClaimReader({sheets,authMode,rowsToObjects,json,policy=POLICY,rea
         const rows=parse('Claim',await sheets.get('Claim!A:Z'));
         const items=approvalRecords(rows,staff,self).map(x=>{
           const r=rows.find(y=>str(y.Key)===x.id);
-          return enabled&&isWebId(x.id)?{...x,clinic:str(r.Clinic),certificate:str(r['Medical Certificate']),expenses:str(r['Medical Expenses']),remarks:str(r.Remarks),receipt:!!storedReceipt(r),actionable:writable}:x;
+          return enabled&&isWebId(x.id)?{...x,clinic:str(r.Clinic),images:imageFlags(r),remarks:str(r.Remarks),actionable:writable}:x;
         });
         return json(res,200,{items,readOnly:!writable,transactionsEnabled:writable});
       }
       if(req.method==='GET'&&url.pathname==='/api/claim/receipt'&&enabled){
-        const id=url.searchParams.get('id');
+        const id=url.searchParams.get('id'),slot=url.searchParams.get('slot')||'clinic';
+        if(!Object.hasOwn(IMAGE_SLOTS,slot))throw fail('Invalid claim image type.',400);
         const {record:r}=rowFor(await sheets.get('Claim!A:Z'),id);
-        const target=owner(r['Staff Name'],staff),file=storedReceipt(r);
+        const target=owner(r['Staff Name'],staff),file=storedReceipt(r,slot);
         if(!target||!file||(str(target.Key)!==str(self.Key)&&!(status(r.Approval)==='Pending'&&canProcess(self,target))))throw fail('Claim receipt not found.',404);
         const bytes=fs.readFileSync(path.join(root,file));
         if(bytes.length>3*1024*1024)throw fail('Claim receipt unavailable.',404);
@@ -147,16 +158,16 @@ function createClaimReader({sheets,authMode,rowsToObjects,json,policy=POLICY,rea
           const v=validateSubmission(body,actor,current),existing=claims.filter(r=>str(r.Key)===v.id);
           if(existing.length){
             const r=existing[0],target=owner(r['Staff Name'],currentStaff);
-            if(existing.length!==1||str(target?.Key)!==str(actor.Key)||normalizeDate(r.Date)!==v.date||(str(r.Amount)===''?null:money(r.Amount))!==v.amount||str(r.Clinic)!==v.clinic||str(r.Remarks)!==v.remarks||str(r['Medical Certificate'])!==v.certificate||str(r['Medical Expenses'])!==v.expenses||storedReceipt(r)!==v.filename)throw fail('Claim reference already exists.');
+            if(existing.length!==1||str(target?.Key)!==str(actor.Key)||normalizeDate(r.Date)!==v.date||(str(r.Amount)===''?null:money(r.Amount))!==v.amount||str(r.Clinic)!==v.clinic||str(r.Remarks)!==v.remarks||Object.keys(IMAGE_SLOTS).some(slot=>str(r[IMAGE_SLOTS[slot]])!==imagePath(v,slot)))throw fail('Claim reference already exists.');
             return json(res,200,{ok:true,id:v.id,status:status(r.Approval)});
           }
-          await audit.run(user,{module:'Claim',action:'Add',recordId:v.id,targetStaffId:str(actor.Key),after:{Date:v.date,Approval:'Pending','Attachment Count':v.receipt?1:0}},async()=>{
-            if(v.receipt){
+          await audit.run(user,{module:'Claim',action:'Add',recordId:v.id,targetStaffId:str(actor.Key),after:{Date:v.date,Approval:'Pending','Attachment Count':Object.keys(v.images).length}},async()=>{
+            for(const image of Object.values(v.images)){
               fs.mkdirSync(root,{recursive:true,mode:0o700});
-              const file=path.join(root,v.filename);
-              if(!fs.existsSync(file))fs.writeFileSync(file,v.receipt.bytes,{mode:0o600,flag:'wx'});
+              const file=path.join(root,image.filename);
+              if(!fs.existsSync(file))fs.writeFileSync(file,image.bytes,{mode:0o600,flag:'wx'});
             }
-            await sheets.append('Claim!A:P',[v.id,serial(v.date),str(actor.Key),v.certificate,v.expenses,v.clinic,v.amount===null?'':v.amount/100,v.remarks,'Pending','',v.filename?'claim-receipts/'+v.filename:'',str(user.email),stamp(current),'','',''],'RAW');
+            await sheets.append('Claim!A:P',[v.id,serial(v.date),str(actor.Key),imagePath(v,'certificate'),imagePath(v,'expenses'),v.clinic,v.amount===null?'':v.amount/100,v.remarks,'Pending','',imagePath(v,'clinic'),str(user.email),stamp(current),'','',''],'RAW');
           });
           return json(res,200,{ok:true,id:v.id,status:'Pending'});
         }
