@@ -1162,19 +1162,27 @@ async function loadActivityLog(page=1){
     if(activityPage>pages){loadActivityLog(pages);return}
     activityRows=data.items;
     const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-    $('#activityRows').innerHTML=activityRows.map((r,i)=>'<tr><td>'+esc(fmt.format(new Date(r.occurred_at)))+'</td><td><strong>'+esc(r.staff_name||r.staff_id)+'</strong><small>'+esc(r.staff_id)+'</small></td><td>'+esc(r.department)+'</td><td>'+esc(r.module)+'</td><td>'+esc(r.action)+'</td><td class="activity-record">'+esc(r.record_id)+'</td><td><span class="pill '+(r.result==='Success'?'Complete':'Missing-In')+'">'+esc(activityResultLabel(r.result))+'</span></td><td><button class="btn outline" type="button" data-activity-detail="'+i+'">View</button></td></tr>').join('')||'<tr><td colspan="8" class="empty-cell">No recorded activity for this date</td></tr>';
+    $('#activityRows').innerHTML=activityRows.map((r,i)=>'<tr><td>'+esc(fmt.format(new Date(r.occurred_at)))+'</td><td><strong>'+esc(r.staff_name||r.staff_id)+'</strong><small>'+esc(r.staff_id)+'</small></td><td>'+esc(r.department)+'</td><td>'+esc(r.module)+'</td><td>'+esc(r.display_action||r.action)+'</td><td class="activity-record">'+esc(r.record_id)+'</td><td><span class="pill '+(r.result==='Success'?'Complete':'Missing-In')+'">'+esc(activityResultLabel(r.result))+'</span></td><td><button class="btn outline" type="button" data-activity-detail="'+i+'">View</button></td></tr>').join('')||'<tr><td colspan="8" class="empty-cell">No recorded activity for this date</td></tr>';
     $('#activityStatus').textContent=data.total+' records · Malaysia Time'+(data.pendingSync?' · '+data.pendingSync+' journal events awaiting SQL sync':'')+(data.syncWarning?' · Audit warning — contact IT':'');
     $('#activityPage').textContent='Page '+activityPage+' / '+pages;$('#activityPrev').disabled=activityPage<=1;$('#activityNext').disabled=activityPage>=pages;
   }catch(e){if(seq===activitySeq){$('#activityStatus').textContent=e.message;$('#activityPage').textContent='';$('#activityRows').innerHTML='<tr><td colspan="8" class="empty-cell">Unable to load activity records</td></tr>'}}
 }
+function activityFieldValue(k,v){
+  if(k==='Estimated OT Minutes'&&Number.isFinite(v))return String(Math.floor(v/60)).padStart(2,'0')+':'+String(v%60).padStart(2,'0')+' ('+v+' min)';
+  return v??'—';
+}
 function showActivityDetail(i){
   const r=activityRows[i];if(!r||!activityAllowed())return;
   const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',dateStyle:'medium',timeStyle:'medium'});
-  const fields=[['User',r.staff_name],['Staff ID',r.staff_id],['Email',r.email],['Department',r.department],['Permission',r.permission],['Date & Time',fmt.format(new Date(r.occurred_at))],['Module',r.module],['Action',r.action],['Record ID',r.record_id],['Target Staff ID',r.target_staff_id],['Result',activityResultLabel(r.result)],['Activity ID',r.operation_id]];
+  const fields=[['User',r.staff_name],['Staff ID',r.staff_id],['Email',r.email],['Department',r.department],['Permission',r.permission],['Date & Time',fmt.format(new Date(r.occurred_at))],['Module',r.module],['Action',r.display_action||r.action],['Record ID',r.record_id],['Target Staff ID',r.target_staff_id],['Result',activityResultLabel(r.result)],['Activity ID',r.operation_id]];
+  if(Array.isArray(r.related_operations)&&r.related_operations.length){
+    fields.push(['Related operations',String(r.related_operations.length)],['Grouping',r.grouping_basis==='Legacy time match'?'Matched by same record, user and time':'Initial submission evidence']);
+    for(const op of r.related_operations)fields.push([op.action,fmt.format(new Date(op.occurred_at))+' · '+activityResultLabel(op.result)+' · '+op.operation_id]);
+  }
   $('#activityDetailMeta').innerHTML=fields.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v||'—')+'</dd>').join('');
-  const a=r.before_data||{},b=r.after_data||{},keys=[...new Set([...Object.keys(a),...Object.keys(b)])];
-  $('#activityDetailRows').innerHTML=keys.map(k=>'<tr><td>'+esc(k)+'</td><td>'+esc(a[k]??'—')+'</td><td>'+esc(b[k]??'—')+'</td></tr>').join('')||'<tr><td colspan="3" class="empty-cell">No tracked field differences</td></tr>';
-  $('#activityDetailNotice').textContent=r.result==='Success'?'Recorded values from the successful server write. Sensitive content is excluded.':'Outcome not confirmed. After values are requested changes, not verified source data. Reconcile against the source record.';
+  const a=r.before_data||{},b=r.combined_after_data||r.after_data||{},keys=[...new Set([...Object.keys(a),...Object.keys(b)])];
+  $('#activityDetailRows').innerHTML=keys.map(k=>'<tr><td>'+esc(k)+'</td><td>'+esc(activityFieldValue(k,a[k]))+'</td><td>'+esc(activityFieldValue(k,b[k]))+'</td></tr>').join('')||'<tr><td colspan="3" class="empty-cell">No tracked field differences</td></tr>';
+  $('#activityDetailNotice').textContent=r.result==='Success'?(r.related_operations?.length?'Combined confirmed audit operations. Original activity IDs are retained. ':'Recorded values from the successful server write. ')+'Sensitive content is excluded.':'Outcome not confirmed. After values are requested changes, not verified source data. Reconcile against the source record.';
   $('#activityDetailDialog').showModal();
 }
 let auditPage=1,auditSeq=0,auditRows=[];

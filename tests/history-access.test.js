@@ -30,6 +30,13 @@ assert(!html.includes('auditActivityTab')&&!app.includes('auditActivityTab'));
   assert.equal(calls.length,3);
   for(const [q,p] of calls){assert(q.includes("COALESCE(NULLIF(target_staff_id,''),staff_id)=ANY("));assert(p.some(v=>Array.isArray(v)&&v.length===1&&v[0]==='D'));}
   assert(calls[1][0].includes('OFFSET $8'));
+  assert(calls[0][0].includes('submit_matches=1 AND image_matches=1'));
+  assert(calls[0][0].includes("a.result='Success' AND b.result='Success'"));
+  assert(calls[0][0].includes("interval '5 seconds'"));
+  assert(calls[0][0].includes('display_action=$3'));
+  assert(calls[1][0].includes('related_operations'));
+  assert(app.includes('r.combined_after_data||r.after_data')&&app.includes('r.display_action||r.action'));
+  calls.length=0;await audit.list({day:'2026-12-08',action:'Before Approve',scopeIds:['D']});assert.equal(calls[0][1][2],'Before Approve');
   calls.length=0;await audit.list({day:'2026-12-08'});assert(calls.every(([,p])=>p.some(v=>Array.isArray(v)&&!v.length)));
   console.log('History: role scopes, recursive hierarchy, duplicate identity, preview, SQL scope in count/rows/options, separate menu PASS');
  }finally{clearInterval(audit.timer)}

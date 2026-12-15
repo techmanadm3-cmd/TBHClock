@@ -2,8 +2,9 @@ const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {malaysiaNow}=require('./attendance');
 const MODULES=['Clock','Clock Late Approval','Clock Adjustment Approval','Leave','Leave Approval','Staff','Leave Entitlement','Calendar','Overtime','OT Approval','Claim','Claim Approval','Claim Entitlement'];
 const ACTIONS=['Add','Edit','Approve','Reject','Remove','Clock','Adjustment'];
+const DISPLAY_ACTIONS=['Submit OT','Upload Before Images','Upload After Images','Before Approve','Before Reject','After Approve','After Reject'];
 // Explicit allowlists: never serialize request bodies, images, GPS, free-text medical reasons, tokens or attachment paths.
-const FIELDS=new Set(['Date','Time','Type','Adjustment','Approval','Approve By','Start Date','End Date','Day','Level','Full/Half Day','BF','Attachment Count','Staff Name','Department','Department1','Permission','Permission1','Status','Join Date','Job Title','Reporting To','Gender','Year','Entitlement','Holiday','Leave Type','Estimated OT Minutes','After Approval','Claim Type','Total']);
+const FIELDS=new Set(['Date','Time','Type','Adjustment','Approval','Approve By','Start Date','End Date','Day','Level','Full/Half Day','BF','Attachment Count','Staff Name','Department','Department1','Permission','Permission1','Status','Join Date','Job Title','Reporting To','Gender','Year','Entitlement','Holiday','Leave Type','Estimated OT Minutes','After Approval','OT Activity','OT Stage','Claim Type','Total']);
 const clean=(v,n=300)=>String(v??'').trim().slice(0,n);
 function safeData(value){
   const out={};
@@ -91,12 +92,58 @@ class ActivityAudit{
   async list({day,module='',action='',staffId='',search='',result='',page=1,scopeIds=[]}){
     if(!this.enabled)throw Error('Activity log database is not configured.');
     if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day+'T00:00:00Z'))||new Date(day+'T00:00:00Z').toISOString().slice(0,10)!==day)throw Error('Select a valid date.');
-    if(module&&!MODULES.includes(module)||action&&!ACTIONS.includes(action)||result&&!['Success','Unconfirmed','Intent'].includes(result))throw Error('Invalid filter.');
+    if(module&&!MODULES.includes(module)||action&&![...ACTIONS,...DISPLAY_ACTIONS].includes(action)||result&&!['Success','Unconfirmed','Intent'].includes(result))throw Error('Invalid filter.');
     page=Math.min(100000,Math.max(1,Math.floor(Number(page)||1)));
     if(scopeIds!==null&&(!Array.isArray(scopeIds)||scopeIds.some(id=>typeof id!=='string'||!id)))throw Error('Invalid history scope.');
     const p=[day,module,action,clean(staffId),clean(search),result,scopeIds];
-    // One row per operation. Terminal event wins even if flush order is reversed.
-    const cte="WITH latest AS (SELECT DISTINCT ON(operation_id) * FROM public.user_activity_log WHERE local_day=$1::date ORDER BY operation_id, CASE result WHEN 'Success' THEN 2 WHEN 'Unconfirmed' THEN 1 ELSE 0 END DESC), filtered AS (SELECT * FROM latest WHERE ($2='' OR module=$2) AND ($3='' OR action=$3) AND ($4='' OR staff_id=$4) AND ($5='' OR strpos(lower(concat_ws(' ',staff_name,staff_id,email,record_id,target_staff_id)),lower($5))>0) AND ($6='' OR result=$6) AND ($7::text[] IS NULL OR COALESCE(NULLIF(target_staff_id,''),staff_id)=ANY($7::text[]))) ";
+    // Preserve immutable raw events. Scope before matching, filter and paginate
+    // after projecting user-level activities. Only confirmed, unambiguous pairs
+    // merge. Legacy rows are identified conservatively by actor/key/time.
+    const cte=`WITH latest AS (
+      SELECT DISTINCT ON(operation_id) * FROM public.user_activity_log WHERE local_day=$1::date
+      ORDER BY operation_id, CASE result WHEN 'Success' THEN 2 WHEN 'Unconfirmed' THEN 1 ELSE 0 END DESC
+    ), scoped AS (
+      SELECT * FROM latest WHERE ($7::text[] IS NULL OR COALESCE(NULLIF(target_staff_id,''),staff_id)=ANY($7::text[]))
+    ), candidates AS (
+      SELECT a.operation_id AS submit_id,b.operation_id AS image_id,
+        CASE WHEN b.after_data->>'OT Activity'='Initial Before Images' THEN 'Explicit' ELSE 'Legacy time match' END AS match_kind,
+        count(*) OVER(PARTITION BY a.operation_id) AS submit_matches,
+        count(*) OVER(PARTITION BY b.operation_id) AS image_matches
+      FROM scoped a JOIN scoped b ON a.record_id=b.record_id AND a.staff_id=b.staff_id
+        AND a.target_staff_id=b.target_staff_id AND a.email=b.email AND a.operation_id<>b.operation_id
+      WHERE a.module='Overtime' AND b.module='Overtime' AND a.action='Add' AND b.action='Add'
+        AND a.result='Success' AND b.result='Success' AND a.after_data ? 'Estimated OT Minutes'
+        AND a.after_data ? 'Date' AND b.after_data->>'Type'='Before' AND b.after_data ? 'Attachment Count'
+        AND b.occurred_at>=a.occurred_at
+        AND ((a.after_data->>'OT Activity'='Submit OT' AND b.after_data->>'OT Activity'='Initial Before Images')
+          OR (NOT (a.after_data ? 'OT Activity') AND NOT (b.after_data ? 'OT Activity')
+              AND b.occurred_at<=a.occurred_at+interval '5 seconds'))
+    ), pairs AS (
+      SELECT submit_id,image_id,match_kind FROM candidates WHERE submit_matches=1 AND image_matches=1
+    ), projected AS (
+      SELECT a.*,
+        CASE
+          WHEN a.module='Overtime' AND a.action='Add' AND a.after_data ? 'Estimated OT Minutes' THEN 'Submit OT'
+          WHEN a.module='Overtime' AND a.action='Add' AND a.after_data->>'Type'='Before' THEN 'Upload Before Images'
+          WHEN a.module='Overtime' AND a.action='Add' AND a.after_data->>'Type'='After' THEN 'Upload After Images'
+          WHEN a.module='OT Approval' AND a.action IN ('Approve','Reject') AND (a.after_data->>'OT Stage'='Before' OR a.after_data ? 'Approval') AND NOT (a.after_data ? 'After Approval') THEN 'Before '||a.action
+          WHEN a.module='OT Approval' AND a.action IN ('Approve','Reject') AND (a.after_data->>'OT Stage'='After' OR a.after_data ? 'After Approval') AND NOT (a.after_data ? 'Approval') THEN 'After '||a.action
+          ELSE a.action
+        END AS display_action,
+        CASE WHEN b.operation_id IS NULL THEN a.after_data ELSE a.after_data || (b.after_data - 'OT Activity') END AS combined_after_data,
+        p.match_kind AS grouping_basis,
+        CASE WHEN b.operation_id IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(
+          jsonb_build_object('operation_id',a.operation_id,'occurred_at',a.occurred_at,'action','Submit OT','result',a.result),
+          jsonb_build_object('operation_id',b.operation_id,'occurred_at',b.occurred_at,'action','Upload Before Images','result',b.result)
+        ) END AS related_operations
+      FROM scoped a LEFT JOIN pairs p ON p.submit_id=a.operation_id LEFT JOIN scoped b ON b.operation_id=p.image_id
+      WHERE NOT EXISTS (SELECT 1 FROM pairs x WHERE x.image_id=a.operation_id)
+    ), filtered AS (
+      SELECT * FROM projected WHERE ($2='' OR module=$2) AND ($3='' OR action=$3 OR display_action=$3)
+        AND ($4='' OR staff_id=$4)
+        AND ($5='' OR strpos(lower(concat_ws(' ',staff_name,staff_id,email,record_id,target_staff_id)),lower($5))>0)
+        AND ($6='' OR result=$6)
+    ) `;
     const [summary,rows,options]=await Promise.all([
       this.pool.query(cte+"SELECT count(*)::int AS total FROM filtered",p),
       this.pool.query(cte+"SELECT * FROM filtered ORDER BY occurred_at DESC,operation_id DESC LIMIT 10 OFFSET $8",[...p,(page-1)*10]),
@@ -105,4 +152,4 @@ class ActivityAudit{
     return {day,page,total:summary.rows[0].total,items:rows.rows,options:options.rows,pendingSync:scopeIds===null?this.pending():0,syncWarning:scopeIds===null&&this.lastError};
   }
 }
-module.exports={ActivityAudit,makeActivity,changedFields,MODULES,ACTIONS};
+module.exports={ActivityAudit,makeActivity,changedFields,MODULES,ACTIONS,DISPLAY_ACTIONS};
