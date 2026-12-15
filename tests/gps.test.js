@@ -12,10 +12,10 @@ for(const accuracy of [0,5,49.99,50])assert.match(test({...base,accuracy}),/^GPS
 for(const accuracy of [50.001,50.1,51,200,3805])assert.throws(()=>test({...base,accuracy}),e=>e.code==='LOCATION_ACCURACY_LOW');
 for(const accuracy of [null,undefined,'5',NaN,Infinity,-1])assert.throws(()=>test({...base,accuracy}),/Invalid GPS accuracy/);
 assert.throws(()=>test({...base,latitude:null}),/Invalid latitude/);
-assert.throws(()=>test({...base,capturedAt:new Date(now-11*60000).toISOString()}),/outdated/);
+assert.throws(()=>test({...base,capturedAt:'invalid'}),/Invalid Location capture time/);
 // Anywhere in the world is eligible if coordinates and accuracy are valid; no company geofence.
 assert.match(test({...base,latitude:51.5,longitude:-0.12}),/^GPS\|/);
-assert.throws(()=>test({...base,capturedAt:new Date(now-121000).toISOString()}),/outdated/);
+// The signed form evidence test, rather than the serializer, enforces the three-minute window.
 let next={...base},calls=[];
 const front=vm.createContext({clockLocation:base,clockLocationLastError:null,captureClockLocation:async opts=>{calls.push(opts);front.clockLocation=next;return next}});
 vm.runInContext(section(app,'const GPS_MAX_ACCURACY_M=50;','function positionToClockLocation(')+section(app,'async function ensureFreshClockLocation()','function dataUrlBytes('),front);
@@ -56,7 +56,10 @@ function harness({permission='granted',single=true}={}){
  h=harness();p=h.run();h.primary.fail({code:2});h.watch.fail({code:2});h.fire(1000);assert.equal(h.watchStarts,2);
  h.watch.ok(makeSample(10));assert.equal((await p).coords.accuracy,10);
  h=harness();p=h.run();h.primary.ok(makeSample(85));h.watch.ok(makeSample(60));h.fire(30000);assert.equal((await p).coords.accuracy,60);
- h=harness();p=h.run();h.primary.ok(makeSample(5,Date.now()-15000));h.watch.ok(makeSample(5,Date.now()-15000));h.fire(30000);await assert.rejects(p,e=>e.code==='GPS_STALE_SAMPLE');
+ h=harness();p=h.run();h.primary.ok(makeSample(5,Date.now()-60000));assert.equal((await p).coords.accuracy,5);
+ h=harness();p=h.run();h.primary.ok(makeSample(5,Date.now()+60000));assert.equal((await p).coords.accuracy,5);
+ h=harness();p=h.run();h.primary.ok(makeSample(5,Date.now()-3600000));assert.equal((await p).coords.accuracy,5);
+ h=harness();p=h.run();h.primary.ok(makeSample(5,Date.now()+3600000));assert.equal((await p).coords.accuracy,5);
  h=harness();p=h.run();h.fire(8000);h.fire(30000);await assert.rejects(p,e=>e.code===3);assert.equal(h.cleared.length,1);
  h=harness();p=h.run();h.primary.fail({code:2});h.watch.fail({code:2});h.fire(1000);h.watch.fail({code:2});h.fire(30000);await assert.rejects(p,e=>e.code===2);
  h=harness();p=h.run();h.primary.fail({code:1});await assert.rejects(p,e=>e.code===1);
@@ -64,13 +67,14 @@ function harness({permission='granted',single=true}={}){
  h=harness({permission:'hang'});p=h.run();h.fire(800);h.primary.ok(makeSample());assert.equal((await p).coords.accuracy,5);
  h=harness({single:false});p=h.run();h.watch.ok(makeSample());assert.equal((await p).coords.accuracy,5);
  h=harness();const controller=new AbortController();p=h.run(controller.signal);h.primary.fail({code:3});controller.abort();await assert.rejects(p,e=>e.code==='GPS_CANCELLED');assert.equal(h.cleared.length,1);h.watch.ok(makeSample());
- h=harness();const prior=Date.now()-500;p=h.run(undefined,{minExclusive:prior});h.primary.ok(makeSample(5,prior));h.watch.ok(makeSample(5,Date.now()));assert.equal((await p).coords.accuracy,5);
- h=harness();p=h.run(undefined,{formIssuedAt:Date.now()});h.primary.ok(makeSample(5,Date.now()-2500));h.watch.ok(makeSample(5));assert.equal((await p).coords.accuracy,5);
+ h=harness();const prior=Date.now()-500;p=h.run(undefined,{previousTimestamp:prior});h.primary.ok(makeSample(5,prior));h.watch.ok(makeSample(5,Date.now()));assert.equal((await p).coords.accuracy,5);
+ h=harness();p=h.run(undefined,{previousTimestamp:prior});h.primary.ok(makeSample(5,prior));h.watch.ok(makeSample(5,prior));h.fire(30000);await assert.rejects(p,e=>e.code==='GPS_STALE_SAMPLE');
+ h=harness();p=h.run(undefined,{previousTimestamp:prior});h.primary.ok(makeSample(5,prior-60000));assert.equal((await p).coords.accuracy,5);
  h=harness();p=h.run();h.primary.ok(makeSample(5,Date.now()-2000));assert.equal((await p).coords.accuracy,5);
  h=harness();h.ctx.sample=makeSample();h.ctx.now=Date.now();
- assert.equal(vm.runInContext('positionToClockLocation({...sample,timestamp:undefined},now)',h.ctx),null);
- assert.equal(vm.runInContext('positionToClockLocation({...sample,coords:{...sample.coords,latitude:null}},now)',h.ctx),null);
- assert.ok(vm.runInContext('positionToClockLocation(sample,now)',h.ctx));
+ assert.equal(vm.runInContext('positionToClockLocation({...sample,timestamp:undefined})',h.ctx),null);
+ assert.equal(vm.runInContext('positionToClockLocation({...sample,coords:{...sample.coords,latitude:null}})',h.ctx),null);
+ assert.ok(vm.runInContext('positionToClockLocation(sample)',h.ctx));
  console.log('GPS: exact 50m, fresh Save, one-shot/watch fallback, retry, bounded permission, cancellation, stale data and no geofence PASS');
 })().catch(e=>{console.error(e);process.exitCode=1});
 
@@ -95,3 +99,11 @@ for(const [ua,platform,blocked] of deviceCases){
  assert.equal(vm.runInContext('isDesktopClockRequest(req)',serverDevice),blocked);
 }
 console.log('R3 device identification: Android hint parity and desktop restriction PASS');
+
+const timerContext=vm.createContext({performance:{now:()=>2000},Date:{now:()=>9999999999999}});
+vm.runInContext(section(app,'let clockForm=null,clockFormEpoch=0','function syncNormalClockTime()'),timerContext);
+vm.runInContext('clockForm={deadlinePerf:181000};',timerContext);
+assert.equal(vm.runInContext('clockFormRemaining()',timerContext),179000);
+timerContext.Date.now=()=>0;assert.equal(vm.runInContext('clockFormRemaining()',timerContext),179000);
+timerContext.performance.now=()=>181000;assert.equal(vm.runInContext('clockFormRemaining()',timerContext),0);
+console.log('R6 monotonic expiry independent of phone wall time PASS');

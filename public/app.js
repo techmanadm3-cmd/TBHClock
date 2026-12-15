@@ -91,26 +91,25 @@ function renderClockLocation(){
 const GPS_MAX_ACCURACY_M=50;
 const GPS_TARGET_ACCURACY_M=GPS_MAX_ACCURACY_M;
 const GPS_CAPTURE_LIMIT_MS=30000;
-const GPS_REQUEST_TIMESTAMP_TOLERANCE_MS=3000;
 let clockLocationJob=null,clockLocationLastError=null,clockLocationLastAcceptedMs=0,clockLocationPopupForm=null,clockLocationSettingsPending=false;
 function hasAcceptedGPS(location){return !!location&&typeof location.accuracy==='number'&&Number.isFinite(location.accuracy)&&location.accuracy>=0&&location.accuracy<=GPS_MAX_ACCURACY_M}
 function gpsAccuracyLabel(accuracy){return Number(accuracy.toFixed(1))+' m'}
-function positionToClockLocation(position,requestedAt=0,minExclusive=0){
+function positionToClockLocation(position,previousTimestamp=0){
   if(!position||!position.coords)return null;
   const timestamp=position.timestamp;
-  // Retain actual device timestamp; never make a stale fix appear new.
-  if(typeof timestamp!=='number'||!Number.isFinite(timestamp)||timestamp<=0||timestamp<requestedAt-GPS_REQUEST_TIMESTAMP_TOLERANCE_MS||timestamp<=minExclusive||timestamp>Date.now()+5000)return null;
+  // Device timestamps identify repeated provider samples only. Their absolute
+  // time is never compared with the phone wall clock or the server clock.
+  if(typeof timestamp!=='number'||!Number.isFinite(timestamp)||timestamp<=0||timestamp===previousTimestamp)return null;
   const {latitude,longitude,accuracy}=position.coords;
   if(typeof latitude!=='number'||typeof longitude!=='number'||typeof accuracy!=='number'||!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180||!Number.isFinite(accuracy)||accuracy<0)return null;
-  return {latitude,longitude,accuracy,capturedAt:new Date(timestamp).toISOString()};
+  return {latitude,longitude,accuracy,deviceTimestamp:timestamp};
 }
 function locationErrorMessage(error){
   const code=error?.code;
   if(code===1)return 'Location permission was denied. Allow Precise Location for your browser and this website, then retry.';
   if(code===2)return 'Location permission alone is not enough: your device could not obtain a position. Check Location Services, Google Location Accuracy and signal, then retry.';
   if(code===3)return 'Location request timed out. Move near a window or outdoors, then retry.';
-  if(code==='GPS_STALE_SAMPLE')return 'The device returned an old or repeated location timestamp. Enable automatic date and time, then retry Location.';
-  if(code==='GPS_CLOCK_MISMATCH')return 'Phone time differs from server time. Enable automatic date and time, then reopen Clock.';
+  if(code==='GPS_STALE_SAMPLE')return 'The device returned a repeated GPS sample. Retry Location to obtain a new position.';
   if(code==='GPS_PERMISSION_CONFLICT')return 'The browser reported conflicting location permission. Recheck site and app Precise Location permission, then retry.';
   if(code==='GPS_INVALID_SAMPLE')return 'The device returned invalid location data. Retry Location or open the website in Chrome/Safari.';
   if(code==='GPS_UNSUPPORTED')return 'Location is unavailable in this browser. Open the website directly in Chrome or Safari over HTTPS.';
@@ -131,8 +130,8 @@ function clockLocationPermissionState(){
   });
 }
 async function clockLocationPermissionDenied(){return (await clockLocationPermissionState())==='denied'}
-function collectAccuratePosition({signal,onProgress,onDiagnostic,timeoutMs=GPS_CAPTURE_LIMIT_MS,minExclusive=0,formIssuedAt=0}={}){
-  const requestedAt=Date.now(),limit=Math.max(1,Math.min(GPS_CAPTURE_LIMIT_MS,timeoutMs));
+function collectAccuratePosition({signal,onProgress,onDiagnostic,timeoutMs=GPS_CAPTURE_LIMIT_MS,previousTimestamp=0}={}){
+  const limit=Math.max(1,Math.min(GPS_CAPTURE_LIMIT_MS,timeoutMs));
   return new Promise((resolve,reject)=>{
     let settled=false,best=null,watchId=null,stage=0,watchTries=0,lastError=null,staleCount=0,invalidCount=0,permissionState='unknown',primaryTimer=null,retryTimer=null,watchGeneration=0;
     const note=(kind,extra={})=>{if(typeof onDiagnostic==='function')onDiagnostic({kind,...extra})};
@@ -149,10 +148,10 @@ function collectAccuratePosition({signal,onProgress,onDiagnostic,timeoutMs=GPS_C
     const opts={enableHighAccuracy:true,timeout:Math.min(8000,limit),maximumAge:0};
     const accept=position=>{
       if(settled)return false;
-      const sample=positionToClockLocation(position,requestedAt,minExclusive);
-      if(!sample||(formIssuedAt&&position.timestamp<formIssuedAt-1000)){
+      const sample=positionToClockLocation(position,previousTimestamp);
+      if(!sample){
         const t=position?.timestamp;
-        if(typeof t!=='number'||!Number.isFinite(t)||t<=0||t<requestedAt-GPS_REQUEST_TIMESTAMP_TOLERANCE_MS||t<=minExclusive||t>Date.now()+5000||(formIssuedAt&&t<formIssuedAt-1000)){staleCount++;note('stale-sample',{ageMs:Number.isFinite(t)?Date.now()-t:null})}
+        if(previousTimestamp&&t===previousTimestamp){staleCount++;note('stale-sample',{ageMs:Date.now()-t})}
         else{invalidCount++;note('invalid-sample')}
         return false;
       }
@@ -218,7 +217,7 @@ function renderGpsDiagnostic(d){
     'Platform: '+d.platform,'Browser: '+d.browser,'Mode: '+d.mode,'HTTPS: '+(d.secure?'Yes':'No'),
     'Device detection: '+d.device.reason+' / '+(d.device.blocked?'Blocked':'Allowed'),'Platform hint: '+d.device.platform,'Stage: '+d.stage,
     'Permission: '+d.permission,'Method: '+d.method,'Watch attempts: '+d.attempt,
-    'Last sample age: '+(d.ageMs===null?'Unavailable':Math.round(d.ageMs)+' ms'),'Phone minus server time (estimated): '+Math.round(d.clockDifferenceMs)+' ms',
+    'Device-reported sample age (diagnostic only): '+(d.ageMs===null?'Unavailable':Math.round(d.ageMs)+' ms'),'Phone minus server time (diagnostic only): '+Math.round(d.clockDifferenceMs)+' ms',
     'Best accuracy: '+(d.best===null?'No sample':gpsAccuracyLabel(d.best)),
     'Rejected timestamps: '+d.stale,'Invalid samples: '+d.invalid,'Provider error: '+d.provider,
     'Duration: '+Math.round((performance.now()-d.started)/1000)+' s','Result: '+d.result
@@ -259,7 +258,7 @@ function captureClockLocation({silent=false,force=false,restart=false,stage='For
   job.promise=(async()=>{
     try{
       if(window.isSecureContext===false)throw {code:'GPS_UNSUPPORTED'};
-      const position=await collectAccuratePosition({signal:controller.signal,timeoutMs:budget,minExclusive:stage==='Save'?clockLocationLastAcceptedMs:0,formIssuedAt:form.issuedAt,onDiagnostic:update,onProgress:best=>{
+      const position=await collectAccuratePosition({signal:controller.signal,timeoutMs:budget,previousTimestamp:stage==='Save'?clockLocationLastAcceptedMs:0,onDiagnostic:update,onProgress:best=>{
         if(!current())return;
         diagnostic.best=best.coords.accuracy;
         renderGpsDiagnostic(diagnostic);
@@ -273,10 +272,11 @@ function captureClockLocation({silent=false,force=false,restart=false,stage='For
       if(diagnostic.permission==='denied')throw {code:'GPS_PERMISSION_CONFLICT'};
       const sample=positionToClockLocation(position);
       if(!sample)throw {code:'GPS_INVALID_SAMPLE'};
-      // Detect clock drift against server time rather than rewriting timestamps.
-      if(Date.parse(sample.capturedAt)<form.issuedAt-1000||Date.parse(sample.capturedAt)>clockServerNow().getTime()+5000)throw {code:'GPS_CLOCK_MISMATCH'};
-      clockLocation=sample;diagnostic.best=sample.accuracy;
-      if(hasAcceptedGPS(sample))clockLocationLastAcceptedMs=Math.max(clockLocationLastAcceptedMs,Date.parse(sample.capturedAt));
+      // capturedAt represents receipt of the live browser response, on the
+      // server-referenced monotonic form clock; it is not the device GPS fix time.
+      const {latitude,longitude,accuracy,deviceTimestamp}=sample;
+      clockLocation={latitude,longitude,accuracy,capturedAt:clockServerNow().toISOString()};diagnostic.best=accuracy;
+      if(hasAcceptedGPS(sample))clockLocationLastAcceptedMs=deviceTimestamp;
       diagnostic.result=hasAcceptedGPS(sample)?'Accepted':'LOCATION_ACCURACY_LOW';
       renderClockLocation();renderGpsDiagnostic(diagnostic);
       if(!hasAcceptedGPS(sample))maybeShowClockLocationRecovery({code:'LOCATION_ACCURACY_LOW'},{stage});
@@ -338,7 +338,7 @@ function isDesktopClockBlocked(){
 let clockForm=null,clockFormEpoch=0,clockFormTimer=null,clockFormLoading=false,clockFormError='';
 function clockFormRemaining(){
   if(!clockForm)return 0;
-  return Math.max(0,Math.min(clockForm.deadlinePerf-performance.now(),clockForm.deadlineWall-Date.now()));
+  return Math.max(0,clockForm.deadlinePerf-performance.now());
 }
 function clockFormActive(){return !!clockForm&&clockFormRemaining()>0&&!clockFormLoading}
 function clockServerNow(){return clockFormActive()?new Date(clockForm.issuedAt+Math.max(0,performance.now()-clockForm.receivedPerf)):new Date()}
@@ -389,14 +389,14 @@ async function refreshClockForm(){
   if(isDesktopClockBlocked()||clockSaveInFlight||clockFormLoading)return;
   clearClockSaveError();
   discardClockForm();
-  const epoch=clockFormEpoch,startedPerf=performance.now(),startedWall=Date.now();
+  const epoch=clockFormEpoch,startedPerf=performance.now();
   clockFormLoading=true;updateClockFormExpiry();
   try{
     const form=await api('/api/clock/form');
     if(epoch!==clockFormEpoch)return;
     const ttl=form.expiresAt-form.issuedAt;
     if(typeof form.token!=='string'||ttl!==180000)throw new Error('Invalid Clock Form response.');
-    clockForm={...form,receivedPerf:performance.now(),deadlinePerf:startedPerf+ttl,deadlineWall:startedWall+ttl};
+    clockForm={...form,receivedPerf:performance.now(),deadlinePerf:startedPerf+ttl};
     clockFormLoading=false;
     if(!clockFormActive()){expireClockForm();return}
     syncNormalClockTime();
@@ -771,7 +771,7 @@ function clockSaveErrorMessage(error,submitted=false){
   if(error?.code==='LOCATION_ACCURACY_LOW')return 'GPS accuracy is too low. Enable Precise Location and retry (maximum 50 m).';
   if(error?.code===1)return 'Location permission was denied. Please enable Location permission and retry.';
   if(error?.code===2||error?.code===3)return locationErrorMessage(error);
-  if(['GPS_STALE_SAMPLE','GPS_INVALID_SAMPLE','GPS_UNSUPPORTED','GPS_CANCELLED','GPS_CLOCK_MISMATCH','GPS_PERMISSION_CONFLICT'].includes(error?.code))return locationErrorMessage(error);
+  if(['GPS_STALE_SAMPLE','GPS_INVALID_SAMPLE','GPS_UNSUPPORTED','GPS_CANCELLED','GPS_PERMISSION_CONFLICT'].includes(error?.code))return locationErrorMessage(error);
   if(status===401)return 'Your login session has expired. Refresh the app and sign in again.';
   if(status===413)return 'The clock photo or request is too large. Retake your photo and retry.';
   if(status>=500){
@@ -784,16 +784,16 @@ function clockSaveErrorMessage(error,submitted=false){
   return 'Unable to save Clock. Please check your photo, location and clock details, then try again. Contact IT if the problem continues.';
 }
 function isClockLocationFailure(error){
-  return [1,2,3,'GPS_PERMISSION_CONFLICT','GPS_STALE_SAMPLE','GPS_CLOCK_MISMATCH','GPS_INVALID_SAMPLE','GPS_UNSUPPORTED','GPS_CANCELLED','LOCATION_ACCURACY_LOW','LOCATION_REQUIRED','LOCATION_CHANGED'].includes(error?.code);
+  return [1,2,3,'GPS_PERMISSION_CONFLICT','GPS_STALE_SAMPLE','GPS_INVALID_SAMPLE','GPS_UNSUPPORTED','GPS_CANCELLED','LOCATION_ACCURACY_LOW','LOCATION_REQUIRED','LOCATION_CHANGED'].includes(error?.code);
 }
 function clockLocationRecoveryInfo(error,ua='',hint=''){
   const android=/Android/i.test(ua)||/^Android$/i.test(hint);
   const ios=/iPhone|iPad|iPod/i.test(ua)||/Macintosh/i.test(ua);
   const browser=/SamsungBrowser/i.test(ua)?'Samsung Internet':/EdgA/i.test(ua)?'Edge':/Firefox/i.test(ua)?'Firefox':/Chrome/i.test(ua)?'Chrome':'your browser';
   const code=error?.code;
-  const title=code===1||code==='GPS_PERMISSION_CONFLICT'?'Location Permission Required':code==='LOCATION_ACCURACY_LOW'?'Location Accuracy Too Low':code===3?'Location Request Timed Out':code==='GPS_STALE_SAMPLE'||code==='GPS_CLOCK_MISMATCH'?'Check Phone Date & Time':'Unable to Detect Location';
+  const title=code===1||code==='GPS_PERMISSION_CONFLICT'?'Location Permission Required':code==='LOCATION_ACCURACY_LOW'?'Location Accuracy Too Low':code===3?'Location Request Timed Out':code==='GPS_STALE_SAMPLE'?'Please Retry Location':'Unable to Detect Location';
   const steps=[];
-  if(code==='GPS_STALE_SAMPLE'||code==='GPS_CLOCK_MISMATCH')steps.push('Turn on automatic date, time and time zone in your phone Settings.');
+  if(code==='GPS_STALE_SAMPLE')steps.push('Your browser returned the same GPS sample. Retry Location to obtain a new sample.');
   if(android){
     steps.push('Open phone Settings → Location and turn Location ON.');
     steps.push('Settings → Apps → '+browser+' → Permissions → Location: allow while using the app and turn on Precise location.');

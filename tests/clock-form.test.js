@@ -17,4 +17,12 @@ const img={capturedAt:now+180500},gps={capturedAt:new Date(now+180700).toISOStri
 assert.ok(clockFormEvidenceValid(verified,img,gps,now+181000));
 assert.equal(clockFormEvidenceValid(verified,{capturedAt:now+1000},gps,now+181000),false);
 assert.equal(clockFormEvidenceValid(verified,img,{capturedAt:new Date(now+1000).toISOString()},now+181000),false);
-console.log('Server signed 3-minute expiry, exact boundary, cross-user isolation, fresh photo and GPS checks PASS');
+const formEnd=verified.expiresAt;
+assert.ok(clockFormEvidenceValid(verified,img,{capturedAt:new Date(formEnd-1).toISOString(),deviceTimestamp:now-3600000},formEnd-1));
+assert.ok(clockFormEvidenceValid(verified,img,{capturedAt:new Date(formEnd-1).toISOString(),deviceTimestamp:now+3600000},formEnd-1));
+assert.ok(clockFormEvidenceValid(verified,img,gps,formEnd-1)); // no separate 2-minute restriction
+assert.equal(clockFormEvidenceValid(verified,img,gps,formEnd),false);
+assert.equal(clockFormEvidenceValid(verified,img,{capturedAt:new Date(formEnd).toISOString()},formEnd-1),false);
+assert.equal(clockFormEvidenceValid(verified,img,{capturedAt:new Date(verified.issuedAt-1).toISOString()},now+181000),false);
+assert.equal(clockFormEvidenceValid(verified,img,{capturedAt:new Date(now+182000).toISOString()},now+181000),false);
+console.log('Server signed 3-minute expiry, exact boundary, cross-user isolation, fresh photo and GPS receipt checks PASS');

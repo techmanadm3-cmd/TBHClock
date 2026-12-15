@@ -248,7 +248,7 @@ async function loadStaffSchedule() { return rowsToObjects(await cached('staffsch
 
 function ymdToDmyLocal(ymd){return ymdToDmy(ymd)}
 const GPS_MAX_ACCURACY_M=50;
-function normalizeClockLocation(location, nowMs=Date.now()) {
+function normalizeClockLocation(location) {
   if(!location || typeof location!=='object') throw new Error('Location is required. Please enable Location permission.');
   const latitude=Number(location.latitude);
   const longitude=Number(location.longitude);
@@ -260,11 +260,11 @@ function normalizeClockLocation(location, nowMs=Date.now()) {
   if(typeof location.accuracy!=='number'||!Number.isFinite(accuracy)||accuracy < 0) throw new Error('Invalid GPS accuracy received from device.');
   if(accuracy>GPS_MAX_ACCURACY_M){const e=new Error('GPS accuracy is too low for Clock. Enable Precise Location and retry (maximum 50 m).');e.code='LOCATION_ACCURACY_LOW';throw e}
   if(!Number.isFinite(capturedMs)) throw new Error('Invalid Location capture time.');
-  if(capturedMs > nowMs + 2*60*1000 || nowMs - capturedMs > 2*60*1000) throw new Error('Location is outdated. Please allow the app to capture your current location again.');
+  // Capture receipt belongs to the signed form window, checked by clockFormEvidenceValid.
   return {latitude,longitude,accuracy,capturedAt:new Date(capturedMs).toISOString()};
 }
-function serializeClockLocation(location, nowMs=Date.now()) {
-  const p=normalizeClockLocation(location,nowMs);
+function serializeClockLocation(location) {
+  const p=normalizeClockLocation(location);
   return ['GPS',p.latitude.toFixed(6),p.longitude.toFixed(6),Math.round(p.accuracy),p.capturedAt].join('|');
 }
 function buildClockKey(date,staffName,type) {
@@ -1274,7 +1274,7 @@ async function routeApi(req, res, url) {
     if(isBeforeJoinDate(staff,dateYmd)) return json(res,400,{error:'Clock date cannot be before your Join Date.',code:'BEFORE_JOIN_DATE'});
 
     let locationValue='';
-    try{locationValue=serializeClockLocation(body.location,now.getTime())}
+    try{locationValue=serializeClockLocation(body.location)}
     catch(e){return json(res,400,{error:e.message,code:e.code||'LOCATION_REQUIRED'})}
 
     const date=`${dateYmd.slice(8,10)}/${dateYmd.slice(5,7)}/${dateYmd.slice(0,4)}`;

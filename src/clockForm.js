@@ -22,7 +22,9 @@ function verifyClockForm(token,user,secret,now=Date.now()){
 function clockFormEvidenceValid(form,image,location,now){
   if(!form||!image||!location)return false;
   const photo=image.capturedAt,gps=Date.parse(location.capturedAt);
-  // The browser supplies capture metadata; this is a freshness check, not device attestation.
-  return Number.isFinite(photo)&&photo>=form.issuedAt&&photo<form.expiresAt&&photo<=now+1000&&Number.isFinite(gps)&&gps>=form.issuedAt-1000&&gps<=now+5000;
+  // Both capture receipts use the server-referenced form clock. The raw
+  // phone GPS timestamp is not a server-time authorization criterion.
+  // This is a form-window check, not hardware location attestation.
+  return now>=form.issuedAt&&now<form.expiresAt&&Number.isFinite(photo)&&photo>=form.issuedAt&&photo<form.expiresAt&&photo<=now+1000&&Number.isFinite(gps)&&gps>=form.issuedAt&&gps<form.expiresAt&&gps<=now;
 }
 module.exports={CLOCK_FORM_TTL_MS,issueClockForm,verifyClockForm,clockFormEvidenceValid};

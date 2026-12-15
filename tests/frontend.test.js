@@ -421,7 +421,7 @@ assert(css.includes('pointer-events:none;user-select:none;margin:0'),'Map must p
 assert(app.includes('function zoomClockMap(direction)')&&app.includes('mapEmbedUrl(clockLocation.latitude,clockLocation.longitude)'),'Zoom must preserve the actual GPS center');
 console.log('Fixed GPS map center and zoom controls PASS');
 
-assert(app.includes('timestamp<requestedAt-GPS_REQUEST_TIMESTAMP_TOLERANCE_MS')&&app.includes('timestamp<=minExclusive')&&!app.includes('position.timestamp||Date.now()'),'GPS samples need actual fresh device timestamps and cannot reuse prior Save evidence');
+assert(app.includes('timestamp===previousTimestamp')&&app.includes("previousTimestamp:stage==='Save'?clockLocationLastAcceptedMs:0")&&!app.includes('GPS_REQUEST_TIMESTAMP_TOLERANCE_MS'),'Fresh requests must reject repeated Save evidence without comparing phone wall time');
 assert(app.includes('clockLocationPermissionDenied()'),'Explicit denied permission must block GPS');
 assert(app.includes('if(document.hidden)suspendClockLocation();else resumeClockLocation()'),'GPS must invalidate on background and refresh on return');
 assert(server.includes('nowMs - capturedMs > 2*60*1000'),'API must reject stale location within a shorter freshness window');
@@ -454,10 +454,13 @@ assert(!app.includes('await locationPromise'),'Camera must not wait for GPS');
 assert(html.includes('id="gpsDiagnosticText"')&&app.includes('GPS_STALE_SAMPLE'),'GPS diagnostics and distinct errors required');
 
 assert(app.includes('navigator.userAgentData?.platform')&&server.includes("req.headers['sec-ch-ua-platform']"),'Native Android platform hint must be checked in both layers');
-assert(app.includes('GPS_PERMISSION_CONFLICT')&&app.includes('GPS_CLOCK_MISMATCH')&&app.includes("stage:recoveryReturn?'Retry':'Resume'"),'R3 diagnostic and resume guards required');
+assert(app.includes('GPS_PERMISSION_CONFLICT')&&!app.includes('GPS_CLOCK_MISMATCH')&&app.includes("stage:recoveryReturn?'Retry':'Resume'"),'Permission and resume guards retained without clock mismatch rejection');
 
 assert(html.includes('id="clockLocationRecovery"')&&html.includes('id="clockOpenLocationSettings"')&&html.includes('id="clockRetryLocationDialog"')&&html.includes('id="clockAllowLocationPermission"')&&html.includes('id="clockLocationSettingsGuide"'),'Separate GPS recovery controls missing');
 assert(app.includes('android.settings.LOCATION_SOURCE_SETTINGS')&&app.includes('S.browser_fallback_url=')&&app.includes('if(!clockFormActive()){void refreshClockForm();return}'),'Settings attempt and expired form recovery required');
 
 assert(!html.includes('>Retry Location / Allow Permission<'),'Retry and Allow Permission must be separate');
 assert(app.includes("retryClockLocationFromDialog('Retry')")&&app.includes("retryClockLocationFromDialog('Permission')")&&app.includes("if(state==='denied')"),'Separate retry and browser permission paths required');
+
+assert(app.includes('capturedAt:clockServerNow().toISOString()')&&app.includes('clockForm.deadlinePerf-performance.now()')&&!app.includes('deadlineWall'),'GPS receipts and countdown must be independent of phone wall time');
+assert(!server.includes('nowMs - capturedMs >')&&!app.includes('formIssuedAt&&position.timestamp'),'No extra phone-time restriction');
