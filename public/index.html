@@ -268,14 +268,14 @@
         <div class="form-grid">
           <label for="claimStaff">Staff Name</label><input id="claimStaff" class="control readonly" readonly>
           <label for="claimDepartment">Department</label><input id="claimDepartment" class="control readonly" readonly>
-          <label for="claimDate">Claim Date</label><input id="claimDate" type="date" class="control" disabled>
+          <label for="claimDate">Claim Date</label><input id="claimDate" type="date" class="control" disabled required>
           <label for="claimType">Claim Type</label><select id="claimType" class="control" disabled><option>Pending Claim Type setup</option></select>
-          <label for="claimAmount">Amount</label><input id="claimAmount" class="control" type="number" disabled>
-          <label for="claimCertificate">Medical Certificate</label><input id="claimCertificate" class="control" disabled>
-          <label for="claimMedicalExpenses">Medical Expenses</label><input id="claimMedicalExpenses" class="control" disabled>
-          <label for="claimClinic">Clinic</label><input id="claimClinic" class="control" disabled>
-          <label for="claimDescription">Remarks</label><textarea id="claimDescription" class="control" rows="3" disabled></textarea>
-          <label for="claimReceipt">Clinic Image</label><input id="claimReceipt" type="file" class="control" disabled>
+          <label for="claimAmount">Amount</label><input id="claimAmount" class="control" type="number" min="0.01" max="999999999.99" step="0.01" disabled required>
+          <label for="claimCertificate">Medical Certificate</label><select id="claimCertificate" class="control" disabled required><option value="No">No</option><option value="Yes">Yes</option></select>
+          <label for="claimMedicalExpenses">Medical Expenses</label><select id="claimMedicalExpenses" class="control" disabled required><option value="Yes">Yes</option></select>
+          <label for="claimClinic">Clinic</label><input id="claimClinic" class="control" maxlength="200" disabled required>
+          <label for="claimDescription">Remarks</label><textarea id="claimDescription" class="control" rows="3" maxlength="1000" disabled></textarea>
+          <label for="claimReceipt">Clinic Image</label><input id="claimReceipt" type="file" class="control" accept="image/jpeg,image/png" disabled required>
         </div>
         <div class="form-actions"><button id="claimCancel" type="button" class="btn outline">Back to Report</button><button id="claimSave" type="submit" class="btn primary" disabled>Submit Claim</button></div>
       </form>
@@ -343,7 +343,7 @@
         <div class="hr-filters audit-filters">
           <label>Date <span class="mobile-native-field"><input id="activityDate" type="date" class="control"></span></label>
           <label>User <select id="activityStaff" class="control"><option value="">All Users</option></select></label>
-          <label>Module <select id="activityModule" class="control"><option value="">All Modules</option><option>Clock</option><option>Clock Late Approval</option><option>Clock Adjustment Approval</option><option>Leave</option><option>Leave Approval</option><option>Overtime</option><option>OT Approval</option><option>Staff</option><option>Leave Entitlement</option><option>Calendar</option></select></label>
+          <label>Module <select id="activityModule" class="control"><option value="">All Modules</option><option>Clock</option><option>Clock Late Approval</option><option>Clock Adjustment Approval</option><option>Leave</option><option>Leave Approval</option><option>Overtime</option><option>OT Approval</option><option>Claim</option><option>Claim Approval</option><option>Staff</option><option>Leave Entitlement</option><option>Calendar</option></select></label>
           <label>Action <select id="activityAction" class="control"><option value="">All Actions</option><option>Add</option><option>Edit</option><option>Approve</option><option>Reject</option><option>Remove</option><option>Clock</option><option>Adjustment</option></select></label>
           <label>Result <select id="activityResult" class="control"><option value="">All Results</option><option>Success</option><option value="Unconfirmed">Unconfirmed</option><option value="Intent">Pending Verification</option></select></label>
           <label>Search <input id="activitySearch" class="control" placeholder="User / record / target ID" maxlength="300"></label>
@@ -424,7 +424,7 @@
         <section id="claimReportDetail" class="report-card report-detail hidden">
           <div class="table-head"><div><h2>Claim</h2><p id="claimReportStatus" role="status">Loading...</p></div><button id="claimReportApply" type="button" class="btn outline">Claim Form</button></div>
           <div class="table-wrap"><table><thead><tr><th>Date</th><th>Amount</th><th>Status</th></tr></thead><tbody id="claimReportRows"></tbody></table></div>
-          <div class="table-head"><div><h2>Claim Entitlement</h2><p>Configured allowance only; balance rules are not verified.</p></div></div>
+          <div class="table-head"><div><h2>Claim Entitlement</h2><p>Configured allowance (not remaining balance).</p></div></div>
           <div class="table-wrap"><table><thead><tr><th>Year</th><th>Claim Type</th><th>Total</th></tr></thead><tbody id="claimEntitlementRows"></tbody></table></div>
         </section>
         <section id="leaveReportDetail" class="report-card report-detail hidden">
@@ -492,6 +492,7 @@
           <input id="approvalSearch" class="control" placeholder="Search staff / department / type">
         </div>
         <div class="table-wrap"><table><thead id="approvalTableHead"></thead><tbody id="approvalRows"></tbody></table></div>
+        <dialog id="claimReceiptDialog" class="hr-edit-dialog"><h2>Clinic Image</h2><p id="claimReceiptStatus" role="status"></p><img id="claimReceiptImage" alt="Clinic receipt" style="max-width:100%;max-height:60vh;object-fit:contain"><div class="form-actions"><button id="claimReceiptClose" type="button" class="btn outline">Close</button></div></dialog>
         <dialog id="leaveApprovalDialog" class="hr-edit-dialog"><form id="leaveApprovalActionForm">
           <h2 id="leaveApprovalActionTitle">Leave Approval</h2><p id="leaveApprovalActionInfo" class="leave-hint"></p>
           <label class="field-label" for="leaveApprovalRemark">Remark (optional)</label><textarea id="leaveApprovalRemark" class="control" maxlength="1000" rows="3"></textarea>
