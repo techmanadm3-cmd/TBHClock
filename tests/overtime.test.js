@@ -63,4 +63,40 @@ assert(html.indexOf('data-report-panel="today"')<html.indexOf('data-report-panel
 assert(html.indexOf('data-report-panel="otsubmission"')<html.indexOf('data-report-panel="working"'));
 assert(html.indexOf('data-approval-tab="adjustment"')<html.indexOf('data-approval-tab="ot"'));
 assert(html.indexOf('data-approval-tab="ot"')<html.indexOf('data-approval-tab="leave"'));
-console.log('OT tests passed');
+assert.match(items[0].revision,/^[a-f0-9]{64}$/);
+assert.equal(OT.revision(rec,images),OT.revision({...rec},[...images].reverse()));
+assert.doesNotThrow(()=>OT.requireRevision(rec,images,OT.revision(rec,images)));
+assert.throws(()=>OT.requireRevision({...rec,Remarks:'AppSheet edit'},images,OT.revision(rec,images)),e=>e.statusCode===409);
+assert.throws(()=>OT.requireRevision(rec,[...images,{type:'After',key:'new',slot:1,path:'OT_Image_Images/new.jpg'}],OT.revision(rec,images)),e=>e.statusCode===409);
+assert.throws(()=>OT.requireRevision(rec,images,undefined),e=>e.statusCode===409);
+async function crossPlatform(){
+  const pending=Object.fromEntries(OT.OT_HEADERS.map((h,i)=>[h,row[i]]));
+  pending.Date='14/12/2026';
+  let rows=[OT.OT_HEADERS,OT.OT_HEADERS.map(h=>pending[h]??'')],writes=0,changeDuringAudit=false,moveDuringAudit=false;
+  const staffHeaders=[...new Set(staff.flatMap(x=>Object.keys(x)))];
+  const staffRaw=[staffHeaders,...staff.map(x=>staffHeaders.map(h=>x[h]??''))];
+  const sheets={get:async range=>range.startsWith('Staff')?staffRaw:range.startsWith('OT_Image')?[OT.IMAGE_HEADERS]:structuredClone(rows),batchUpdateValues:async entries=>{
+    writes++;
+    for(const entry of entries){const m=entry.range.match(/^OT!([A-Y])(\d+)$/);rows[Number(m[2])-1][m[1].charCodeAt(0)-65]=entry.values[0][0]}
+  }};
+  const handler=createOTHandler({sheets,lock:async(k,fn)=>fn(),audit:{run:async(u,m,fn)=>{
+    if(changeDuringAudit)rows[1][OT.OT_HEADERS.indexOf('Remarks')]='External edit';
+    if(moveDuringAudit)rows.splice(1,0,OT.OT_HEADERS.map(h=>h==='Key'?'OTHER':''));
+    return fn();
+  }},cache:new Map(),readJson:async req=>req.body,json:(res,status,data)=>({status,data}),authMode:'sso'});
+  const approve=revision=>handler({method:'POST',body:{id,stage:'before',action:'approve',revision}},null,new URL('https://example.invalid/api/ot/approval'),{staffCode:'M',email:'m@example.invalid'});
+  const rev=OT.revision(pending,[]);
+  await assert.rejects(()=>approve('0'.repeat(64)),e=>e.statusCode===409);
+  assert.equal(writes,0);
+  changeDuringAudit=true;
+  await assert.rejects(()=>approve(rev),e=>e.statusCode===409);
+  assert.equal(writes,0);
+  changeDuringAudit=false;
+  rows[1][OT.OT_HEADERS.indexOf('Remarks')]='';
+  moveDuringAudit=true;
+  assert.equal((await approve(rev)).status,200);
+  assert.equal(writes,1);
+  assert.equal(rows[1][OT.OT_HEADERS.indexOf('Approval')],'');
+  assert.equal(rows[2][OT.OT_HEADERS.indexOf('Approval')],'Approve');
+}
+crossPlatform().then(()=>console.log('OT tests passed')).catch(e=>{console.error(e);process.exitCode=1});
