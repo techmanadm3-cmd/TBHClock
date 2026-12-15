@@ -60,10 +60,21 @@ assert.deepEqual(approvalRecords([row('other','C','Pending')],staff,staff[0]),[]
   const post=(route,u,body)=>reader({method:'POST',body},null,new URL('https://example.test/api/claim/'+route),u);
   const form=await get('form',bob);assert.equal(form.body.transactionsEnabled,true);
   const id=form.body.requestId;
-  const body={id,type:'Medical',date:'2026-12-15',certificate:'Yes',expenses:'Yes',clinic:'Test Clinic',amount:'20.50',remarks:'Test',receipt:'data:image/jpeg;base64,/9j/2Q=='};
+  const body={id,type:'Medical',date:'2026-12-15',certificate:'data:image/jpeg;base64,/9j/2Q==',expenses:'data:image/jpeg;base64,/9j/2Q==',clinic:'Test Clinic',amount:'20.50',remarks:'Test',receipt:'data:image/jpeg;base64,/9j/2Q=='};
   assert.equal((await post('submit',{...bob,preview:true},body)).status,403);
   assert.equal((await post('submit',bob,body)).body.status,'Pending');
   assert.equal((await post('submit',bob,body)).status,200);assert.equal(records.length,2);
+  assert.match(records[1][3],/-certificate-[a-f0-9]{16}\.jpg$/);
+  assert.match(records[1][4],/-expenses-[a-f0-9]{16}\.jpg$/);
+  assert.match(records[1][10],/-clinic-[a-f0-9]{16}\.jpg$/);
+  assert.notEqual(records[1][3],records[1][4]);
+  assert.equal(auditEvents[0].after['Attachment Count'],3);
+  assert.equal((await get('receipt',alice,'?id='+id+'&slot=certificate')).status,200);
+  assert.equal((await get('receipt',alice,'?id='+id+'&slot=expenses')).status,200);
+  assert.equal((await get('receipt',carol,'?id='+id+'&slot=certificate')).status,404);
+  assert.equal((await get('receipt',alice,'?id='+id+'&slot=invalid')).status,400);
+  assert.deepEqual((await get('approval',alice)).body.items[0].images,{certificate:true,expenses:true,clinic:true});
+  assert(!JSON.stringify((await get('approval',alice)).body).includes('claim-receipts/'));
   assert.equal((await post('submit',bob,{...body,amount:'21'})).status,409);
   assert.equal((await get('receipt',carol,'?id='+id)).status,404);
   assert.equal((await get('receipt',alice,'?id='+id)).status,200);
@@ -82,9 +93,13 @@ assert.deepEqual(approvalRecords([row('other','C','Pending')],staff,staff[0]),[]
   assert.equal((await post('submit',bob,{...body,id:second,amount:'',certificate:'',expenses:'',clinic:'',remarks:'',receipt:null})).body.status,'Pending');
   assert.equal((await post('action',alice,{id:second,action:'reject'})).body.status,'Rejected');
   const third='C-'+'d'.repeat(32);
-  assert.equal((await post('submit',bob,{...body,id:third,amount:'15000',receipt:null})).body.status,'Pending');
+  assert.equal((await post('submit',bob,{...body,id:third,amount:'15000',certificate:null,expenses:null,receipt:null})).body.status,'Pending');
   assert.equal((await post('action',alice,{id:third,action:'approve'})).body.status,'Approved');
   assert.equal((await get('report',bob)).body.items.length,3);
-  console.log('Basic Claim workflow: no entitlement or policy cap, optional fields, direct approver, approve/reject, receipt scope, idempotency and audit PASS');
+  const fourth='C-'+'e'.repeat(32);
+  assert.equal((await post('submit',bob,{...body,id:fourth,certificate:'Yes'})).status,400);
+  assert.equal((await post('submit',bob,{...body,id:fourth,expenses:'data:image/jpeg;base64,YWJj'})).status,400);
+  assert.equal(records.length,4);
+  console.log('Basic Claim workflow: separate MC/receipt/clinic images, optional fields, direct approver, approve/reject, attachment scope, idempotency and audit PASS');
  }finally{fs.rmSync(root,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});
