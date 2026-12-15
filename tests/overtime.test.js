@@ -63,7 +63,7 @@ assert.deepEqual([...html.matchAll(/data-report-panel="(today|working|attendance
 assert.deepEqual([...html.matchAll(/data-approval-tab="([^"]+)"/g)].map(m=>m[1]),['late','adjustment','ot-before','ot-after','leave']);
 assert(!html.includes('id="otApprovalStage"'));
 const app=fs.readFileSync('public/app.js','utf8'),ui=fs.readFileSync('public/overtime.js','utf8');
-assert(app.includes("  $('[data-approval-tab]').forEach"));
+assert(app.includes("  $$('[data-approval-tab]').forEach"));
 assert(!/^\s*\$\('\[data-approval-tab\]'\)\.forEach/m.test(app));
 assert(!app.includes("$('#otApprovalCount')"));
 assert(ui.includes("stage==='after'?'After OT Approval':'Before OT Approval'"));
