@@ -2196,19 +2196,20 @@ function closeWorkingDetails(){
 }
 
 let leaveApprovalData=null,leaveApprovalError='',approvalLoadSeq=0,leaveApprovalSelected=null,leaveApprovalSaving=false;
+function isOTApprovalTab(tab){return tab==='ot-before'||tab==='ot-after'}
 async function loadApprovals(){
   const seq=++approvalLoadSeq,identity=currentUser;
   const clock=!!identity?.canOpenApproval,leave=!!identity?.canOpenLeaveApproval,ot=!!identity?.canOpenOTApproval;
-  const allowed=tab=>tab==='ot'?ot:tab==='leave'?leave:clock;
+  const allowed=tab=>isOTApprovalTab(tab)?ot:tab==='leave'?leave:clock;
   $('[data-approval-tab]').forEach(b=>b.classList.toggle('hidden',!allowed(b.dataset.approvalTab)));
-  if(!allowed(approvalTab))approvalTab=clock?'late':ot?'ot':'leave';
-  otApprovalItems=[];otApprovalError='Loading...';$('#otApprovalCount').textContent='—';
+  if(!allowed(approvalTab))approvalTab=clock?'late':ot?'ot-before':'leave';
+  otApprovalItems=[];otApprovalError='Loading...';otUpdateApprovalCounts();
   $$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===approvalTab));
   approvalData={late:[],adjustments:[]};leaveApprovalData=null;leaveApprovalError='';
   $('#lateCount').textContent='—';$('#adjustmentCount').textContent='—';$('#leaveApprovalCount').textContent='—';renderApprovals();
   const same=()=>seq===approvalLoadSeq&&identity===currentUser&&!$('#approvalView').classList.contains('hidden');
   await Promise.allSettled([
-    ot?api('/api/ot/approval').then(data=>{if(!same())return;otApprovalItems=data.items;otApprovalError='';$('#otApprovalCount').textContent=data.items.length;if(approvalTab==='ot')renderApprovals()}).catch(e=>{if(!same())return;otApprovalError=e.message;$('#otApprovalCount').textContent='—';if(approvalTab==='ot')renderApprovals()}):Promise.resolve(),
+    ot?api('/api/ot/approval').then(data=>{if(!same())return;otApprovalItems=data.items;otApprovalError='';otUpdateApprovalCounts();if(isOTApprovalTab(approvalTab))renderApprovals()}).catch(e=>{if(!same())return;otApprovalError=e.message;otUpdateApprovalCounts();if(isOTApprovalTab(approvalTab))renderApprovals()}):Promise.resolve(),
     clock?api('/api/approval-center').then(data=>{if(!same())return;approvalData=data;$('#lateCount').textContent=data.late.length;$('#adjustmentCount').textContent=data.adjustments.length;if(approvalTab==='late'||approvalTab==='adjustment')renderApprovals()}).catch(e=>{if(same())toast(e.message,'error')}):Promise.resolve(),
     leave?api('/api/approval-center/leave').then(data=>{if(!same())return;leaveApprovalData=data;$('#leaveApprovalCount').textContent=data.items.length;if(approvalTab==='leave')renderApprovals()}).catch(e=>{if(!same())return;leaveApprovalError=e.message;if(approvalTab==='leave')renderApprovals()}):Promise.resolve()
   ]);
@@ -2278,7 +2279,7 @@ async function viewLeaveDocument(button){
   }catch(e){if(seq===leaveDocumentSeq)$('#leaveDocumentStatus').textContent=e.message}
   finally{button.disabled=false}
 }
-function setApprovalTab(tab){if(tab==='ot'?!currentUser?.canOpenOTApproval:tab==='leave'?!currentUser?.canOpenLeaveApproval:!currentUser?.canOpenApproval)return;otResetDetail();approvalTab=tab;$$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===tab));renderApprovals()}
+function setApprovalTab(tab){if(isOTApprovalTab(tab)?!currentUser?.canOpenOTApproval:tab==='leave'?!currentUser?.canOpenLeaveApproval:!currentUser?.canOpenApproval)return;otResetDetail();approvalTab=tab;$$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===tab));renderApprovals()}
 function approvalActionAttrs(x){
   return `data-clock-key="${esc(x.key)}" data-clock-row="${esc(x.sheetRow||'')}" data-clock-date="${esc(x.date)}" data-clock-time="${esc(x.time)}" data-clock-staff="${esc(x.staffCode)}" data-clock-type="${esc(x.type)}"`;
 }
@@ -2332,8 +2333,7 @@ async function submitLateApproval(button){return submitApprovalAction(button,'la
 async function submitAdjustmentApproval(button){return submitApprovalAction(button,'adjustment')}
 function renderApprovals(){
   const q=$('#approvalSearch').value.trim().toLowerCase();
-  $('#otApprovalStage').classList.toggle('hidden',approvalTab!=='ot');
-  if(approvalTab==='ot'){otRenderApprovals(q);return}
+  if(isOTApprovalTab(approvalTab)){otRenderApprovals(q,approvalTab==='ot-before'?'before':'after');return}
   if(approvalTab==='leave'){renderLeaveApprovals(q);return}
   const list=(approvalTab==='late'?approvalData.late:approvalData.adjustments).filter(x=>!q||`${x.name} ${x.staffCode} ${x.department} ${x.type} ${x.remarks}`.toLowerCase().includes(q));
   if(approvalTab==='late'){
