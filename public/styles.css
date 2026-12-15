@@ -673,3 +673,12 @@ body{background:#f3f6fb}
   #auditLoginPanel .hr-filters>label{grid-column:auto;min-width:0}
   #auditLoginPanel .hr-filters .mobile-native-field{min-width:0;max-width:100%}
 }
+
+/* Claim Entitlement: readable table headers, matching the HR Settings design. */
+#hrClaimHead th{font-size:13px;font-weight:700;line-height:1.35;letter-spacing:0;text-transform:none;color:#173b68;vertical-align:middle;background:#f5f8fc}
+#hrClaimHead th:has(.hr-sort-btn){padding:0}
+#hrClaimHead .hr-sort-btn{appearance:none;display:flex;align-items:center;width:100%;min-height:44px;padding:13px 16px;border:0;border-radius:0;background:transparent;color:inherit;font:inherit;text-align:left;white-space:nowrap;cursor:pointer}
+#hrClaimHead .hr-sort-btn:hover,#hrClaimHead .hr-sort-btn:focus-visible{background:#eaf3fc;color:#075aaa}
+#hrClaimHead .hr-sort-btn:focus-visible{outline:2px solid #075aaa;outline-offset:-2px}
+#hrClaimHead th:last-child{padding:13px 16px;text-align:left}
+@media(max-width:760px){#hrClaimHead th{font-size:12px}#hrClaimHead .hr-sort-btn,#hrClaimHead th:last-child{padding:12px}}
