@@ -46,6 +46,7 @@
       <button class="nav-item active" data-view="clock" title="Clock"><span>◷</span><em>Clock</em></button>
       <button class="nav-item hidden" data-view="overtime" title="Overtime"><span aria-hidden="true">◴</span><em>Overtime</em></button>
       <button class="nav-item hidden" data-view="leave" title="Leave"><span aria-hidden="true">▦</span><em>Leave</em></button>
+      <button class="nav-item hidden" data-view="claim" title="Claim"><span aria-hidden="true">▤</span><em>Claim</em></button>
       <button class="nav-item" data-view="staff" title="Staff"><span class="nav-staff-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M16 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-8 1a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8 1c-2.67 0-8 1.34-8 4v2h14v-2c0-2.66-3.33-4-6-4ZM8 14c-3.11 0-6 1.56-6 4v1h4v-2c0-1.13.58-2.12 1.56-2.94A7.8 7.8 0 0 1 8 14Z"/></svg></span><em>Staff</em></button>
       <button class="nav-item hidden" data-view="history" title="History"><span aria-hidden="true">◴</span><em>History</em></button>
       <button class="nav-item hidden" data-view="hr" title="HR Settings"><span aria-hidden="true">⚙</span><em>HR Settings</em></button>
@@ -260,6 +261,22 @@
         <div class="hr-paging"><button id="leaveDateCancel" type="button" class="btn outline">Cancel</button></div>
       </dialog>
     </section>
+    <section id="claimView" class="view hidden">
+      <div class="page-hero"><div><div class="page-title-line"><span class="page-icon square-icon" aria-hidden="true">▤</span><h1>Claim</h1></div><p>Claim application</p></div></div>
+      <form id="claimForm" class="clock-card">
+        <p class="leave-hint" role="status">Claim setup is incomplete. Form fields shown below are provisional; submission is not available.</p>
+        <div class="form-grid">
+          <label for="claimStaff">Staff Name</label><input id="claimStaff" class="control readonly" readonly>
+          <label for="claimDepartment">Department</label><input id="claimDepartment" class="control readonly" readonly>
+          <label for="claimDate">Claim Date</label><input id="claimDate" type="date" class="control" disabled>
+          <label for="claimType">Claim Type</label><select id="claimType" class="control" disabled><option>Pending Claim Type setup</option></select>
+          <label for="claimAmount">Amount</label><input id="claimAmount" class="control" type="number" disabled>
+          <label for="claimDescription">Description</label><textarea id="claimDescription" class="control" rows="3" disabled></textarea>
+          <label for="claimReceipt">Receipt</label><input id="claimReceipt" type="file" class="control" disabled>
+        </div>
+        <div class="form-actions"><button id="claimCancel" type="button" class="btn outline">Back to Report</button><button id="claimSave" type="submit" class="btn primary" disabled>Submit Claim</button></div>
+      </form>
+    </section>
     <section id="hrView" class="view hidden">
       <div class="page-hero"><div><div class="page-title-line"><span class="page-icon square-icon">⚙</span><h1>HR Settings</h1></div><p>Manage company HR configurations</p></div></div>
       <section id="hrSettingsMenu" class="module-section">
@@ -355,6 +372,9 @@
             <button class="module-card hidden" data-report-panel="otsubmission">
               <span class="module-icon worker" aria-hidden="true">◴</span><span><strong>OT Submission</strong><small>Human Resource</small></span>
             </button>
+            <button class="module-card hidden" data-report-panel="claim">
+              <span class="module-icon entitlement-report-icon" aria-hidden="true">▤</span><span><strong>Claim</strong><small>Human Resource</small></span>
+            </button>
           </div>
         </section>
         <section id="leaveReportSection" class="module-section leave-report-section hidden">
@@ -397,6 +417,9 @@
           </div>
           <div class="table-wrap"><table><thead><tr><th class="ot-date-head" aria-sort="descending"><button type="button" class="hr-sort-btn" id="otSortDate">Date <span class="ot-sort-indicator" aria-hidden="true">↓</span></button></th><th>Staff</th><th>Department</th><th>Estimated OT</th><th>Actual OT</th><th>Purpose</th><th>Before</th><th>After</th><th>Status</th><th>Action</th></tr></thead><tbody id="otReportRows"></tbody></table></div>
           <div class="hr-paging"><button id="otPrev" type="button" class="btn outline">Previous</button><span id="otPage"></span><button id="otNext" type="button" class="btn outline">Next</button></div>
+        </section>
+        <section id="claimReportDetail" class="report-card report-detail hidden">
+          <div class="table-head"><div><h2>Claim</h2><p role="status">Claim data mapping has not been configured. No claim records or balances are loaded.</p></div><button id="claimReportApply" type="button" class="btn outline">Claim Form</button></div>
         </section>
         <section id="leaveReportDetail" class="report-card report-detail hidden">
           <div class="table-head"><div><h2 id="leaveReportTitle">Leave</h2><p id="leaveReportMeta" role="status"></p></div><button id="leaveReportRefresh" class="btn outline" type="button">Refresh</button></div>
@@ -456,6 +479,7 @@
           <button class="approval-tab hidden" data-approval-tab="ot-before">Before OT Approval <span id="otBeforeCount">—</span></button>
           <button class="approval-tab hidden" data-approval-tab="ot-after">After OT Approval <span id="otAfterCount">—</span></button>
           <button class="approval-tab" data-approval-tab="leave">Leave Approval <span id="leaveApprovalCount">—</span></button>
+          <button class="approval-tab hidden" data-approval-tab="claim">Claim Approval <span id="claimApprovalCount">—</span></button>
         </div>
         <div class="table-head approval-head">
           <div><h2 id="approvalTitle">Clock Late Approval</h2><p>Table view</p></div>
