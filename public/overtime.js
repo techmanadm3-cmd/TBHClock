@@ -1,5 +1,5 @@
 'use strict';
-let otFormData=null,otFormSeq=0,otSaving=false,otReportData=[],otReportSeq=0,otReportPage=1,otDescending=true,otApprovalItems=[],otApprovalStage='before',otApprovalError='',otSelected=null,otDetailSeq=0,otDetailBusy=false,otPhotoUrls=[];
+let otFormData=null,otFormSeq=0,otSaving=false,otReportData=[],otReportSeq=0,otReportPage=1,otDescending=true,otApprovalItems=[],otApprovalError='',otSelected=null,otDetailSeq=0,otDetailBusy=false,otPhotoUrls=[];
 function otDuration(n){return Number.isFinite(n)?Math.floor(n/60)+'h '+String(Math.floor(n%60)).padStart(2,'0')+'m':'—'}
 function otVisible(view){return !$('#'+view+'View').classList.contains('hidden')}
 function otResetDetail(){
@@ -64,14 +64,15 @@ function otRenderReport(){
   $('#otReportRows').innerHTML=rows.slice((otReportPage-1)*10,otReportPage*10).map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'<small>'+esc(x.staffCode)+'</small></td><td>'+esc(x.department)+'</td><td>'+esc(otDuration(x.minutes))+'</td><td>'+esc(otDuration(x.actualMinutes))+'</td><td>'+esc(x.purpose)+'</td><td>'+esc(x.before)+'</td><td>'+esc(x.after)+'</td><td>'+esc(x.status)+'</td><td><button type="button" class="btn outline" data-ot-record="'+esc(x.id)+'">View</button></td></tr>').join('')||'<tr><td colspan="10" class="empty-cell">No OT records</td></tr>';
 }
 function otOpenReport(){if(!$('#otMonth').value)$('#otMonth').value=todayMY().slice(0,7);otLoadReport()}
-function otRenderApprovals(q=''){
-  $('#otApprovalStage').classList.remove('hidden');$('#approvalTitle').textContent='OT Approval';
-  $('#otBeforeCount').textContent=otApprovalItems.filter(x=>x.stage==='before').length;
-  $('#otAfterCount').textContent=otApprovalItems.filter(x=>x.stage==='after').length;
-  $('#otApprovalCount').textContent=otApprovalError?'—':otApprovalItems.length;
-  $$('[data-ot-stage]').forEach(b=>b.classList.toggle('active',b.dataset.otStage===otApprovalStage));
+function otUpdateApprovalCounts(){
+  $('#otBeforeCount').textContent=otApprovalError?'—':otApprovalItems.filter(x=>x.stage==='before').length;
+  $('#otAfterCount').textContent=otApprovalError?'—':otApprovalItems.filter(x=>x.stage==='after').length;
+}
+function otRenderApprovals(q='',stage='before'){
+  $('#approvalTitle').textContent=stage==='after'?'After OT Approval':'Before OT Approval';
+  otUpdateApprovalCounts();
   $('#approvalTableHead').innerHTML='<tr><th>Date</th><th>Staff</th><th>Department</th><th>Estimated OT</th><th>Actual OT</th><th>Purpose</th><th>Images</th><th>Action</th></tr>';
-  const list=otApprovalItems.filter(x=>x.stage===otApprovalStage&&(!q||[x.name,x.department,x.staffCode,x.purpose].join(' ').toLowerCase().includes(q)));
+  const list=otApprovalItems.filter(x=>x.stage===stage&&(!q||[x.name,x.department,x.staffCode,x.purpose].join(' ').toLowerCase().includes(q)));
   $('#approvalRows').innerHTML=list.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.department)+'</td><td>'+esc(otDuration(x.minutes))+'</td><td>'+esc(otDuration(x.actualMinutes))+'</td><td>'+esc(x.purpose)+'</td><td>'+x.images.length+'</td><td><button type="button" class="btn outline" data-ot-approve="'+esc(x.id)+'">Review</button></td></tr>').join('')||'<tr><td colspan="8" class="empty-cell">'+esc(otApprovalError||'No pending items')+'</td></tr>';
 }
 function otOpenDetail(x,source){
@@ -132,7 +133,6 @@ function otBind(){
   $('#otSortDate').onclick=()=>{otDescending=!otDescending;otReportPage=1;otRenderReport()};
   $('#otReportRows').onclick=e=>{const b=e.target.closest('[data-ot-record]');if(b)otOpenDetail(otReportData.find(x=>x.id===b.dataset.otRecord),'report')};
   $('#approvalRows').addEventListener('click',e=>{const b=e.target.closest('[data-ot-approve]');if(b)otOpenDetail(otApprovalItems.find(x=>x.id===b.dataset.otApprove),'approval')});
-  $$('[data-ot-stage]').forEach(b=>b.onclick=()=>{otApprovalStage=b.dataset.otStage;otRenderApprovals($('#approvalSearch').value.trim().toLowerCase())});
   $('#otImageForm').onsubmit=e=>otDetailSubmit(e,'image');$('#otActionForm').onsubmit=e=>otDetailSubmit(e,'approval');
   $('#otDetailClose').onclick=()=>{if(!otDetailBusy)otResetDetail()};
   $('#otDetailDialog').addEventListener('cancel',e=>{e.preventDefault();if(!otDetailBusy)otResetDetail()});
