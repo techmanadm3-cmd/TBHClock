@@ -176,4 +176,25 @@ assert(ui.includes('if(!selected.editing||!type)')&&ui.includes("reason:action==
 assert.equal(OT.makeItems({raw:[OT.OT_HEADERS,OT.OT_HEADERS.map(h=>({...rec,'Before Reason':'legacy','After Reason':'legacy'})[h]??'')],imageRaw,staff,user,month:'2026-12'})[0].beforeReason,'');
 
 assert(ui.includes("if(action==='approve'&&!x.canApproveStage)"));
-Promise.all([crossPlatform(),mandatorySubmit()]).then(()=>console.log('OT tests passed')).catch(e=>{console.error(e);process.exitCode=1});
+async function automaticPhotos(){
+  const figures=[],requests=[],revoked=[],urls=[];
+  function node(tag){return {tag,children:[],textContent:'',append(x){this.children.push(x)},querySelector(t){return this.children.find(x=>x.tag===t)},insertBefore(x,b){this.children.splice(this.children.indexOf(b),0,x)},remove(){},setAttribute(){}}}
+  const photoCtx=vm.createContext({URLSearchParams,AbortController,URL:{createObjectURL(){const u='blob:test-'+urls.length;urls.push(u);return u},revokeObjectURL(u){revoked.push(u)}},document:{createElement:node},fetch:async(url,options)=>{requests.push({url,options});return {ok:!url.includes('key=missing'),blob:async()=>({type:'image/jpeg'})}},currentUser:{preview:true}});
+  vm.runInContext(ui,photoCtx);
+  const selected={x:{id:'OT-test'},identity:photoCtx.currentUser};photoCtx.selected=selected;
+  vm.runInContext('otSelected=selected;otDetailSeq=1',photoCtx);
+  function job(type,key,slot){const figure=node('figure');figure.append(node('figcaption'));figures.push(figure);return {image:{type,key,slot},figure}}
+  const controller=new AbortController(),jobs=[job('Before','b',1),job('After','a',1),job('After','missing',2)];
+  await photoCtx.otLoadPhotoQueue(selected,1,controller.signal,jobs,'preview@example.invalid');
+  assert.equal(requests.length,3);
+  assert(requests.every(r=>r.options.headers['x-tbh-preview-email']==='preview@example.invalid'&&r.options.cache==='no-store'&&r.options.signal===controller.signal));
+  assert.equal(figures[0].children[0].tag,'img');assert.equal(figures[1].children[0].tag,'img');
+  assert(figures[2].children[0].textContent.includes('Image not available'));
+  controller.abort();await photoCtx.otLoadPhotoQueue(selected,1,controller.signal,[job('Before','late',2)],'');assert.equal(requests.length,3);
+  assert.equal(urls.length,2);
+}
+assert(!ui.includes("b.textContent='View '+type+' Image '"));
+assert(ui.includes('void otLoadPhotoQueue(otSelected,seq,otPhotoController.signal,jobs,previewEmail)'));
+assert(ui.includes('otPhotoController?.abort()')&&ui.includes('URL.revokeObjectURL(u)'));
+assert(otCss.includes('.ot-evidence-photo{display:block;width:100%;height:auto;')&&otCss.includes('object-fit:contain'));
+Promise.all([crossPlatform(),mandatorySubmit(),automaticPhotos()]).then(()=>console.log('OT tests passed')).catch(e=>{console.error(e);process.exitCode=1});
