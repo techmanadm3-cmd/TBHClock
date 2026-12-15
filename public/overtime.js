@@ -83,10 +83,40 @@ function otRenderApprovals(q='',stage='before'){
   const list=otApprovalItems.filter(x=>x.stage===stage&&(!q||[x.name,x.department,x.staffCode,x.purpose].join(' ').toLowerCase().includes(q)));
   $('#approvalRows').innerHTML=list.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.department)+'</td><td>'+esc(otDuration(x.minutes))+'</td><td>'+esc(otDuration(x.actualMinutes))+'</td><td>'+esc(x.purpose)+'</td><td>'+(x.images.filter(i=>i.type===(stage==='before'?'Before':'After')).length||'Missing')+'</td><td><button type="button" class="btn outline" data-ot-approve="'+esc(x.id)+'">Review</button></td></tr>').join('')||'<tr><td colspan="8" class="empty-cell">'+esc(otApprovalError||'No pending items')+'</td></tr>';
 }
+function otDetailPairs(x){
+  const pairs=[['Date',x.date],['Staff ID',x.staffCode],['Department',x.department],['Estimated OT',otDuration(x.minutes)],['Actual OT',otDuration(x.actualMinutes)],['OT Purpose',x.purpose],['Remarks',x.remarks],['Status',x.status],['Before Approval',x.before],['Approved By',x.beforeBy]];
+  if(x.before==='Reject')pairs.push(['Before Reason',x.beforeReason]);
+  pairs.push(['After Approval',x.after],['After Approved By',x.afterBy]);
+  if(x.after==='Reject')pairs.push(['After Reason',x.afterReason]);
+  return pairs;
+}
+function otEditableImageType(x,source,preview){
+  return source==='report'&&!preview&&!x.readOnly?(x.uploadAfter?'After':x.uploadBefore?'Before':''):'';
+}
+function otSetEditMode(on){
+  const selected=otSelected;if(!selected||selected.identity!==currentUser)return;
+  const type=otEditableImageType(selected.x,selected.source,currentUser?.preview);
+  selected.editing=!!on&&!!type;
+  $('#otImageForm').classList.toggle('hidden',!selected.editing);
+  $('#otDetailEdit').classList.toggle('hidden',!type||selected.editing);
+  $('#otImageLabel').textContent='Add '+type+' Images';
+  $('#otDetailTitle').textContent=(selected.editing?'Edit OT · ':'OT · ')+selected.x.name;
+  $('#otDetailFiles').value='';
+  if(selected.editing)$('#otDetailFiles').focus();
+}
+function otSetRejectMode(on){
+  const selected=otSelected;if(!selected||selected.identity!==currentUser)return;
+  selected.rejecting=!!on&&selected.source==='approval'&&!!selected.x.stage&&!currentUser?.preview&&!selected.x.readOnly;
+  $('#otRejectFields').classList.toggle('hidden',!selected.rejecting);
+  $('#otRejectButtons').classList.toggle('hidden',!selected.rejecting);
+  $('#otDecisionButtons').classList.toggle('hidden',selected.rejecting);
+  const reason=$('#otActionReason');reason.required=selected.rejecting;reason.value='';
+  if(selected.rejecting)reason.focus();
+}
 function otOpenDetail(x,source){
   if(!x||otDetailBusy)return;otResetDetail();otSelected={x,source,identity:currentUser};const seq=otDetailSeq;
   $('#otDetailTitle').textContent='OT · '+x.name;
-  const pairs=[['Date',x.date],['Staff ID',x.staffCode],['Department',x.department],['Estimated OT',otDuration(x.minutes)],['Actual OT',otDuration(x.actualMinutes)],['OT Purpose',x.purpose],['Remarks',x.remarks],['Status',x.status],['Before Approval',x.before],['Approved By',x.beforeBy],['Before Reason',x.beforeReason],['After Approval',x.after],['After Approved By',x.afterBy],['After Reason',x.afterReason]];
+  const pairs=otDetailPairs(x);
   $('#otDetailInfo').innerHTML=pairs.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v||'—')+'</dd>').join('');
   const gallery=$('#otDetailImages');
   for(const type of ['Before','After']){
@@ -108,10 +138,9 @@ function otOpenDetail(x,source){
       };gallery.append(b);
     }
   }
-  const type=x.uploadAfter?'After':x.uploadBefore?'Before':'';
-  $('#otImageForm').classList.toggle('hidden',source!=='report'||!type||!!currentUser?.preview);
-  $('#otImageLabel').textContent='Add '+type+' Images';
-  $('#otActionForm').classList.toggle('hidden',source!=='approval'||!x.stage||!!currentUser?.preview);
+  otSetEditMode(false);
+  otSetRejectMode(false);
+  $('#otActionForm').classList.toggle('hidden',source!=='approval'||!x.stage||!!currentUser?.preview||x.readOnly);
   const approveButton=$('#otActionForm button[value="approve"]');
   approveButton.disabled=!x.canApproveStage;
   if(source==='approval'&&x.stage&&!x.canApproveStage&&!currentUser?.preview)$('#otDetailMessage').textContent=(x.stage==='before'?'Before':'After')+' OT Image is required before approval.';
@@ -123,13 +152,17 @@ async function otDetailSubmit(e,kind){
   const buttons=$$('#otDetailDialog button');buttons.forEach(b=>b.disabled=true);
   try{
     if(kind==='image'){
+      const type=otEditableImageType(x,source,currentUser?.preview);
+      if(!selected.editing||!type)throw Error('Open Edit to add images.');
       const images=await otReadFiles($('#otDetailFiles'));if(!images.length)throw Error('Select images.');
       if(selected!==otSelected||selected.identity!==currentUser)return;
-      await api('/api/ot/images',{method:'POST',body:JSON.stringify({id:x.id,type:x.uploadAfter?'After':'Before',revision:x.revision,images})});
+      await api('/api/ot/images',{method:'POST',body:JSON.stringify({id:x.id,type,revision:x.revision,images})});
     }else{
-      const action=e.submitter?.value;if(!['approve','reject'].includes(action))return;
+      const action=e.submitter?.value;if(!['approve','reject'].includes(action)||source!=='approval'||!x.stage||x.readOnly)return;
+      if(action==='reject'&&(!selected.rejecting||!$('#otActionReason').value.trim()))throw Error('Rejection reason is required.');
+      if(action==='approve'&&selected.rejecting)return;
       if(action==='approve'&&!x.canApproveStage)throw Error('Required OT Image is missing.');
-      await api('/api/ot/approval',{method:'POST',body:JSON.stringify({id:x.id,stage:x.stage,revision:x.revision,action,reason:$('#otActionReason').value})});
+      await api('/api/ot/approval',{method:'POST',body:JSON.stringify({id:x.id,stage:x.stage,revision:x.revision,action,reason:action==='reject'?$('#otActionReason').value.trim():''})});
     }
     if(selected!==otSelected||selected.identity!==currentUser)return;
     otResetDetail();toast(kind==='image'?'Images uploaded.':'OT approval saved.');
@@ -146,6 +179,10 @@ function otBind(){
   $('#otReportRows').onclick=e=>{const b=e.target.closest('[data-ot-record]');if(b)otOpenDetail(otReportData.find(x=>x.id===b.dataset.otRecord),'report')};
   $('#approvalRows').addEventListener('click',e=>{const b=e.target.closest('[data-ot-approve]');if(b)otOpenDetail(otApprovalItems.find(x=>x.id===b.dataset.otApprove),'approval')});
   $('#otImageForm').onsubmit=e=>otDetailSubmit(e,'image');$('#otActionForm').onsubmit=e=>otDetailSubmit(e,'approval');
+  $('#otDetailEdit').onclick=()=>{if(!otDetailBusy)otSetEditMode(true)};
+  $('#otEditCancel').onclick=()=>{if(!otDetailBusy)otSetEditMode(false)};
+  $('#otRejectStart').onclick=()=>{if(!otDetailBusy)otSetRejectMode(true)};
+  $('#otRejectCancel').onclick=()=>{if(!otDetailBusy)otSetRejectMode(false)};
   $('#otDetailClose').onclick=()=>{if(!otDetailBusy)otResetDetail()};
   $('#otDetailDialog').addEventListener('cancel',e=>{e.preventDefault();if(!otDetailBusy)otResetDetail()});
 }
