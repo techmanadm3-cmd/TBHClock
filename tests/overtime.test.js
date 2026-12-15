@@ -18,6 +18,7 @@ assert.throws(()=>OT.validateApplication({...v,minutes:1441},actor,now));
 assert.throws(()=>OT.validateApplication({...v,purpose:''},actor,now));
 assert.equal(OT.duration('02:30:00'),150);
 assert.equal(OT.duration(150/1440),150);
+assert.equal(OT.otDate(row[1]),v.date);assert.equal(OT.otDate('14/12/2026'),v.date);
 assert.equal(OT.canView(actor,actor),true);
 assert.equal(OT.canView(manager,actor),true);
 assert.equal(OT.canView(other,actor),false);
@@ -123,15 +124,19 @@ async function crossPlatform(){
 async function mandatorySubmit(){
   const today=require('../src/attendance').malaysiaNow().date;
   const sh=[...new Set(staff.flatMap(x=>Object.keys(x)))],sr=[sh,...staff.map(x=>sh.map(h=>x[h]??''))];
-  const main=[OT.OT_HEADERS],imgs=[OT.IMAGE_HEADERS];let uploads=0;
+  const main=[OT.OT_HEADERS],imgs=[OT.IMAGE_HEADERS];let uploads=0,uploadFails=false;
   const sheets={get:async range=>range.startsWith('Staff')?sr:range.startsWith('OT_Image')?structuredClone(imgs):structuredClone(main),
     append:async(range,r)=>{(range.startsWith('OT_Image')?imgs:main).push(r)}};
-  const drive={ready:async()=>true,upload:async name=>{uploads++;return 'OT_Image_Images/'+name}};
+  const drive={ready:async()=>true,upload:async name=>{if(uploadFails)throw Error('Drive unavailable');uploads++;return 'OT_Image_Images/'+name}};
   const handler=createOTHandler({sheets,drive,lock:async(k,fn)=>fn(),audit:{run:async(u,m,fn)=>fn()},cache:new Map(),readJson:async req=>req.body,json:(res,status,data)=>({status,data}),authMode:'sso'});
   const body={id,date:today,minutes:90,purpose:'Test',remarks:''};
   const submit=images=>handler({method:'POST',body:{...body,images}},null,new URL('https://example.invalid/api/ot/submit'),user);
   await assert.rejects(()=>submit([]),e=>e.statusCode===400);
   assert.equal(main.length,1);
+  uploadFails=true;
+  const partial=await submit(['data:image/jpeg;base64,/9j/2Q==']);
+  assert.equal(partial.data.imagesSaved,false);assert.equal(main.length,2);assert.equal(imgs.length,1);
+  uploadFails=false;
   const result=await submit(['data:image/jpeg;base64,/9j/2Q==']);
   assert.equal(result.data.imagesSaved,true);assert.equal(main.length,2);assert.equal(imgs.length,2);assert.equal(uploads,1);
   assert.equal((await submit(['data:image/jpeg;base64,/9j/2Q=='])).data.imagesSaved,true);
