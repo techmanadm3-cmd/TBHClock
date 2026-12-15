@@ -222,7 +222,7 @@
           <label for="otStaff">Staff Name <b>*</b></label><input id="otStaff" class="control readonly" readonly>
           <label for="otDept">Department</label><input id="otDept" class="control readonly" readonly>
           <label for="otDate">OT Date <b>*</b></label><input id="otDate" class="control" type="date" required>
-          <label for="otHours">Estimated Hours of OT <b>*</b></label><div><input id="otHours" class="control" type="number" min="0" max="24" step="1" value="2" required aria-label="Hours"><label for="otMinutes">Minutes</label><input id="otMinutes" class="control" type="number" min="0" max="59" step="1" value="0" required></div>
+          <label for="otDurationInput">Estimated Hours of OT <b>*</b></label><div class="ot-duration-field"><input id="otDurationInput" class="control" type="text" value="02:00" placeholder="HH:MM" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]|24:00" maxlength="5" required aria-describedby="otDurationHint" title="Enter duration as HH:MM, from 00:01 to 24:00"><small id="otDurationHint" class="leave-hint">HH:MM (e.g. 02:30 for 2 hours 30 minutes)</small></div>
           <label for="otPurpose">OT Purpose <b>*</b></label><textarea id="otPurpose" class="control" rows="3" maxlength="1000" required></textarea>
           <label for="otRemarks">Remarks</label><textarea id="otRemarks" class="control" rows="2" maxlength="2000"></textarea>
           <label for="otBeforeFiles">Before Images <b>*</b></label><div><input id="otBeforeFiles" class="control" type="file" accept="image/jpeg,image/png" multiple required><small class="leave-hint">At least one Before Image is compulsory. Up to five JPEG/PNG images per upload, maximum 2 MB each and 8 MB combined.</small></div>
@@ -390,12 +390,12 @@
         <section id="otReportDetail" class="report-card report-detail hidden">
           <div class="table-head"><div><h2>OT Submission</h2><p id="otReportMeta" role="status"></p></div><button id="otRefresh" class="btn outline" type="button">Refresh</button></div>
           <div class="hr-filters">
-            <label>Month <input id="otMonth" class="control" type="month"></label>
+            <label class="ot-month-filter">Month <input id="otMonth" class="control" type="month" lang="en" aria-label="Month and year"></label>
             <label>Department <select id="otDepartment" class="control"><option value="">All Departments</option></select></label>
             <label>Status <select id="otStatus" class="control"><option value="">All Statuses</option><option>Awaiting Before Images</option><option>Pending Before</option><option>Awaiting After Images</option><option>Pending After</option><option>Completed</option><option>Rejected</option><option>Review</option></select></label>
             <label>Search <input id="otSearch" class="control" placeholder="Staff / OT purpose"></label>
           </div>
-          <div class="table-wrap"><table><thead><tr><th><button type="button" class="hr-sort-btn" id="otSortDate">Date ↕</button></th><th>Staff</th><th>Department</th><th>Estimated OT</th><th>Actual OT</th><th>Purpose</th><th>Before</th><th>After</th><th>Status</th><th>Action</th></tr></thead><tbody id="otReportRows"></tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th class="ot-date-head" aria-sort="descending"><button type="button" class="hr-sort-btn" id="otSortDate">Date <span class="ot-sort-indicator" aria-hidden="true">↓</span></button></th><th>Staff</th><th>Department</th><th>Estimated OT</th><th>Actual OT</th><th>Purpose</th><th>Before</th><th>After</th><th>Status</th><th>Action</th></tr></thead><tbody id="otReportRows"></tbody></table></div>
           <div class="hr-paging"><button id="otPrev" type="button" class="btn outline">Previous</button><span id="otPage"></span><button id="otNext" type="button" class="btn outline">Next</button></div>
         </section>
         <section id="leaveReportDetail" class="report-card report-detail hidden">
