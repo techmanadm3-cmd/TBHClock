@@ -1,6 +1,6 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {malaysiaNow}=require('./attendance');
-const MODULES=['Clock','Clock Late Approval','Clock Adjustment Approval','Leave','Leave Approval','Staff','Leave Entitlement','Calendar','Overtime','OT Approval'];
+const MODULES=['Clock','Clock Late Approval','Clock Adjustment Approval','Leave','Leave Approval','Staff','Leave Entitlement','Calendar','Overtime','OT Approval','Claim','Claim Approval'];
 const ACTIONS=['Add','Edit','Approve','Reject','Remove','Clock','Adjustment'];
 // Explicit allowlists: never serialize request bodies, images, GPS, free-text medical reasons, tokens or attachment paths.
 const FIELDS=new Set(['Date','Time','Type','Adjustment','Approval','Approve By','Start Date','End Date','Day','Level','Full/Half Day','BF','Attachment Count','Staff Name','Department','Department1','Permission','Permission1','Status','Join Date','Job Title','Reporting To','Gender','Year','Entitlement','Holiday','Leave Type','Estimated OT Minutes','After Approval']);
