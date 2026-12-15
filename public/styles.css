@@ -667,3 +667,9 @@ body{background:#f3f6fb}
   #hrCalendarPanel .company-cal-layout>div{min-width:0}
   #hrCalendarPanel .company-cal-legend{gap:5px 10px;font-size:10px;line-height:1.4}
 }
+
+/* Login History: two equal-width filter rows on mobile. */
+@media(max-width:760px){
+  #auditLoginPanel .hr-filters>label{grid-column:auto;min-width:0}
+  #auditLoginPanel .hr-filters .mobile-native-field{min-width:0;max-width:100%}
+}
