@@ -612,6 +612,8 @@ async function showApp(user){
   window.TBHUserGuide?.close();
   $('[data-view="approval"]').classList.toggle('hidden',!canUseApprovalClient());
   $('[data-view="leave"]').classList.toggle('hidden',!currentUser?.canUseLeave);
+  $('[data-view="claim"]').classList.toggle('hidden',!canOpenClaimFoundation());
+  $('[data-report-panel="claim"]').classList.toggle('hidden',!canOpenClaimFoundation());
   $('[data-view="overtime"]').classList.toggle('hidden',!currentUser?.canUseOT);
   $('[data-report-panel="otsubmission"]').classList.toggle('hidden',!currentUser?.canUseOT);
   $('#leaveReportSection').classList.toggle('hidden',!currentUser?.canUseLeave);
@@ -1011,10 +1013,13 @@ function resumeClockLocation(){
   captureClockLocation({silent:true,force:true,stage:recoveryReturn?'Retry':'Resume'});
 }
 
+function canOpenClaimFoundation(){return authMode==='sso'&&!currentUser?.public&&!!currentUser?.canUseLeave}
+function canOpenClaimApprovalFoundation(){return canOpenClaimFoundation()&&!!currentUser?.canOpenLeaveApproval}
 function canUseApprovalClient(){return !!currentUser?.canOpenApproval||!!currentUser?.canOpenLeaveApproval||!!currentUser?.canOpenOTApproval}
 function setView(view){
   if(view==='guide'&&(authMode!=='sso'||!currentUser||currentUser.public))view='report';
   if(view==='leave'&&!currentUser?.canUseLeave)view='report';
+  if(view==='claim'&&!canOpenClaimFoundation())view='report';
   if(view==='overtime'&&!currentUser?.canUseOT)view='report';
   if(view!=='overtime'){++otFormSeq;otFormData=null;}
   otResetDetail();
@@ -1029,6 +1034,7 @@ function setView(view){
   $('#staffView').classList.toggle('hidden',view!=='staff');
   $('#approvalView').classList.toggle('hidden',view!=='approval');
   $('#leaveView').classList.toggle('hidden',view!=='leave');
+  $('#claimView').classList.toggle('hidden',view!=='claim');
   $('#overtimeView').classList.toggle('hidden',view!=='overtime');
   $('#hrView').classList.toggle('hidden',view!=='hr');
   $('#historyView').classList.toggle('hidden',view!=='history');
@@ -1037,7 +1043,7 @@ function setView(view){
   $('#quickGuideBtn').classList.toggle('hidden',authMode!=='sso'||!currentUser||currentUser.public||!['clock','leave'].includes(view));
   $('#quickGuideBtn').dataset.guideMode=view==='clock'?'clock':'leave';
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
-  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',overtime:'Overtime',leave:'Leave',hr:'HR Settings',history:'History',loginlog:'Audit Log',guide:'User Guide'};
+  const titles={clock:'Clock',report:'Report',staff:'Staff',approval:'Approval Center',overtime:'Overtime',leave:'Leave',claim:'Claim',hr:'HR Settings',history:'History',loginlog:'Audit Log',guide:'User Guide'};
   $('#headerTitle').textContent=titles[view]||'TBH HR';
   renderHeaderEmail();
   closeMenu();
@@ -1051,6 +1057,7 @@ function setView(view){
   else {++approvalLoadSeq;leaveApprovalData=null;leaveApprovalSelected=null;closeLeaveDocument();if($('#leaveApprovalDialog').open)$('#leaveApprovalDialog').close()}
   if(view==='guide')window.TBHUserGuide?.render();
   if(view==='leave')loadLeaveForm();
+  if(view==='claim'){$('#claimStaff').value=currentUser?.name||'';$('#claimDepartment').value=currentUser?.department||'';$('#claimSave').disabled=true;}
   if(view==='overtime')otLoadForm();
   if(view==='hr')openHRSettings('menu');
   else {++companyCalSeq;if($('#companyCalDialog').open)$('#companyCalDialog').close()}
@@ -1604,6 +1611,7 @@ function showReportMenu(){
 function setReportPanel(panel){
   ++otReportSeq;otResetDetail();
   if(panel==='otsubmission'&&!currentUser?.canUseOT){showReportMenu();return}
+  if(panel==='claim'&&!canOpenClaimFoundation()){showReportMenu();return}
   if(isLeaveReport(panel)&&!currentUser?.canUseLeave){showReportMenu();return}
   reportRequestSeq++;
   closeWorkingDetails();
@@ -1613,15 +1621,17 @@ function setReportPanel(panel){
   $('#reportMenuLayer').classList.add('hidden');
   $('#reportDataLayer').classList.remove('hidden');
   $('#reportDataLayer').dataset.panel=panel;
-  const title=panel==='otsubmission'?'OT Submission':panel==='leavehistory'?'Leave':panel==='leaveentitlement'?'Entitlement':panel==='attendance'?'Attendance':panel==='working'?'Working Hours':'Today';
+  const title=panel==='claim'?'Claim':panel==='otsubmission'?'OT Submission':panel==='leavehistory'?'Leave':panel==='leaveentitlement'?'Entitlement':panel==='attendance'?'Attendance':panel==='working'?'Working Hours':'Today';
   $('#reportDetailSectionLabel').textContent=isLeaveReport(panel)?'Leave':'Human Resource';
   $('#reportDetailPageTitle').textContent=title;
   $('#headerTitle').textContent=title;
   $('#reportDetailActions').classList.toggle('hidden',panel==='today');
   $('#attendanceDetail').classList.toggle('hidden',panel!=='attendance');
-  $('#reportDetail').classList.toggle('hidden',panel==='attendance'||panel==='otsubmission'||isLeaveReport(panel));
+  $('#reportDetail').classList.toggle('hidden',panel==='attendance'||panel==='otsubmission'||panel==='claim'||isLeaveReport(panel));
+  $('#claimReportDetail').classList.toggle('hidden',panel!=='claim');
   $('#otReportDetail').classList.toggle('hidden',panel!=='otsubmission');
   $('#leaveReportDetail').classList.toggle('hidden',!isLeaveReport(panel));
+  if(panel==='claim'){$('#reportDetailActions').classList.add('hidden');return}
   if(panel==='otsubmission'){$('#reportDetailActions').classList.add('hidden');otOpenReport();return}
   if(isLeaveReport(panel)){
     $('#reportDetailActions').classList.add('hidden');
@@ -2200,7 +2210,7 @@ function isOTApprovalTab(tab){return tab==='ot-before'||tab==='ot-after'}
 async function loadApprovals(){
   const seq=++approvalLoadSeq,identity=currentUser;
   const clock=!!identity?.canOpenApproval,leave=!!identity?.canOpenLeaveApproval,ot=!!identity?.canOpenOTApproval;
-  const allowed=tab=>isOTApprovalTab(tab)?ot:tab==='leave'?leave:clock;
+  const allowed=tab=>tab==='claim'?canOpenClaimApprovalFoundation():isOTApprovalTab(tab)?ot:tab==='leave'?leave:clock;
   $$('[data-approval-tab]').forEach(b=>b.classList.toggle('hidden',!allowed(b.dataset.approvalTab)));
   if(!allowed(approvalTab))approvalTab=clock?'late':ot?'ot-before':'leave';
   otApprovalItems=[];otApprovalError='Loading...';otUpdateApprovalCounts();
@@ -2279,7 +2289,7 @@ async function viewLeaveDocument(button){
   }catch(e){if(seq===leaveDocumentSeq)$('#leaveDocumentStatus').textContent=e.message}
   finally{button.disabled=false}
 }
-function setApprovalTab(tab){if(isOTApprovalTab(tab)?!currentUser?.canOpenOTApproval:tab==='leave'?!currentUser?.canOpenLeaveApproval:!currentUser?.canOpenApproval)return;otResetDetail();approvalTab=tab;$$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===tab));renderApprovals()}
+function setApprovalTab(tab){if(tab==='claim'?!canOpenClaimApprovalFoundation():isOTApprovalTab(tab)?!currentUser?.canOpenOTApproval:tab==='leave'?!currentUser?.canOpenLeaveApproval:!currentUser?.canOpenApproval)return;otResetDetail();approvalTab=tab;$$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===tab));renderApprovals()}
 function approvalActionAttrs(x){
   return `data-clock-key="${esc(x.key)}" data-clock-row="${esc(x.sheetRow||'')}" data-clock-date="${esc(x.date)}" data-clock-time="${esc(x.time)}" data-clock-staff="${esc(x.staffCode)}" data-clock-type="${esc(x.type)}"`;
 }
@@ -2332,6 +2342,14 @@ async function submitApprovalAction(button,kind){
 async function submitLateApproval(button){return submitApprovalAction(button,'late')}
 async function submitAdjustmentApproval(button){return submitApprovalAction(button,'adjustment')}
 function renderApprovals(){
+  $('#approvalSearch').disabled=approvalTab==='claim';
+  if(approvalTab==='claim'){
+    $('#approvalTitle').textContent='Claim Approval';
+    $('#claimApprovalCount').textContent='—';
+    $('#approvalTableHead').innerHTML='<tr><th>Status</th></tr>';
+    $('#approvalRows').innerHTML='<tr><td class="empty-cell">Claim approval rules and data mapping are not configured. No approvals can be performed.</td></tr>';
+    return;
+  }
   const q=$('#approvalSearch').value.trim().toLowerCase();
   if(isOTApprovalTab(approvalTab)){otRenderApprovals(q,approvalTab==='ot-before'?'before':'after');return}
   if(approvalTab==='leave'){renderLeaveApprovals(q);return}
@@ -2407,7 +2425,10 @@ $('#leaveDateDialog').oncancel=()=>{leaveDateTarget=''};
 $('#leavePortion').onchange=updateLeaveDays;
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;
-$$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
+$('#claimForm').onsubmit=e=>e.preventDefault();
+$('#claimCancel').onclick=()=>setView('report');
+$('#claimReportApply').onclick=()=>setView('claim');
+$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
 $$('[data-report-panel]').forEach(b=>b.onclick=()=>setReportPanel(b.dataset.reportPanel));
 $$('[data-approval-tab]').forEach(b=>b.onclick=()=>setApprovalTab(b.dataset.approvalTab));
 $$('#typeGrid button').forEach(b=>b.onclick=()=>setType(b.dataset.type));
