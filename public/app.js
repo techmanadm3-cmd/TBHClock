@@ -608,7 +608,7 @@ async function init(){
 async function showApp(user){
   otResetSession();
   ++claimFormSeq;++claimReportSeq;claimApprovalItems=[];claimApprovalError='';claimRequestId='';claimEnabled=false;claimResetReceipt();
-  $('#claimReportRows').innerHTML='';$('#claimEntitlementRows').innerHTML='';$('#claimType').replaceChildren();
+  $('#claimReportRows').innerHTML='';$('#claimType').replaceChildren();
   currentUser=user||PUBLIC_USER;
   $('[data-view="guide"]').classList.toggle('hidden',authMode!=='sso'||!!currentUser.public);
   window.TBHUserGuide?.close();
@@ -1016,8 +1016,8 @@ function resumeClockLocation(){
 }
 
 function canOpenClaimFoundation(){return authMode==='sso'&&!currentUser?.public&&!!currentUser?.canUseLeave}
-function canOpenClaimApprovalFoundation(){return canOpenClaimFoundation()&&!!currentUser?.canOpenLeaveApproval}
-function canUseApprovalClient(){return !!currentUser?.canOpenApproval||!!currentUser?.canOpenLeaveApproval||!!currentUser?.canOpenOTApproval}
+function canOpenClaimApprovalFoundation(){return canOpenClaimFoundation()&&!!currentUser?.canOpenClaimApproval}
+function canUseApprovalClient(){return !!currentUser?.canOpenApproval||!!currentUser?.canOpenLeaveApproval||!!currentUser?.canOpenOTApproval||canOpenClaimApprovalFoundation()}
 function setView(view){
   if(view==='guide'&&(authMode!=='sso'||!currentUser||currentUser.public))view='report';
   if(view==='leave'&&!currentUser?.canUseLeave)view='report';
@@ -2214,7 +2214,7 @@ async function loadApprovals(){
   const clock=!!identity?.canOpenApproval,leave=!!identity?.canOpenLeaveApproval,ot=!!identity?.canOpenOTApproval;
   const allowed=tab=>tab==='claim'?canOpenClaimApprovalFoundation():isOTApprovalTab(tab)?ot:tab==='leave'?leave:clock;
   $$('[data-approval-tab]').forEach(b=>b.classList.toggle('hidden',!allowed(b.dataset.approvalTab)));
-  if(!allowed(approvalTab))approvalTab=clock?'late':ot?'ot-before':'leave';
+  if(!allowed(approvalTab))approvalTab=clock?'late':ot?'ot-before':leave?'leave':'claim';
   otApprovalItems=[];otApprovalError='Loading...';otUpdateApprovalCounts();
   $$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===approvalTab));
   approvalData={late:[],adjustments:[]};leaveApprovalData=null;leaveApprovalError='';claimApprovalItems=[];claimApprovalError='Loading...';$('#claimApprovalCount').textContent='—';
@@ -2437,7 +2437,7 @@ let claimFormSeq=0,claimReportSeq=0,claimApprovalItems=[],claimApprovalError='',
 async function claimLoadForm(){
   const seq=++claimFormSeq,identity=currentUser;
   $('#claimStaff').value=identity?.name||'';$('#claimDepartment').value=identity?.department||'';
-  claimEnabled=false;claimRequestId='';$('#claimForm').reset();$('#claimDate').value=todayMY();$('#claimDate').max=todayMY();claimSetEnabled(false);$('#claimType').replaceChildren(new Option('Loading...',''));
+  claimEnabled=false;claimRequestId='';$('#claimForm').reset();$('#claimDate').value=todayMY();claimSetEnabled(false);$('#claimType').replaceChildren(new Option('Loading...',''));
   $('#claimFormStatus').textContent='Loading Claim Type configuration...';
   try{
     const d=await api('/api/claim/form');
@@ -2446,17 +2446,16 @@ async function claimLoadForm(){
     $('#claimType').replaceChildren(...(d.types.length?d.types.map(t=>new Option(t.name,t.key)):[new Option('No Claim Type configured','')]));
     claimRequestId=d.requestId||'';claimEnabled=!!d.transactionsEnabled&&!d.readOnly&&!identity?.preview&&!!claimRequestId;
     claimSetEnabled(claimEnabled);
-    $('#claimFormStatus').textContent=claimEnabled?'Medical expenses claim. Attach a clinic receipt.':'Medical claim transactions are not enabled for this session.';
+    $('#claimFormStatus').textContent=claimEnabled?'Submit your claim to your Reporting To approver.':'Medical claim transactions are not enabled for this session.';
   }catch(e){if(seq===claimFormSeq&&identity===currentUser)$('#claimFormStatus').textContent=e.message}
 }
 async function claimLoadReport(){
   const seq=++claimReportSeq,identity=currentUser;
-  $('#claimReportRows').innerHTML='';$('#claimEntitlementRows').innerHTML='';$('#claimReportStatus').textContent='Loading...';
+  $('#claimReportRows').innerHTML='';$('#claimReportStatus').textContent='Loading...';
   try{
     const d=await api('/api/claim/report');
     if(seq!==claimReportSeq||identity!==currentUser||reportPanel!=='claim'||$('#reportView').classList.contains('hidden'))return;
     $('#claimReportRows').innerHTML=d.items.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.amount)+'</td><td>'+esc(x.status)+'</td></tr>').join('')||'<tr><td colspan="3" class="empty-cell">No claim records.</td></tr>';
-    $('#claimEntitlementRows').innerHTML=d.entitlements.map(x=>'<tr><td>'+esc(x.year)+'</td><td>'+esc(x.type)+'</td><td>'+esc(x.total)+'</td></tr>').join('')||'<tr><td colspan="3" class="empty-cell">No configured entitlement.</td></tr>';
     $('#claimReportStatus').textContent=d.items.length+' claim record(s)';
   }catch(e){if(seq===claimReportSeq&&identity===currentUser&&reportPanel==='claim')$('#claimReportStatus').textContent=e.message}
 }
@@ -2467,11 +2466,11 @@ async function claimSubmit(e){
   e.preventDefault();if(!claimEnabled||claimSaving||currentUser?.preview)return;
   const identity=currentUser,seq=claimFormSeq;
   const file=$('#claimReceipt').files[0];
-  if(!file||!['image/jpeg','image/png'].includes(file.type)||file.size>3*1024*1024){toast('Attach a JPEG or PNG clinic receipt up to 3 MB.','error');return}
+  if(file&&(!['image/jpeg','image/png'].includes(file.type)||file.size>3*1024*1024)){toast('Clinic image must be JPEG or PNG, up to 3 MB.','error');return}
   const body={id:claimRequestId,date:$('#claimDate').value,type:$('#claimType').value,amount:$('#claimAmount').value,certificate:$('#claimCertificate').value,expenses:$('#claimMedicalExpenses').value,clinic:$('#claimClinic').value,remarks:$('#claimDescription').value};
   claimSaving=true;claimSetEnabled(false);
   try{
-    body.receipt=await readLeaveAttachment(file);
+    body.receipt=file?await readLeaveAttachment(file):null;
     if(identity!==currentUser||seq!==claimFormSeq||$('#claimView').classList.contains('hidden'))return;
     const d=await api('/api/claim/submit',{method:'POST',body:JSON.stringify(body)});
     if(identity!==currentUser||seq!==claimFormSeq)return;
