@@ -69,7 +69,7 @@ const html=fs.readFileSync('public/index.html','utf8');
 assert(html.indexOf('data-view="clock"')<html.indexOf('data-view="overtime"'));
 assert(html.indexOf('data-view="overtime"')<html.indexOf('data-view="leave"'));
 assert.deepEqual([...html.matchAll(/data-report-panel="(today|working|attendance|otsubmission)"/g)].map(m=>m[1]),['today','working','attendance','otsubmission']);
-assert.deepEqual([...html.matchAll(/data-approval-tab="([^"]+)"/g)].map(m=>m[1]),['late','adjustment','ot-before','ot-after','leave']);
+assert.deepEqual([...html.matchAll(/data-approval-tab="([^"]+)"/g)].map(m=>m[1]),['late','adjustment','ot-before','ot-after','leave','claim']);
 assert(!html.includes('id="otApprovalStage"'));
 const app=fs.readFileSync('public/app.js','utf8'),ui=fs.readFileSync('public/overtime.js','utf8');
 assert(app.includes("  $$('[data-approval-tab]').forEach"));
