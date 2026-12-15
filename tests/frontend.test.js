@@ -486,3 +486,24 @@ assert.deepEqual([...loginPanelHtml.matchAll(/id="(auditDate|auditDept|auditStaf
 assert(mobileHrCss.includes('#auditLoginPanel .hr-filters>label{grid-column:auto;min-width:0}'));
 assert(mobileHrCss.includes('#auditLoginPanel .hr-filters .mobile-native-field{min-width:0;max-width:100%}'));
 console.log('Login History mobile filters: two equal-width rows, native date containment PASS');
+
+/* Claim foundation: placement and intentionally non-transactional UI. */
+{
+  const assert=require('node:assert/strict'),fs=require('node:fs');
+  const h=fs.readFileSync('public/index.html','utf8'),j=fs.readFileSync('public/app.js','utf8');
+  for(const [first,second] of [['data-view="leave"','data-view="claim"'],['data-view="claim"','data-view="staff"'],['data-report-panel="otsubmission"','data-report-panel="claim"'],['data-approval-tab="leave"','data-approval-tab="claim"']]){
+    assert(h.indexOf(first)>=0&&h.indexOf(second)>h.indexOf(first));
+  }
+  assert.match(h,/<button id="claimSave"[^>]*disabled>/);
+  assert(j.includes("$('#claimForm').onsubmit=claimSubmit"));
+  assert(j.includes("if(view==='claim'&&!canOpenClaimFoundation())view='report'"));
+  assert(j.includes("if(panel==='claim'&&!canOpenClaimFoundation())"));
+  assert(j.includes("if(approvalTab==='claim'){"));
+  assert(j.includes("api('/api/claim/form')"));
+  assert(j.includes("api('/api/claim/report')"));
+  assert(j.includes("api('/api/claim/approval')"));
+  assert(j.includes("api('/api/claim/submit'"));
+  assert(j.includes("api('/api/claim/action'"));
+  assert(j.includes('claimSetEnabled(false)'));
+  console.log('Claim UI: placement, navigation and server-gated transactions PASS');
+}
