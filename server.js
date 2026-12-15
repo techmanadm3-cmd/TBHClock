@@ -501,6 +501,7 @@ async function routeApi(req, res, url) {
     user.canOpenApproval=canOpenApproval(user,staffRows);
     user.canOpenLeaveApproval=AUTH_MODE==='sso'&&canOpenLeaveApproval(user,staffRows);
     user.canUseLeave=AUTH_MODE==='sso'&&!!activeLeaveStaff(user,staffRows);
+    user.canOpenClaimApproval=AUTH_MODE==='sso'&&require('./src/claim').canOpenClaimApproval(user,staffRows);
     user.canUseOT=user.canUseLeave;
     user.canOpenOTApproval=AUTH_MODE==='sso'&&require('./src/overtime').canOpen(user,staffRows);
     user.canUseHR=AUTH_MODE==='sso'&&!!hrStaff(user,staffRows);
