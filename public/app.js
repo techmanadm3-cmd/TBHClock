@@ -619,7 +619,11 @@ async function showApp(user){
   $('[data-view="overtime"]').classList.toggle('hidden',!currentUser?.canUseOT);
   $('[data-report-panel="otsubmission"]').classList.toggle('hidden',!currentUser?.canUseOT);
   $('#leaveReportSection').classList.toggle('hidden',!currentUser?.canUseLeave);
-  $('[data-view="hr"]').classList.toggle('hidden',!currentUser?.canUseHR);
+  $('[data-view="hr"]').classList.toggle('hidden',!canOpenHRSettingsClient());
+  $('#hrOpenEntitlement').classList.toggle('hidden',!currentUser?.canUseHR);
+  $('#hrOpenCalendar').classList.toggle('hidden',!currentUser?.canUseHR);
+  $('#hrOpenClaimEntitlement').classList.toggle('hidden',!currentUser?.canUseClaimEntitlement);
+  resetHRClaim();
   $('[data-view="history"]').classList.toggle('hidden',!currentUser?.canViewHistory);
   $('[data-view="loginlog"]').classList.toggle('hidden',!currentUser?.canViewLoginLog);
   $('#auditPreviewNotice').classList.toggle('hidden',!currentUser?.preview||!currentUser?.canViewLoginLog);
@@ -1018,6 +1022,7 @@ function resumeClockLocation(){
 function canOpenClaimFoundation(){return authMode==='sso'&&!currentUser?.public&&!!currentUser?.canUseLeave}
 function canOpenClaimApprovalFoundation(){return canOpenClaimFoundation()&&!!currentUser?.canOpenClaimApproval}
 function canUseApprovalClient(){return !!currentUser?.canOpenApproval||!!currentUser?.canOpenLeaveApproval||!!currentUser?.canOpenOTApproval||canOpenClaimApprovalFoundation()}
+function canOpenHRSettingsClient(){return !!currentUser?.canUseHR||!!currentUser?.canUseClaimEntitlement}
 function setView(view){
   if(view==='guide'&&(authMode!=='sso'||!currentUser||currentUser.public))view='report';
   if(view==='leave'&&!currentUser?.canUseLeave)view='report';
@@ -1025,7 +1030,7 @@ function setView(view){
   if(view==='overtime'&&!currentUser?.canUseOT)view='report';
   if(view!=='overtime'){++otFormSeq;otFormData=null;}
   otResetDetail();
-  if(view==='hr'&&!currentUser?.canUseHR)view='report';
+  if(view==='hr'&&!canOpenHRSettingsClient())view='report';
   if(view==='history'&&!currentUser?.canViewHistory)view='report';
   if(view==='loginlog'&&!currentUser?.canViewLoginLog)view='report';
   if(view==='approval'&&!canUseApprovalClient())view='report';
@@ -1062,19 +1067,23 @@ function setView(view){
   if(view==='claim')claimLoadForm();
   if(view==='overtime')otLoadForm();
   if(view==='hr')openHRSettings('menu');
-  else {++companyCalSeq;if($('#companyCalDialog').open)$('#companyCalDialog').close()}
+  else {++companyCalSeq;resetHRClaim();if($('#companyCalDialog').open)$('#companyCalDialog').close()}
   if(view==='loginlog'){if(!$('#auditDate').value)$('#auditDate').value=todayMY();loadLoginLog(1)}else{++auditSeq;auditRows=[];$('#auditRows').innerHTML='';if($('#auditDetailDialog').open)$('#auditDetailDialog').close()}
   if(view==='history'){if(!$('#activityDate').value)$('#activityDate').value=todayMY();loadActivityLog(1)}else{++activitySeq;activityRows=[];$('#activityRows').innerHTML='';$('#activityStaff').innerHTML='<option value="">All Users</option>';$('#activityDetailMeta').innerHTML='';$('#activityDetailRows').innerHTML='';if($('#activityDetailDialog').open)$('#activityDetailDialog').close()}
 }
 let companyCalData=null,companyCalSeq=0,companyCalSaving=false,companyCalSelected=null,hrSettingsPanel='menu';
 const companyMonths=['January','February','March','April','May','June','July','August','September','October','November','December'];
 function openHRSettings(panel){
-  if(!currentUser?.canUseHR)return;
-  hrSettingsPanel=panel;++companyCalSeq;
+  if(!canOpenHRSettingsClient())return;
+  if(panel==='claim-entitlement'&&!currentUser?.canUseClaimEntitlement)return;
+  if(['entitlement','calendar'].includes(panel)&&!currentUser?.canUseHR)return;
+  hrSettingsPanel=panel;++companyCalSeq;resetHRClaim();
   $('#hrSettingsMenu').classList.toggle('hidden',panel!=='menu');
   $('#hrSettingsDetail').classList.toggle('hidden',panel==='menu');
   $('#hrEntitlementPanel').classList.toggle('hidden',panel!=='entitlement');
   $('#hrCalendarPanel').classList.toggle('hidden',panel!=='calendar');
+  $('#hrClaimEntitlementPanel').classList.toggle('hidden',panel!=='claim-entitlement');
+  if(panel==='claim-entitlement'){if(!$('#hrClaimYear').value)$('#hrClaimYear').value=todayMY().slice(0,4);loadHRClaim()}
   if(panel==='entitlement'){if(!$('#hrYear').value)$('#hrYear').value=todayMY().slice(0,4);loadHR()}
   if(panel==='calendar'){
     if(!$('#companyCalYear').value){const today=todayMY();$('#companyCalYear').value=today.slice(0,4);$('#companyCalMonth').value=String(Number(today.slice(5,7)))}
@@ -2403,6 +2412,85 @@ $('#leaveCancel').onclick=()=>{if(!leaveSaving)setView('report')};
 $('#leaveType').onchange=updateLeaveDocument;
 $('#leaveBroughtForward').onchange=showLeaveBalance;
 $('#leaveDays').oninput=showLeaveBalance;
+
+let hrClaimData=null,hrClaimSeq=0,hrClaimPage=0,hrClaimSaving=false,hrClaimSort='name',hrClaimDir='asc',hrClaimSelected=null;
+function resetHRClaim(){
+  ++hrClaimSeq;hrClaimData=null;hrClaimSelected=null;hrClaimPage=0;
+  $('#hrClaimRows').innerHTML='';$('#hrClaimAdd').disabled=true;
+  if($('#hrClaimEditDialog').open)$('#hrClaimEditDialog').close();
+}
+function claimEntOptions(el,values,placeholder){
+  el.replaceChildren(new Option(placeholder,''));
+  for(const [id,label] of values)el.add(new Option(label,id));
+}
+function renderHRClaim(){
+  const data=hrClaimData;if(!data)return;
+  const dept=$('#hrClaimDept').value,type=$('#hrClaimType').value,q=$('#hrClaimSearch').value.trim().toLowerCase();
+  const rows=data.items.filter(x=>(!dept||x.department===dept)&&(!type||x.typeKey===type)&&(!q||[x.name,x.staffId,x.type].join(' ').toLowerCase().includes(q)));
+  rows.sort((x,y)=>{
+    let cmp=hrClaimSort==='total'&&x.total!==''&&y.total!==''&&Number.isFinite(Number(x.total))&&Number.isFinite(Number(y.total))?Number(x.total)-Number(y.total):String(x[hrClaimSort]??'').localeCompare(String(y[hrClaimSort]??''),undefined,{numeric:true,sensitivity:'base'});
+    return (hrClaimDir==='desc'?-cmp:cmp)||x.name.localeCompare(y.name);
+  });
+  const last=Math.max(0,Math.ceil(rows.length/10)-1);hrClaimPage=Math.min(last,Math.max(0,hrClaimPage));
+  $('#hrClaimRows').innerHTML=rows.slice(hrClaimPage*10,hrClaimPage*10+10).map(x=>{
+    const editable=!data.readOnly&&!['Duplicate entitlement','Unresolved staff or Claim Type','Inactive staff'].includes(x.issue);
+    const total=x.total!==''&&Number.isFinite(Number(x.total))?Number(x.total).toFixed(2):x.total||'—';
+    return '<tr><td><strong>'+esc(x.name)+'</strong><small>'+esc(x.staffId)+'</small></td><td>'+esc(x.department)+'</td><td>'+esc(x.type)+'</td><td>'+esc(total)+'</td><td>'+esc(x.permission||'—')+'</td><td>'+(editable?'<button type="button" class="btn outline" data-claim-ent-row="'+esc(x.row)+'">Edit</button>':'')+(x.issue?'<small>'+esc(x.issue)+'</small>':data.readOnly?'Read only':'')+'</td></tr>';
+  }).join('')||'<tr><td colspan="6" class="empty-cell">No claim entitlement records</td></tr>';
+  $('#hrClaimMeta').textContent=rows.length+' record(s) · '+data.year+(data.readOnly?' · Read only':'');
+  $('#hrClaimPage').textContent='Page '+(hrClaimPage+1)+' of '+(last+1);
+  $('#hrClaimPrev').disabled=hrClaimPage===0;$('#hrClaimNext').disabled=hrClaimPage===last;
+}
+async function loadHRClaim(){
+  if(hrSettingsPanel!=='claim-entitlement'||!currentUser?.canUseClaimEntitlement||hrClaimSaving)return;
+  const seq=++hrClaimSeq,identity=currentUser,year=$('#hrClaimYear').value;
+  hrClaimData=null;$('#hrClaimRows').innerHTML='';$('#hrClaimAdd').disabled=true;$('#hrClaimMeta').textContent='Loading...';
+  try{
+    const data=await api('/api/hr/claim-entitlements?year='+encodeURIComponent(year));
+    if(seq!==hrClaimSeq||identity!==currentUser||hrSettingsPanel!=='claim-entitlement'||$('#hrView').classList.contains('hidden'))return;
+    hrClaimData=data;hrClaimPage=0;
+    const departments=[...new Set([...data.staff,...data.items].map(x=>x.department).filter(Boolean))].sort();
+    claimEntOptions($('#hrClaimDept'),departments.map(x=>[x,x]),'All Departments');
+    claimEntOptions($('#hrClaimType'),data.types.map(x=>[x.key,x.name]),'All Claim Types');
+    $('#hrClaimAdd').disabled=data.readOnly||!data.staff.length||!data.types.length;
+    renderHRClaim();
+  }catch(e){if(seq===hrClaimSeq&&identity===currentUser)$('#hrClaimMeta').textContent=e.message}
+}
+function openHRClaimEdit(row){
+  const d=hrClaimData;if(!d||d.readOnly||hrClaimSaving||currentUser?.preview)return;
+  const x=row?d.items.find(r=>String(r.row)===String(row)):null;
+  if(row&&(!x||['Duplicate entitlement','Unresolved staff or Claim Type','Inactive staff'].includes(x.issue)))return;
+  hrClaimSelected=x||null;
+  $('#hrClaimEditYear').value=d.year;
+  claimEntOptions($('#hrClaimEditStaff'),d.staff.map(s=>[s.id,s.name+' ('+s.id+')']),'Select Staff');
+  claimEntOptions($('#hrClaimEditType'),d.types.map(t=>[t.key,t.name]),'Select Claim Type');
+  $('#hrClaimEditStaff').value=x?.staffId||'';$('#hrClaimEditType').value=x?.typeKey||(d.types.length===1?d.types[0].key:'');
+  $('#hrClaimEditStaff').disabled=!!x;$('#hrClaimEditType').disabled=!!x;
+  $('#hrClaimEditTotal').value=x?.total??'';$('#hrClaimEditPermission').value=x?.permission??'';
+  $('#hrClaimEditMessage').textContent='';$('#hrClaimEditSave').disabled=false;
+  $('#hrClaimEditDialog').showModal();
+}
+async function saveHRClaim(e){
+  e.preventDefault();if(hrClaimSaving||!hrClaimData||hrClaimData.readOnly||currentUser?.preview)return;
+  const seq=hrClaimSeq,identity=currentUser,body={year:hrClaimData.year,staffId:$('#hrClaimEditStaff').value,typeKey:$('#hrClaimEditType').value,total:$('#hrClaimEditTotal').value,permission:$('#hrClaimEditPermission').value,revision:hrClaimSelected?.revision||''};
+  hrClaimSaving=true;$('#hrClaimEditSave').disabled=true;
+  try{
+    await api('/api/hr/claim-entitlements/save',{method:'POST',body:JSON.stringify(body)});
+    if(seq===hrClaimSeq&&identity===currentUser){$('#hrClaimEditDialog').close();toast('Claim Entitlement saved');hrClaimSaving=false;await loadHRClaim()}
+  }catch(e){if(seq===hrClaimSeq&&identity===currentUser)$('#hrClaimEditMessage').textContent=e.message}
+  finally{hrClaimSaving=false;$('#hrClaimEditSave').disabled=false}
+}
+$('#hrOpenClaimEntitlement').onclick=()=>openHRSettings('claim-entitlement');
+$('#hrClaimYear').onchange=loadHRClaim;$('#hrClaimRefresh').onclick=loadHRClaim;
+$('#hrClaimDept').onchange=$('#hrClaimType').onchange=$('#hrClaimSearch').oninput=()=>{hrClaimPage=0;renderHRClaim()};
+$('#hrClaimHead').onclick=e=>{const b=e.target.closest('[data-claim-ent-sort]');if(!b)return;const key=b.dataset.claimEntSort;hrClaimDir=hrClaimSort===key&&hrClaimDir==='asc'?'desc':'asc';hrClaimSort=key;hrClaimPage=0;renderHRClaim()};
+$('#hrClaimPrev').onclick=()=>{hrClaimPage--;renderHRClaim()};$('#hrClaimNext').onclick=()=>{hrClaimPage++;renderHRClaim()};
+$('#hrClaimAdd').onclick=()=>openHRClaimEdit();
+$('#hrClaimRows').onclick=e=>{const b=e.target.closest('[data-claim-ent-row]');if(b)openHRClaimEdit(b.dataset.claimEntRow)};
+$('#hrClaimEditForm').onsubmit=saveHRClaim;
+$('#hrClaimEditCancel').onclick=()=>{if(!hrClaimSaving)$('#hrClaimEditDialog').close()};
+$('#hrClaimEditDialog').addEventListener('cancel',e=>{if(hrClaimSaving)e.preventDefault()});
+
 $('#hrYear').onchange=loadHR;$('#hrRefresh').onclick=loadHR;
 $('#hrDept').onchange=()=>{hrPage=0;updateHRStaffFilter();renderHR()};$('#hrStaffFilter').onchange=()=>{hrPage=0;renderHR()};$('#hrSearch').oninput=()=>{hrPage=0;renderHR()};
 $('#hrHead').onclick=e=>{const b=e.target.closest('[data-hr-sort]');if(!b)return;const key=b.dataset.hrSort;hrSortDir=hrSortKey===key&&hrSortDir==='asc'?'desc':'asc';hrSortKey=key;hrPage=0;renderHR()};
