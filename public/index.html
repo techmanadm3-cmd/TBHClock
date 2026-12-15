@@ -285,6 +285,7 @@
       <section id="hrSettingsMenu" class="module-section">
         <div class="section-title">Settings</div><div class="module-grid">
           <button type="button" id="hrOpenEntitlement" class="module-card"><span class="module-icon entitlement-report-icon" aria-hidden="true">▤</span><span><strong>Leave Entitlement</strong><small>Manage staff leave allowances</small></span></button>
+          <button type="button" id="hrOpenClaimEntitlement" class="module-card hidden"><span class="module-icon entitlement-report-icon" aria-hidden="true">▤</span><span><strong>Claim Entitlement</strong><small>Manage staff claim allowances</small></span></button>
           <button type="button" id="hrOpenCalendar" class="module-card"><span class="module-icon leave-report-icon" aria-hidden="true">▦</span><span><strong>Calendar</strong><small>Manage company public holidays</small></span></button>
         </div>
       </section>
@@ -302,6 +303,19 @@
         <div class="table-wrap"><table><thead id="hrHead"><tr><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="name" aria-label="Sort Staff Name ascending">Staff Name<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="department" aria-label="Sort Department ascending">Department<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="type" aria-label="Sort Leave Type ascending">Leave Type<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="entitlement" aria-label="Sort Entitlement ascending">Entitlement<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="bf" aria-label="Sort BF ascending">BF<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="approved" aria-label="Sort Approved ascending">Approved<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="pending" aria-label="Sort Pending ascending">Pending<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="available" aria-label="Sort Available ascending">Available<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="bfAvailable" aria-label="Sort BF Available ascending">BF Available<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th><th aria-sort="none"><button class="hr-sort-btn" type="button" data-hr-sort="action" aria-label="Sort Action ascending">Action<span class="hr-sort-indicator" aria-hidden="true">↕</span></button></th></tr></thead><tbody id="hrRows"></tbody></table></div>
         <div class="hr-paging"><button id="hrPrev" class="btn outline" type="button">Previous</button><span id="hrPage"></span><button id="hrNext" class="btn outline" type="button">Next</button></div>
       </section>
+      <section id="hrClaimEntitlementPanel" class="staff-card hr-ent-card hidden">
+        <div class="table-head"><div><h2>Claim Entitlement</h2><p id="hrClaimMeta" role="status"></p></div><button id="hrClaimAdd" class="btn primary" type="button" disabled>+ Add</button></div>
+        <div class="hr-filters">
+          <label>Year <input id="hrClaimYear" class="control" type="number" min="1900" max="2199" step="1"></label>
+          <label>Department <select id="hrClaimDept" class="control"><option value="">All Departments</option></select></label>
+          <label>Claim Type <select id="hrClaimType" class="control"><option value="">All Claim Types</option></select></label>
+          <label>Search <input id="hrClaimSearch" class="control" placeholder="Staff name / ID"></label>
+          <button id="hrClaimRefresh" class="btn outline" type="button">Refresh</button>
+        </div>
+        <div class="table-wrap"><table><thead id="hrClaimHead"><tr><th><button type="button" class="hr-sort-btn" data-claim-ent-sort="name">Staff Name ↕</button></th><th><button type="button" class="hr-sort-btn" data-claim-ent-sort="department">Department ↕</button></th><th><button type="button" class="hr-sort-btn" data-claim-ent-sort="type">Claim Type ↕</button></th><th><button type="button" class="hr-sort-btn" data-claim-ent-sort="total">Total (RM) ↕</button></th><th><button type="button" class="hr-sort-btn" data-claim-ent-sort="permission">Permission ↕</button></th><th>Action</th></tr></thead><tbody id="hrClaimRows"></tbody></table></div>
+        <div class="hr-paging"><button id="hrClaimPrev" class="btn outline" type="button">Previous</button><span id="hrClaimPage"></span><button id="hrClaimNext" class="btn outline" type="button">Next</button></div>
+        <p class="leave-hint">Configuration only. Claim submissions and approvals do not use these allowances yet.</p>
+      </section>
       <section id="hrCalendarPanel" class="staff-card hr-ent-card hidden">
         <div class="table-head"><div><h2>Calendar</h2><p id="companyCalMeta" role="status">Company public holidays</p></div><button type="button" id="companyCalRefresh" class="btn outline">Refresh</button></div>
         <div class="hr-filters company-cal-filters"><label>Year <input id="companyCalYear" class="control" type="number" min="1900" max="2199" step="1"></label><label>Month <select id="companyCalMonth" class="control"></select></label><button type="button" id="companyCalPrev" class="btn outline" aria-label="Previous month">←</button><button type="button" id="companyCalNext" class="btn outline" aria-label="Next month">→</button></div>
@@ -309,6 +323,16 @@
         <dialog id="companyCalDialog" class="hr-edit-dialog"><form id="companyCalForm"><h2>Public Holiday</h2><label class="field-label" for="companyCalDate">Date</label><input id="companyCalDate" class="control readonly" type="date" readonly><label class="field-label" for="companyCalName">Holiday Name</label><input id="companyCalName" class="control" maxlength="200" required placeholder="Enter company public holiday"><p id="companyCalMessage" role="status" class="leave-hint"></p><div class="hr-paging"><button type="button" id="companyCalRemove" class="btn outline">Remove PH</button><button type="button" id="companyCalCancel" class="btn outline">Cancel</button><button type="submit" id="companyCalSave" class="btn primary">Save</button></div></form></dialog>
       </section>
       </div>
+      <dialog id="hrClaimEditDialog" class="hr-edit-dialog"><form id="hrClaimEditForm">
+        <h2>Claim Entitlement</h2>
+        <label class="field-label" for="hrClaimEditYear">Year</label><input id="hrClaimEditYear" class="control readonly" readonly>
+        <label class="field-label" for="hrClaimEditStaff">Staff *</label><select id="hrClaimEditStaff" class="control" required></select>
+        <label class="field-label" for="hrClaimEditType">Claim Type *</label><select id="hrClaimEditType" class="control" required></select>
+        <label class="field-label" for="hrClaimEditTotal">Total (RM) *</label><input id="hrClaimEditTotal" class="control" type="number" min="0" step="0.01" required>
+        <label class="field-label" for="hrClaimEditPermission">Permission</label><input id="hrClaimEditPermission" class="control" maxlength="300">
+        <p id="hrClaimEditMessage" class="leave-hint" role="status"></p>
+        <div class="hr-paging"><button id="hrClaimEditCancel" class="btn outline" type="button">Cancel</button><button id="hrClaimEditSave" class="btn primary" type="submit">Save</button></div>
+      </form></dialog>
       <dialog id="hrEditDialog" class="hr-edit-dialog"><form id="hrEditForm">
         <h2>Leave Entitlement</h2>
         <label class="field-label" for="hrEditStaff">Staff *</label><select id="hrEditStaff" class="control" required></select>
@@ -343,7 +367,7 @@
         <div class="hr-filters audit-filters">
           <label>Date <span class="mobile-native-field"><input id="activityDate" type="date" class="control"></span></label>
           <label>User <select id="activityStaff" class="control"><option value="">All Users</option></select></label>
-          <label>Module <select id="activityModule" class="control"><option value="">All Modules</option><option>Clock</option><option>Clock Late Approval</option><option>Clock Adjustment Approval</option><option>Leave</option><option>Leave Approval</option><option>Overtime</option><option>OT Approval</option><option>Claim</option><option>Claim Approval</option><option>Staff</option><option>Leave Entitlement</option><option>Calendar</option></select></label>
+          <label>Module <select id="activityModule" class="control"><option value="">All Modules</option><option>Clock</option><option>Clock Late Approval</option><option>Clock Adjustment Approval</option><option>Leave</option><option>Leave Approval</option><option>Overtime</option><option>OT Approval</option><option>Claim</option><option>Claim Approval</option><option>Claim Entitlement</option><option>Staff</option><option>Leave Entitlement</option><option>Calendar</option></select></label>
           <label>Action <select id="activityAction" class="control"><option value="">All Actions</option><option>Add</option><option>Edit</option><option>Approve</option><option>Reject</option><option>Remove</option><option>Clock</option><option>Adjustment</option></select></label>
           <label>Result <select id="activityResult" class="control"><option value="">All Results</option><option>Success</option><option value="Unconfirmed">Unconfirmed</option><option value="Intent">Pending Verification</option></select></label>
           <label>Search <input id="activitySearch" class="control" placeholder="User / record / target ID" maxlength="300"></label>
