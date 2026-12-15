@@ -9,17 +9,24 @@ function createOTHandler({sheets,lock,audit,cache,readJson,json,loadClock,loadDa
   const freshStaff=async()=>rowsToObjects(await sheets.get('Staff!A:AI'));
   const rawOT=()=>sheets.get('OT!A:Y');
   const rawImages=()=>sheets.get('OT_Image!A:J');
-  const rows=async()=>{const [raw,imageRaw]=await Promise.all([rawOT(),rawImages()]);OT.parse(raw,OT.OT_HEADERS);const images=OT.uniqueRows(OT.parse(imageRaw,OT.IMAGE_HEADERS));return {raw,imageRaw,images}};
+  const rows=async()=>{const [raw,imageRaw]=await Promise.all([rawOT(),rawImages()]);OT.parse(raw,OT.OT_HEADERS);const allImages=OT.parse(imageRaw,OT.IMAGE_HEADERS),images=OT.uniqueRows(allImages);return {raw,imageRaw,images,allImages}};
   const letter=i=>String.fromCharCode(65+i);
   async function update(row,changes){await sheets.batchUpdateValues(Object.entries(changes).map(([h,v])=>({range:'OT!'+letter(OT.OT_HEADERS.indexOf(h))+row,values:[[v]]})),'RAW');cache.delete('ot')}
   function checkActor(user,staff){const a=activeLeaveStaff(user,staff);if(!a||authMode!=='sso')fail(403,'Overtime requires an active staff account.');return a}
   function checkWrite(user){if(user.preview||user.public)fail(403,'Read-only session.');}
-  async function imageUpload({id,type,images,user,existing}){
-    const key=OT.imageKey(id,type,images),prior=existing.find(x=>str(x.record.Key)===key);
-    if(prior){if(str(prior.record['Ref Key'])!==id||str(prior.record.Type)!==type)fail(409,'Image reference conflict.');return key;}
+  async function imageUpload({id,type,images,user,existing,expectedRevision}){
+    const key=OT.imageKey(id,type,images);
+    function priorKey(list){const matches=list.filter(x=>str(x.record.Key)===key);if(matches.length>1||matches.some(x=>str(x.record['Ref Key'])!==id||str(x.record.Type)!==type))fail(409,'Image reference conflict.');return matches.length===1;}
+    if(priorKey(existing))return key;
     await drive.ready();
     const paths=[];
     for(const [i,image] of images.entries())paths.push(await drive.upload(key+'.Image_'+(i+1)+'.'+image.ext,image));
+    // A Drive upload can take seconds; recheck the shared sheet before appending.
+    const latest=await rows(),staff=await freshStaff(),self=checkActor(user,staff);
+    const {record}=OT.findRecord(latest.raw,id),target=OT.owner(record,staff);
+    if(!target||str(target.Key)!==str(self.Key))fail(403,'Image upload is not authorized.');
+    if(priorKey(latest.allImages))return key;
+    OT.requireRevision(record,OT.imagesFor(record,latest.images),expectedRevision);
     const r=[key,id,type,...Array.from({length:5},(_,i)=>paths[i]||''),str(user.email),OT.stamp(new Date())];
     await sheets.append('OT_Image!A:J',r,'RAW');return key;
   }
@@ -53,18 +60,20 @@ function createOTHandler({sheets,lock,audit,cache,readJson,json,loadClock,loadDa
     checkWrite(user);
     const body=await readJson(req);
     return lock('ot-write',async()=>{
-      const fresh=await freshStaff(),self=checkActor(user,fresh),{raw,images}=await rows(),now=new Date();
+      const fresh=await freshStaff(),self=checkActor(user,fresh),{raw,images,allImages}=await rows(),now=new Date();
       if(p==='/api/ot/submit'){
         const v=OT.validateApplication(body,self,now);
         const existing=OT.parse(raw,OT.OT_HEADERS).filter(x=>str(x.record.Key)===v.id);
         if(existing.length){
           if(existing.length!==1||str(existing[0].record['Staff Name'])!==str(self.Key))fail(409,'OT reference conflict.');
+          const r=existing[0].record;
+          if(normalizeDate(r.Date)!==v.date||OT.duration(r['Estimated Hours of OT'])!==v.minutes||str(r['OT Purpose'])!==v.purpose||str(r.Remarks)!==v.remarks)fail(409,'This request already exists with different details. Open OT Submission.');
           return json(res,200,{ok:true,id:v.id});
         }
         await audit.run(user,{module:'Overtime',action:'Add',recordId:v.id,targetStaffId:self.Key,after:{Date:v.date,'Estimated OT Minutes':v.minutes,Approval:'Pending'}},async()=>{await sheets.append('OT!A:Y',OT.makeRow(v,self,user,now),'RAW');cache.delete('ot')});
         return json(res,200,{ok:true,id:v.id});
       }
-      const {row,record}=OT.findRecord(raw,body.id),target=OT.owner(record,fresh);
+      const {record}=OT.findRecord(raw,body.id),target=OT.owner(record,fresh),evidence=OT.imagesFor(record,images);
       if(p==='/api/ot/images'){
         if(!target||str(target.Key)!==str(self.Key))fail(403,'Image upload is not authorized.');
         const type=body.type,b=OT.approval(record.Approval),a=OT.approval(record['After Approval']);
@@ -72,12 +81,32 @@ function createOTHandler({sheets,lock,audit,cache,readJson,json,loadClock,loadDa
         if(!Array.isArray(body.images)||body.images.length<1||body.images.length>5)fail(400,'Select 1 to 5 images.');
         const data=body.images.map(OT.imageBytes);
         if(data.reduce((n,x)=>n+x.bytes.length,0)>8*1024*1024)fail(400,'Combined images must not exceed 8 MB.');
+        const keyForRetry=OT.imageKey(str(record.Key),type,data);
+        const same=allImages.filter(x=>str(x.record.Key)===keyForRetry);
+        if(same.length>1||same.some(x=>str(x.record['Ref Key'])!==str(record.Key)||str(x.record.Type)!==type))fail(409,'Image reference conflict.');
+        if(same.length===1)return json(res,200,{ok:true,key:keyForRetry});
+        const expectedRevision=body.revision??(type==='Before'?OT.revision(record,evidence):null);
+        OT.requireRevision(record,evidence,expectedRevision);
         let key;
-        await audit.run(user,{module:'Overtime',action:'Add',recordId:str(record.Key),targetStaffId:self.Key,after:{Type:type,'Attachment Count':data.length}},async()=>{key=await imageUpload({id:str(record.Key),type,images:data,user,existing:images})});
+        await audit.run(user,{module:'Overtime',action:'Add',recordId:str(record.Key),targetStaffId:self.Key,after:{Type:type,'Attachment Count':data.length}},async()=>{key=await imageUpload({id:str(record.Key),type,images:data,user,existing:allImages,expectedRevision})});
         return json(res,200,{ok:true,key});
       }
-      const changes=OT.approvalChange(record,OT.imagesFor(record,images),self,target,body,user,now);
-      await audit.run(user,{module:'OT Approval',action:body.action==='approve'?'Approve':'Reject',recordId:str(record.Key),targetStaffId:target.Key,before:{Approval:record.Approval,'After Approval':record['After Approval']},after:{Approval:changes.Approval??record.Approval,'After Approval':changes['After Approval']??record['After Approval']}},async()=>update(row,changes));
+      const changes=OT.approvalChange(record,evidence,self,target,body,user,now);
+      OT.requireRevision(record,evidence,body.revision);
+      await audit.run(user,{module:'OT Approval',action:body.action==='approve'?'Approve':'Reject',recordId:str(record.Key),targetStaffId:target.Key,before:{Approval:record.Approval,'After Approval':record['After Approval']},after:{Approval:changes.Approval??record.Approval,'After Approval':changes['After Approval']??record['After Approval']}},async()=>{
+        // Resolve by key again immediately before the write, including fresh authorization.
+        const staffNow=await freshStaff(),actorNow=checkActor(user,staffNow),latest=await rows();
+        const current=OT.findRecord(latest.raw,body.id),targetNow=OT.owner(current.record,staffNow);
+        const currentEvidence=OT.imagesFor(current.record,latest.images);
+        OT.requireRevision(current.record,currentEvidence,body.revision);
+        const delta=OT.approvalChange(current.record,currentEvidence,actorNow,targetNow,body,user,now);
+        await update(current.row,delta);
+        // This is detection, not an atomic compare-and-swap. Never auto-retry or undo.
+        const verified=OT.findRecord(await rawOT(),body.id).record;
+        const stageFields=body.stage==='before'?['Approval','Approved By','Before Reason']:['After Approval','After Approved By','After Reason'];
+        if(str(verified['Staff Name'])!==str(targetNow.Key)||stageFields.some(h=>str(verified[h])!==str(delta[h])))
+          fail(409,'OT write outcome is uncertain. Refresh and contact HR if the result differs.');
+      });
       return json(res,200,{ok:true});
     });
   };
