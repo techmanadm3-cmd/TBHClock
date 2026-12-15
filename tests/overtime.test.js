@@ -18,6 +18,7 @@ assert.throws(()=>OT.validateApplication({...v,minutes:1441},actor,now));
 assert.throws(()=>OT.validateApplication({...v,purpose:''},actor,now));
 assert.equal(OT.duration('02:30:00'),150);
 assert.equal(OT.duration(150/1440),150);
+assert.equal(OT.otDate(row[1]),v.date);assert.equal(OT.otDate('14/12/2026'),v.date);
 assert.equal(OT.canView(actor,actor),true);
 assert.equal(OT.canView(manager,actor),true);
 assert.equal(OT.canView(other,actor),false);
@@ -30,10 +31,18 @@ const rec=Object.fromEntries(OT.OT_HEADERS.map((h,i)=>[h,row[i]]));rec.Date='14/
 assert.equal(OT.pendingStage(rec,[]),'before');
 assert.throws(()=>OT.approvalChange(rec,[],actor,actor,{stage:'before',action:'approve'},user,now));
 assert.throws(()=>OT.approvalChange(rec,[],manager,actor,{stage:'before',action:'reject',reason:''},{staffCode:'M'},now));
-const approval=OT.approvalChange(rec,[],manager,actor,{stage:'before',action:'approve'},{staffCode:'M',email:'m@example.invalid'},now);
+assert.equal(OT.status(rec,[]),'Awaiting Before Images');
+assert.throws(()=>OT.approvalChange(rec,[],manager,actor,{stage:'before',action:'approve'},{staffCode:'M'},now),e=>e.statusCode===409);
+assert.equal(OT.approvalChange(rec,[],manager,actor,{stage:'before',action:'reject',reason:'Missing proof'},{staffCode:'M'},now).Approval,'Reject');
+const beforeImage={record:{Key:'BEFORE','Ref Key':id,Type:'Before',Image_1:'OT_Image_Images/before.jpg'}};
+const beforeEvidence=OT.imagesFor(rec,[beforeImage]);
+assert.equal(OT.status(rec,beforeEvidence),'Pending Before');
+assert.throws(()=>OT.approvalChange(rec,[{type:'After',path:'OT_Image_Images/after.jpg'}],manager,actor,{stage:'before',action:'approve'},{staffCode:'M'},now),e=>e.statusCode===409);
+const approval=OT.approvalChange(rec,beforeEvidence,manager,actor,{stage:'before',action:'approve'},{staffCode:'M',email:'m@example.invalid'},now);
 assert.equal(approval.Approval,'Approve');Object.assign(rec,approval);
 assert.equal(OT.status(rec,[]),'Awaiting After Images');
 assert.equal(OT.pendingStage(rec,[]),'');
+assert.throws(()=>OT.approvalChange(rec,beforeEvidence,manager,actor,{stage:'after',action:'approve'},{staffCode:'M'},now),e=>e.statusCode===409);
 const image={record:{Key:'IMG','Ref Key':id,Type:'After',Image_1:'OT_Image_Images/test.jpg'}};
 const images=OT.imagesFor(rec,[image]);assert.equal(images.length,1);
 assert.equal(OT.pendingStage(rec,images),'after');
@@ -80,7 +89,8 @@ assert.throws(()=>OT.requireRevision(rec,images,undefined),e=>e.statusCode===409
 async function crossPlatform(){
   const pending=Object.fromEntries(OT.OT_HEADERS.map((h,i)=>[h,row[i]]));
   pending.Date='14/12/2026';
-  let rows=[OT.OT_HEADERS,OT.OT_HEADERS.map(h=>pending[h]??'')],writes=0,changeDuringAudit=false,moveDuringAudit=false;
+  pending['Before Image-1']='OT_Image_Images/legacy.jpg';
+  let rows=[OT.OT_HEADERS,OT.OT_HEADERS.map(h=>pending[h]??'')],writes=0,changeDuringAudit=false,moveDuringAudit=false,fileMissing=false;
   const staffHeaders=[...new Set(staff.flatMap(x=>Object.keys(x)))];
   const staffRaw=[staffHeaders,...staff.map(x=>staffHeaders.map(h=>x[h]??''))];
   const sheets={get:async range=>range.startsWith('Staff')?staffRaw:range.startsWith('OT_Image')?[OT.IMAGE_HEADERS]:structuredClone(rows),batchUpdateValues:async entries=>{
@@ -91,9 +101,13 @@ async function crossPlatform(){
     if(changeDuringAudit)rows[1][OT.OT_HEADERS.indexOf('Remarks')]='External edit';
     if(moveDuringAudit)rows.splice(1,0,OT.OT_HEADERS.map(h=>h==='Key'?'OTHER':''));
     return fn();
-  }},cache:new Map(),readJson:async req=>req.body,json:(res,status,data)=>({status,data}),authMode:'sso'});
+  }},cache:new Map(),readJson:async req=>req.body,json:(res,status,data)=>({status,data}),authMode:'sso',drive:{download:async()=>{if(fileMissing)throw Object.assign(Error('missing'),{statusCode:404});return {bytes:Buffer.from([255,216,255,217]),mime:'image/jpeg'}}}});
   const approve=revision=>handler({method:'POST',body:{id,stage:'before',action:'approve',revision}},null,new URL('https://example.invalid/api/ot/approval'),{staffCode:'M',email:'m@example.invalid'});
-  const rev=OT.revision(pending,[]);
+  const rev=OT.revision(pending,OT.imagesFor(pending,[]));
+  fileMissing=true;
+  await assert.rejects(()=>approve(rev),e=>e.statusCode===409);
+  assert.equal(writes,0);
+  fileMissing=false;
   await assert.rejects(()=>approve('0'.repeat(64)),e=>e.statusCode===409);
   assert.equal(writes,0);
   changeDuringAudit=true;
@@ -107,4 +121,27 @@ async function crossPlatform(){
   assert.equal(rows[1][OT.OT_HEADERS.indexOf('Approval')],'');
   assert.equal(rows[2][OT.OT_HEADERS.indexOf('Approval')],'Approve');
 }
-crossPlatform().then(()=>console.log('OT tests passed')).catch(e=>{console.error(e);process.exitCode=1});
+async function mandatorySubmit(){
+  const today=require('../src/attendance').malaysiaNow().date;
+  const sh=[...new Set(staff.flatMap(x=>Object.keys(x)))],sr=[sh,...staff.map(x=>sh.map(h=>x[h]??''))];
+  const main=[OT.OT_HEADERS],imgs=[OT.IMAGE_HEADERS];let uploads=0,uploadFails=false;
+  const sheets={get:async range=>range.startsWith('Staff')?sr:range.startsWith('OT_Image')?structuredClone(imgs):structuredClone(main),
+    append:async(range,r)=>{(range.startsWith('OT_Image')?imgs:main).push(r)}};
+  const drive={ready:async()=>true,upload:async name=>{if(uploadFails)throw Error('Drive unavailable');uploads++;return 'OT_Image_Images/'+name}};
+  const handler=createOTHandler({sheets,drive,lock:async(k,fn)=>fn(),audit:{run:async(u,m,fn)=>fn()},cache:new Map(),readJson:async req=>req.body,json:(res,status,data)=>({status,data}),authMode:'sso'});
+  const body={id,date:today,minutes:90,purpose:'Test',remarks:''};
+  const submit=images=>handler({method:'POST',body:{...body,images}},null,new URL('https://example.invalid/api/ot/submit'),user);
+  await assert.rejects(()=>submit([]),e=>e.statusCode===400);
+  assert.equal(main.length,1);
+  uploadFails=true;
+  const partial=await submit(['data:image/jpeg;base64,/9j/2Q==']);
+  assert.equal(partial.data.imagesSaved,false);assert.equal(main.length,2);assert.equal(imgs.length,1);
+  uploadFails=false;
+  const result=await submit(['data:image/jpeg;base64,/9j/2Q==']);
+  assert.equal(result.data.imagesSaved,true);assert.equal(main.length,2);assert.equal(imgs.length,2);assert.equal(uploads,1);
+  assert.equal((await submit(['data:image/jpeg;base64,/9j/2Q=='])).data.imagesSaved,true);
+  assert.equal(main.length,2);assert.equal(imgs.length,2);assert.equal(uploads,1);
+}
+assert(/id="otBeforeFiles"[^>]*required/.test(html));
+assert(ui.includes("if(action==='approve'&&!x.canApproveStage)"));
+Promise.all([crossPlatform(),mandatorySubmit()]).then(()=>console.log('OT tests passed')).catch(e=>{console.error(e);process.exitCode=1});

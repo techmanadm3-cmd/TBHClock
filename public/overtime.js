@@ -17,8 +17,8 @@ async function otLoadForm(){
     if(seq!==otFormSeq||identity!==currentUser||!otVisible('overtime'))return;
     otFormData=d;$('#otStaff').value=d.name;$('#otDept').value=d.department;$('#otDate').min=d.date;$('#otDate').value=d.date;
     $('#otBeforeFiles').disabled=!d.imagesConfigured||d.readOnly;
-    $('#otSave').disabled=d.readOnly;
-    $('#otFormMessage').textContent=d.readOnly?'Preview is read-only.':d.imagesConfigured?'':'Image storage is not configured. Applications can be saved without images.';
+    $('#otSave').disabled=d.readOnly||!d.imagesConfigured;
+    $('#otFormMessage').textContent=d.readOnly?'Preview is read-only.':d.imagesConfigured?'':'Image storage is unavailable. Before Images are compulsory; contact IT.';
   }catch(e){if(seq===otFormSeq&&identity===currentUser)$('#otFormMessage').textContent=e.message}
 }
 async function otReadFiles(input){
@@ -28,19 +28,18 @@ async function otReadFiles(input){
 }
 async function otSubmit(e){
   e.preventDefault();const d=otFormData,identity=currentUser;
-  if(!d||d.readOnly||identity?.preview||otSaving)return;
-  otSaving=true;$('#otSave').disabled=true;let saved=false;
+  if(!d||d.readOnly||!d.imagesConfigured||identity?.preview||otSaving)return;
+  otSaving=true;$('#otSave').disabled=true;
   try{
     const images=await otReadFiles($('#otBeforeFiles'));
+    if(!images.length)throw Error('Before Images are compulsory.');
     if(identity!==currentUser||d!==otFormData)return;
-    await api('/api/ot/submit',{method:'POST',body:JSON.stringify({id:d.id,date:$('#otDate').value,minutes:Number($('#otHours').value)*60+Number($('#otMinutes').value),purpose:$('#otPurpose').value,remarks:$('#otRemarks').value})});
-    saved=true;
+    const result=await api('/api/ot/submit',{method:'POST',body:JSON.stringify({id:d.id,date:$('#otDate').value,minutes:Number($('#otHours').value)*60+Number($('#otMinutes').value),purpose:$('#otPurpose').value,remarks:$('#otRemarks').value,images})});
     if(identity!==currentUser||d!==otFormData)return;
-    if(images.length)await api('/api/ot/images',{method:'POST',body:JSON.stringify({id:d.id,type:'Before',images})});
-    if(identity!==currentUser||d!==otFormData)return;
+    if(!result.imagesSaved){$('#otFormMessage').textContent=result.message||'Before Images could not be confirmed. Open OT Submission to retry.';return;}
     toast('Overtime saved.');setView('report');setReportPanel('otsubmission');
   }catch(err){
-    if(identity===currentUser&&d===otFormData)$('#otFormMessage').textContent=saved?'Application saved. Image upload failed: '+err.message+' Retry Save or open OT Submission to upload images.':err.message;
+    if(identity===currentUser&&d===otFormData)$('#otFormMessage').textContent=err.message;
   }finally{otSaving=false;if(identity===currentUser&&d===otFormData)$('#otSave').disabled=false}
 }
 async function otLoadReport(){
@@ -73,7 +72,7 @@ function otRenderApprovals(q='',stage='before'){
   otUpdateApprovalCounts();
   $('#approvalTableHead').innerHTML='<tr><th>Date</th><th>Staff</th><th>Department</th><th>Estimated OT</th><th>Actual OT</th><th>Purpose</th><th>Images</th><th>Action</th></tr>';
   const list=otApprovalItems.filter(x=>x.stage===stage&&(!q||[x.name,x.department,x.staffCode,x.purpose].join(' ').toLowerCase().includes(q)));
-  $('#approvalRows').innerHTML=list.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.department)+'</td><td>'+esc(otDuration(x.minutes))+'</td><td>'+esc(otDuration(x.actualMinutes))+'</td><td>'+esc(x.purpose)+'</td><td>'+x.images.length+'</td><td><button type="button" class="btn outline" data-ot-approve="'+esc(x.id)+'">Review</button></td></tr>').join('')||'<tr><td colspan="8" class="empty-cell">'+esc(otApprovalError||'No pending items')+'</td></tr>';
+  $('#approvalRows').innerHTML=list.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.department)+'</td><td>'+esc(otDuration(x.minutes))+'</td><td>'+esc(otDuration(x.actualMinutes))+'</td><td>'+esc(x.purpose)+'</td><td>'+(x.images.filter(i=>i.type===(stage==='before'?'Before':'After')).length||'Missing')+'</td><td><button type="button" class="btn outline" data-ot-approve="'+esc(x.id)+'">Review</button></td></tr>').join('')||'<tr><td colspan="8" class="empty-cell">'+esc(otApprovalError||'No pending items')+'</td></tr>';
 }
 function otOpenDetail(x,source){
   if(!x||otDetailBusy)return;otResetDetail();otSelected={x,source,identity:currentUser};const seq=otDetailSeq;
@@ -104,6 +103,9 @@ function otOpenDetail(x,source){
   $('#otImageForm').classList.toggle('hidden',source!=='report'||!type||!!currentUser?.preview);
   $('#otImageLabel').textContent='Add '+type+' Images';
   $('#otActionForm').classList.toggle('hidden',source!=='approval'||!x.stage||!!currentUser?.preview);
+  const approveButton=$('#otActionForm button[value="approve"]');
+  approveButton.disabled=!x.canApproveStage;
+  if(source==='approval'&&x.stage&&!x.canApproveStage&&!currentUser?.preview)$('#otDetailMessage').textContent=(x.stage==='before'?'Before':'After')+' OT Image is required before approval.';
   $('#otDetailDialog').showModal();
 }
 async function otDetailSubmit(e,kind){
@@ -117,13 +119,14 @@ async function otDetailSubmit(e,kind){
       await api('/api/ot/images',{method:'POST',body:JSON.stringify({id:x.id,type:x.uploadAfter?'After':'Before',revision:x.revision,images})});
     }else{
       const action=e.submitter?.value;if(!['approve','reject'].includes(action))return;
+      if(action==='approve'&&!x.canApproveStage)throw Error('Required OT Image is missing.');
       await api('/api/ot/approval',{method:'POST',body:JSON.stringify({id:x.id,stage:x.stage,revision:x.revision,action,reason:$('#otActionReason').value})});
     }
     if(selected!==otSelected||selected.identity!==currentUser)return;
     otResetDetail();toast(kind==='image'?'Images uploaded.':'OT approval saved.');
     if(source==='approval')loadApprovals();else otLoadReport();
   }catch(err){if(selected===otSelected)$('#otDetailMessage').textContent=err.message}
-  finally{otDetailBusy=false;buttons.forEach(b=>b.disabled=false)}
+  finally{otDetailBusy=false;buttons.forEach(b=>b.disabled=false);if(otSelected===selected)$('#otActionForm button[value="approve"]').disabled=!x.canApproveStage;}
 }
 function otBind(){
   $('#otForm').onsubmit=otSubmit;$('#otCancel').onclick=()=>setView('report');

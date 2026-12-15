@@ -4,7 +4,7 @@ assert.deepEqual(TOPICS.map(t=>t.id),['normal','night','adjust','gps','otApply',
 for(const lang of ['en','zh','ms']){
  const c=COPY[lang];
  for(const t of TOPICS){const item=c[t.id];assert(item.title&&item.summary&&item.intro&&item.rules.length);assert(item.timeline||item.steps||item.example)}
- assert(c.ui.ot&&c.otApproval.steps.length===4);assert(c.otApproval.steps.some(r=>r.join(' ').includes('Before OT Approval')));assert(c.otApproval.steps.some(r=>r.join(' ').includes('After OT Approval')));assert(c.otApply.rules.some(r=>r.includes('2 MB')&&r.includes('8 MB')));assert(c.otStatus.steps.some(r=>r[0]==='Pending After'));
+ assert(c.ui.ot&&c.otApproval.steps.length===4);assert(c.otApproval.steps.some(r=>r.join(' ').includes('Before OT Approval')));assert(c.otApproval.steps.some(r=>r.join(' ').includes('After OT Approval')));assert(c.otApply.rules.some(r=>r.includes('2 MB')&&r.includes('8 MB')));assert(c.otStatus.steps.some(r=>r[0]==='Pending After'));assert(c.otStatus.steps.some(r=>r[0]==='Awaiting Before Images'));assert(c.otApproval.rules.some(r=>r.includes('Before Image')&&r.includes('After Image')));
  assert.equal(c.normal.timeline.length,4);assert.equal(c.night.timeline[3][1],'Overnight Out');assert(c.ui.notice.includes('3'));
  assert(c.gps.intro.includes('50'));assert(c.apply.example.some(r=>r[1]==='2.0'));assert(c.advance.example.some(r=>r[1]==='1.00'));assert(c.advance.example.some(r=>r[1]==='0.50'));assert(c.advance.example.some(r=>r[1]==='2.00'));assert(c.advance.example.some(r=>r[1].startsWith('-0.50')));assert(c.advance.example.some(r=>r[1]==='0.00'));assert(c.advance.rules.some(r=>r.includes('8/12')&&r.includes('12/12')&&r.includes('16/12')));
 }
