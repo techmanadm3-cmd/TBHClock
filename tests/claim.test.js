@@ -1,0 +1,27 @@
+const assert=require('node:assert/strict');
+const {HEADERS,parse,owner,types,ownRecords,ownEntitlements,approvalRecords,createClaimReader}=require('../src/claim');
+const staff=[{Key:'A','Staff Name':'Alice',Status:'Active',Department1:'HR','Reporting To':'A'},{Key:'B','Staff Name':'Bob',Status:'Active',Department1:'Ops','Reporting To':'A'},{Key:'C','Staff Name':'Carol',Status:'Active',Department1:'Ops','Reporting To':'B'}];
+const row=(id,who,approval)=>({Key:id,'Staff Name':who,Approval:approval,Amount:'10',Date:'15/12/2026','Medical Certificate':'private','Clinic Image':'private'});
+const claims=[row('1','A','Pending'),row('2','Bob','Pending'),row('3','C','Approved'),row('4','unknown','Pending'),row('5','B','Pending'),row('5','A','Pending')];
+assert.deepEqual(parse('Claim',[HEADERS.Claim]),[]);
+assert.throws(()=>parse('Claim',[['wrong']]),/headers changed/);
+assert.deepEqual(types([{Key:'Medical','Claim Type':'Medical','Staff Benefits':'TRUE'}]).map(x=>x.key),['Medical']);
+assert.equal(owner('Bob',staff).Key,'B');
+assert.equal(owner('Bob',[...staff,{Key:'D','Staff Name':'Bob'}]),null);
+assert.deepEqual(ownRecords(claims,staff,staff[1]).map(x=>x.id),['2']);
+assert.deepEqual(approvalRecords(claims,staff,staff[0]).map(x=>x.id),['2']);
+assert.deepEqual(approvalRecords(claims,staff,staff[1]),[]);
+assert(!JSON.stringify(approvalRecords(claims,staff,staff[0])).includes('private'));
+assert.deepEqual(ownEntitlements([{Year:2026,'Staff Name':'Bob','Claim Type':'Medical',Total:100,Permission:'x'}],staff,staff[1]),[{year:'2026',type:'Medical',total:'100'}]);
+(async()=>{
+ const reply=(res,status,body)=>({status,body});
+ const route=createClaimReader({sheets:{get:async()=>{throw Error('unexpected read')}},authMode:'sso',rowsToObjects:x=>x,json:reply});
+ assert.equal((await route({method:'POST'},null,{pathname:'/api/claim/submit'},{staffCode:'A'})).status,405);
+ assert.equal((await route({method:'GET'},null,{pathname:'/api/claim/report'},null)).status,403);
+ const reads={'Staff!A:AI':staff,'Claim_Type!A:Z':[HEADERS.Claim_Type,['Medical','Medical',true]],'Claim!A:Z':[HEADERS.Claim],'Claim_Entitlement!A:Z':[HEADERS.Claim_Entitlement]};
+ const reader=createClaimReader({sheets:{get:async range=>reads[range]},authMode:'sso',rowsToObjects:x=>x,json:reply});
+ assert.equal((await reader({method:'GET'},null,{pathname:'/api/claim/form'},{staffCode:'B'})).body.types[0].key,'Medical');
+ assert.deepEqual((await reader({method:'GET'},null,{pathname:'/api/claim/report'},{staffCode:'B'})).body.items,[]);
+ assert.equal((await reader({method:'GET'},null,{pathname:'/api/claim/approval'},{staffCode:'C'})).status,403);
+ console.log('Claim: verified headers, identity, own records, approval scope, sensitive data exclusion and blocked writes PASS');
+})().catch(e=>{console.error(e);process.exitCode=1});
