@@ -1,5 +1,8 @@
 const assert=require('assert/strict'),fs=require('fs'),os=require('os'),path=require('path');
-const {ActivityAudit,makeActivity,changedFields}=require('../src/activityAudit');
+const {ActivityAudit,makeActivity,changedFields,DISPLAY_ACTIONS}=require('../src/activityAudit');
+assert(DISPLAY_ACTIONS.includes('Before Approve')&&DISPLAY_ACTIONS.includes('After Reject'));
+const otEvent=makeActivity({staffCode:'S',email:'s@example.test'},{module:'Overtime',action:'Add',recordId:'OT-1',after:{'OT Activity':'Submit OT','Estimated OT Minutes':150,Date:'2026-12-15',purpose:'private'}});
+assert.deepEqual(otEvent.after,{'OT Activity':'Submit OT','Estimated OT Minutes':150,Date:'2026-12-15'});
 const user={staffCode:'H1',name:'Manager',email:'manager@example.test',department:'PROD',permission:'HOD'};
 const meta={module:'Leave Approval',action:'Approve',recordId:'L-1',targetStaffId:'S1',before:{Approval:'Pending',Day:2},after:{Approval:'Approved',Day:2,password:'secret',Location:'precise',Reason:'medical',Attachment:'private'}};
 const e=makeActivity(user,meta,new Date('2026-12-07T16:00:00Z'));
