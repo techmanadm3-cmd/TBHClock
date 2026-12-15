@@ -682,3 +682,14 @@ body{background:#f3f6fb}
 #hrClaimHead .hr-sort-btn:focus-visible{outline:2px solid #075aaa;outline-offset:-2px}
 #hrClaimHead th:last-child{padding:13px 16px;text-align:left}
 @media(max-width:760px){#hrClaimHead th{font-size:12px}#hrClaimHead .hr-sort-btn,#hrClaimHead th:last-child{padding:12px}}
+
+/* Inline OT evidence: preserve the full photo, no crop or horizontal overflow. */
+#otDetailDialog{width:min(640px,calc(100% - 28px));max-height:90vh;max-height:90dvh}
+#otDetailImages h3{margin:16px 0 8px;font-size:15px}
+.ot-evidence-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.ot-evidence-item{min-width:0;margin:0;border:1px solid #dce5ef;border-radius:10px;background:#f6f9fc;overflow:hidden}
+.ot-evidence-photo{display:block;width:100%;height:auto;max-height:420px;object-fit:contain;background:#f6f9fc}
+.ot-evidence-item figcaption{padding:8px 10px;color:#536479;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.ot-evidence-empty{font-size:13px;color:#718197;margin:0 0 8px}
+@media(min-width:761px){.ot-evidence-grid:has(>.ot-evidence-item:nth-child(2)){grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){#otDetailDialog{padding:16px 14px}.ot-evidence-photo{max-height:360px}}
