@@ -516,7 +516,7 @@ async function routeApi(req, res, url) {
     return json(res,200,{user},{'cache-control':'no-store'});
   }
   if(!user) return json(res,401,{error:'Device setup required.'},{'set-cookie':clearTrustedCookie()});
-  if(url.pathname.startsWith('/api/claim/'))return await require('./src/claim').createClaimReader({sheets,authMode:AUTH_MODE,rowsToObjects,json})(req,res,url,user);
+  if(url.pathname.startsWith('/api/claim/'))return await require('./src/claim').createClaimReader({sheets,authMode:AUTH_MODE,rowsToObjects,json,policy:process.env.TBH_CLAIM_POLICY,readJson,lock:withClockSaveLock,audit:activityAudit,uploadRoot:UPLOAD_ROOT})(req,res,url,user);
   if(url.pathname.startsWith('/api/ot/'))return await routeOT(req,res,url,user);
   if(req.method==='POST'&&url.pathname==='/api/auth/access'){
     if(AUTH_MODE!=='sso'||!realAccessAllowed(actor,req.headers[PREVIEW_HEADER],await readJson(req)))return json(res,403,{error:'Real authenticated session required.'});
