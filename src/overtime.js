@@ -2,7 +2,7 @@
 const crypto=require('crypto');
 const {normalizeDate,malaysiaNow,buildDailyAttendance,isExplicitNonWorkingDay}=require('./attendance');
 const {activeLeaveStaff}=require('./leave');
-const {reportingTo,webRole}=require('./hierarchy');
+const {reportingTo,webRole,canOpenApproval}=require('./hierarchy');
 const OT_HEADERS=['Key','Date','Staff Name','Estimated Hours of OT','OT Purpose','Approval','Approved By','Processed by','Remarks','Last Update User','Last Update Date','Before Image-1','Before Image-2','Before Image-3','After Image-1','After Image-2','After Image-3','After Image-4','After Image-5','Before Image-4','Before Image-5','After Approval','After Approved By','Before Reason','After Reason'];
 const IMAGE_HEADERS=['Key','Ref Key','Type','Image_1','Image_2','Image_3','Image_4','Image_5','Last User Update','Last Date Update'];
 const str=v=>String(v??'').trim();
@@ -17,7 +17,8 @@ function owner(record,staff){const a=staff.filter(s=>str(s.Key)&&str(s.Key)===st
 function hr(actor){return upper(actor?.Department1)==='HR'}
 function canView(actor,target){return !!actor&&!!target&&(str(actor.Key)===str(target.Key)||hr(actor)||upper(actor.Department1)==='IT'||webRole(actor)==='TOP'||reportingTo(target)===str(actor.Key))}
 function canApprove(actor,target){return !!actor&&!!target&&str(actor.Key)!==str(target.Key)&&(hr(actor)||reportingTo(target)===str(actor.Key))}
-function canOpen(user,staff){const actor=activeLeaveStaff(user,staff);return !!actor&&(hr(actor)||staff.some(s=>canApprove(actor,s)))}
+// Existing clock approvers may open the OT queues even if they have no eligible OT records. This grants no additional action authority.
+function canOpen(user,staff){const actor=activeLeaveStaff(user,staff);return !!actor&&(canOpenApproval(user,staff)||hr(actor)||staff.some(s=>canApprove(actor,s)))}
 function approval(v){const s=upper(v);return !s?'Pending':['APPROVE','APPROVED'].includes(s)?'Approve':['REJECT','REJECTED'].includes(s)?'Reject':'Review'}
 function imagesFor(record,images){
   const id=str(record.Key),out=[];
