@@ -464,3 +464,19 @@ assert(app.includes("retryClockLocationFromDialog('Retry')")&&app.includes("retr
 
 assert(app.includes('capturedAt:clockServerNow().toISOString()')&&app.includes('clockForm.deadlinePerf-performance.now()')&&!app.includes('deadlineWall'),'GPS receipts and countdown must be independent of phone wall time');
 assert(!server.includes('nowMs - capturedMs >')&&!app.includes('formIssuedAt&&position.timestamp'),'No extra phone-time restriction');
+
+/* Responsive HR controls: preserve native input IDs and a bounded two-column grid. */
+for(const id of ['otDate','otMonth','activityDate','auditDate','attendanceMonth']){
+ assert(html.includes('<span class="mobile-native-field"><input id="'+id+'"'),'Native date/month shell missing: '+id);
+ assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
+}
+const mobileHrCss=sharedFooterCss.slice(sharedFooterCss.indexOf('/* Mobile HR panels:'));
+assert(mobileHrCss.includes('@media(max-width:760px)'));
+assert(mobileHrCss.includes('.hr-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))'));
+assert(mobileHrCss.includes('grid-column:1/-1')&&mobileHrCss.includes('#hrRefresh{grid-column:1/-1;justify-self:end}'));
+assert(mobileHrCss.includes('min-inline-size:0!important;max-inline-size:100%!important'));
+assert(mobileHrCss.includes('.mobile-native-field input::-webkit-date-and-time-value'));
+assert(mobileHrCss.includes('grid-template-columns:minmax(0,1fr) auto;align-items:start'));
+assert(mobileHrCss.includes('#otForm .form-grid{display:grid;grid-template-columns:minmax(0,1fr)'));
+assert(mobileHrCss.includes('overflow-x:auto;-webkit-overflow-scrolling:touch'));
+console.log('Mobile HR layout: date/month containment, aligned filter grid, compact card headers and contained tables PASS');
