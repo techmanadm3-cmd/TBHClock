@@ -29,6 +29,15 @@ function imagesFor(record,images){
   }
   return out;
 }
+// Opaque version of the exact record and its evidence; never return storage paths.
+function revision(record,images){
+  const evidence=images.map(x=>JSON.stringify([x.type,x.key,x.slot,x.path])).sort();
+  return crypto.createHash('sha256').update(JSON.stringify([OT_HEADERS.map(h=>String(record[h]??'')),evidence])).digest('hex');
+}
+function requireRevision(record,images,expected){
+  if(typeof expected!=='string'||! /^[a-f0-9]{64}$/.test(expected)||revision(record,images)!==expected)
+    fail(409,'OT changed in AppSheet or another session. Refresh and review again.');
+}
 function pendingStage(record,images){const before=approval(record.Approval),after=approval(record['After Approval']);
   if(before==='Pending'&&after==='Pending')return 'before';
   if(before==='Approve'&&after==='Pending'&&images.some(x=>x.type==='After'))return 'after';
@@ -84,7 +93,7 @@ function makeItems({raw,imageRaw,staff,user,clockRows=[],dateDimRows=[],schedule
   return visible.map(({record,target,images})=>{
     const id=str(record.Key),date=normalizeDate(record.Date)||str(record.Date);
     const stage=pendingStage(record,images),own=str(actor.Key)===str(target.Key),before=approval(record.Approval),after=approval(record['After Approval']);
-    return {id,date,staffCode:str(target.Key),name:str(target['Staff Name']),department:str(target.Department1),minutes:duration(record['Estimated Hours of OT']),actualMinutes:actualMinutes(record,target,attendance.get(date)),purpose:str(record['OT Purpose']),remarks:str(record.Remarks),before,after,status:status(record,images),beforeBy:str(record['Approved By']),afterBy:str(record['After Approved By']),beforeReason:str(record['Before Reason']),afterReason:str(record['After Reason']),images:images.map(({path,...x})=>x),stage:canApprove(actor,target)?stage:'',uploadBefore:own&&before==='Pending'&&after==='Pending'&&!user.preview,uploadAfter:own&&before==='Approve'&&after==='Pending'&&!user.preview,readOnly:!!user.preview};
+    return {id,date,revision:revision(record,images),staffCode:str(target.Key),name:str(target['Staff Name']),department:str(target.Department1),minutes:duration(record['Estimated Hours of OT']),actualMinutes:actualMinutes(record,target,attendance.get(date)),purpose:str(record['OT Purpose']),remarks:str(record.Remarks),before,after,status:status(record,images),beforeBy:str(record['Approved By']),afterBy:str(record['After Approved By']),beforeReason:str(record['Before Reason']),afterReason:str(record['After Reason']),images:images.map(({path,...x})=>x),stage:canApprove(actor,target)?stage:'',uploadBefore:own&&before==='Pending'&&after==='Pending'&&!user.preview,uploadAfter:own&&before==='Approve'&&after==='Pending'&&!user.preview,readOnly:!!user.preview};
   }).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
 }
 function findRecord(raw,id){const rows=uniqueRows(parse(raw,OT_HEADERS)),r=rows.find(x=>str(x.record.Key)===str(id));if(!r)fail(404,'OT record not found.');return r}
@@ -105,4 +114,4 @@ function imageBytes(input){
   return {bytes:b,mime:'image/'+m[1],ext:m[1]==='png'?'png':'jpg'};
 }
 function imageKey(id,type,images){const h=crypto.createHash('sha256').update(id+'|'+type);for(const im of images)h.update(crypto.createHash('sha256').update(im.bytes).digest());return 'OTI-'+h.digest('hex').slice(0,32)}
-module.exports={OT_HEADERS,IMAGE_HEADERS,parse,uniqueRows,owner,canView,canApprove,canOpen,approval,imagesFor,pendingStage,status,duration,validateApplication,makeRow,makeItems,findRecord,approvalChange,imageBytes,imageKey,stamp,fail,str};
+module.exports={revision,requireRevision,OT_HEADERS,IMAGE_HEADERS,parse,uniqueRows,owner,canView,canApprove,canOpen,approval,imagesFor,pendingStage,status,duration,validateApplication,makeRow,makeItems,findRecord,approvalChange,imageBytes,imageKey,stamp,fail,str};
