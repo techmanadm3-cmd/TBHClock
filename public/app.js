@@ -607,6 +607,8 @@ async function init(){
 }
 async function showApp(user){
   otResetSession();
+  ++claimFormSeq;++claimReportSeq;claimApprovalItems=[];claimApprovalError='';
+  $('#claimReportRows').innerHTML='';$('#claimEntitlementRows').innerHTML='';$('#claimType').replaceChildren();
   currentUser=user||PUBLIC_USER;
   $('[data-view="guide"]').classList.toggle('hidden',authMode!=='sso'||!!currentUser.public);
   window.TBHUserGuide?.close();
@@ -1057,7 +1059,7 @@ function setView(view){
   else {++approvalLoadSeq;leaveApprovalData=null;leaveApprovalSelected=null;closeLeaveDocument();if($('#leaveApprovalDialog').open)$('#leaveApprovalDialog').close()}
   if(view==='guide')window.TBHUserGuide?.render();
   if(view==='leave')loadLeaveForm();
-  if(view==='claim'){$('#claimStaff').value=currentUser?.name||'';$('#claimDepartment').value=currentUser?.department||'';$('#claimSave').disabled=true;}
+  if(view==='claim')claimLoadForm();
   if(view==='overtime')otLoadForm();
   if(view==='hr')openHRSettings('menu');
   else {++companyCalSeq;if($('#companyCalDialog').open)$('#companyCalDialog').close()}
@@ -1631,7 +1633,7 @@ function setReportPanel(panel){
   $('#claimReportDetail').classList.toggle('hidden',panel!=='claim');
   $('#otReportDetail').classList.toggle('hidden',panel!=='otsubmission');
   $('#leaveReportDetail').classList.toggle('hidden',!isLeaveReport(panel));
-  if(panel==='claim'){$('#reportDetailActions').classList.add('hidden');return}
+  if(panel==='claim'){$('#reportDetailActions').classList.add('hidden');claimLoadReport();return}
   if(panel==='otsubmission'){$('#reportDetailActions').classList.add('hidden');otOpenReport();return}
   if(isLeaveReport(panel)){
     $('#reportDetailActions').classList.add('hidden');
@@ -2215,10 +2217,11 @@ async function loadApprovals(){
   if(!allowed(approvalTab))approvalTab=clock?'late':ot?'ot-before':'leave';
   otApprovalItems=[];otApprovalError='Loading...';otUpdateApprovalCounts();
   $$('[data-approval-tab]').forEach(b=>b.classList.toggle('active',b.dataset.approvalTab===approvalTab));
-  approvalData={late:[],adjustments:[]};leaveApprovalData=null;leaveApprovalError='';
+  approvalData={late:[],adjustments:[]};leaveApprovalData=null;leaveApprovalError='';claimApprovalItems=[];claimApprovalError='Loading...';$('#claimApprovalCount').textContent='—';
   $('#lateCount').textContent='—';$('#adjustmentCount').textContent='—';$('#leaveApprovalCount').textContent='—';renderApprovals();
   const same=()=>seq===approvalLoadSeq&&identity===currentUser&&!$('#approvalView').classList.contains('hidden');
   await Promise.allSettled([
+    canOpenClaimApprovalFoundation()?api('/api/claim/approval').then(data=>{if(!same())return;claimApprovalItems=data.items;claimApprovalError='';$('#claimApprovalCount').textContent=String(data.items.length);if(approvalTab==='claim')renderApprovals()}).catch(e=>{if(!same())return;claimApprovalError=e.message;if(approvalTab==='claim')renderApprovals()}):Promise.resolve(),
     ot?api('/api/ot/approval').then(data=>{if(!same())return;otApprovalItems=data.items;otApprovalError='';otUpdateApprovalCounts();if(isOTApprovalTab(approvalTab))renderApprovals()}).catch(e=>{if(!same())return;otApprovalError=e.message;otUpdateApprovalCounts();if(isOTApprovalTab(approvalTab))renderApprovals()}):Promise.resolve(),
     clock?api('/api/approval-center').then(data=>{if(!same())return;approvalData=data;$('#lateCount').textContent=data.late.length;$('#adjustmentCount').textContent=data.adjustments.length;if(approvalTab==='late'||approvalTab==='adjustment')renderApprovals()}).catch(e=>{if(same())toast(e.message,'error')}):Promise.resolve(),
     leave?api('/api/approval-center/leave').then(data=>{if(!same())return;leaveApprovalData=data;$('#leaveApprovalCount').textContent=data.items.length;if(approvalTab==='leave')renderApprovals()}).catch(e=>{if(!same())return;leaveApprovalError=e.message;if(approvalTab==='leave')renderApprovals()}):Promise.resolve()
@@ -2342,12 +2345,13 @@ async function submitApprovalAction(button,kind){
 async function submitLateApproval(button){return submitApprovalAction(button,'late')}
 async function submitAdjustmentApproval(button){return submitApprovalAction(button,'adjustment')}
 function renderApprovals(){
-  $('#approvalSearch').disabled=approvalTab==='claim';
+  $('#approvalSearch').disabled=false;
   if(approvalTab==='claim'){
     $('#approvalTitle').textContent='Claim Approval';
-    $('#claimApprovalCount').textContent='—';
-    $('#approvalTableHead').innerHTML='<tr><th>Status</th></tr>';
-    $('#approvalRows').innerHTML='<tr><td class="empty-cell">Claim approval rules and data mapping are not configured. No approvals can be performed.</td></tr>';
+    $('#approvalTableHead').innerHTML='<tr><th>Date</th><th>Staff</th><th>Department</th><th>Amount</th><th>Status</th></tr>';
+    const q=$('#approvalSearch').value.trim().toLowerCase();
+    const rows=claimApprovalItems.filter(x=>!q||[x.name,x.department,x.date,x.amount].join(' ').toLowerCase().includes(q));
+    $('#approvalRows').innerHTML=rows.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'</td><td>'+esc(x.department)+'</td><td>'+esc(x.amount)+'</td><td>'+esc(x.status)+' — read only</td></tr>').join('')||'<tr><td colspan="5" class="empty-cell">'+esc(claimApprovalError||'No pending items. Approval transactions are not enabled.')+'</td></tr>';
     return;
   }
   const q=$('#approvalSearch').value.trim().toLowerCase();
@@ -2425,6 +2429,31 @@ $('#leaveDateDialog').oncancel=()=>{leaveDateTarget=''};
 $('#leavePortion').onchange=updateLeaveDays;
 $('#menuBtn').onclick=toggleMenu;
 $('#scrim').onclick=closeMenu;
+let claimFormSeq=0,claimReportSeq=0,claimApprovalItems=[],claimApprovalError='';
+async function claimLoadForm(){
+  const seq=++claimFormSeq,identity=currentUser;
+  $('#claimStaff').value=identity?.name||'';$('#claimDepartment').value=identity?.department||'';
+  $('#claimSave').disabled=true;$('#claimType').replaceChildren(new Option('Loading...',''));
+  $('#claimFormStatus').textContent='Loading Claim Type configuration...';
+  try{
+    const d=await api('/api/claim/form');
+    if(seq!==claimFormSeq||identity!==currentUser||$('#claimView').classList.contains('hidden'))return;
+    $('#claimStaff').value=d.staffName;$('#claimDepartment').value=d.department;
+    $('#claimType').replaceChildren(...(d.types.length?d.types.map(t=>new Option(t.name,t.key)):[new Option('No Claim Type configured','')]));
+    $('#claimFormStatus').textContent='Claim Type loaded. Submission is disabled pending verification of entitlement and medical claim field rules.';
+  }catch(e){if(seq===claimFormSeq&&identity===currentUser)$('#claimFormStatus').textContent=e.message}
+}
+async function claimLoadReport(){
+  const seq=++claimReportSeq,identity=currentUser;
+  $('#claimReportRows').innerHTML='';$('#claimEntitlementRows').innerHTML='';$('#claimReportStatus').textContent='Loading...';
+  try{
+    const d=await api('/api/claim/report');
+    if(seq!==claimReportSeq||identity!==currentUser||reportPanel!=='claim'||$('#reportView').classList.contains('hidden'))return;
+    $('#claimReportRows').innerHTML=d.items.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.amount)+'</td><td>'+esc(x.status)+'</td></tr>').join('')||'<tr><td colspan="3" class="empty-cell">No claim records.</td></tr>';
+    $('#claimEntitlementRows').innerHTML=d.entitlements.map(x=>'<tr><td>'+esc(x.year)+'</td><td>'+esc(x.type)+'</td><td>'+esc(x.total)+'</td></tr>').join('')||'<tr><td colspan="3" class="empty-cell">No configured entitlement.</td></tr>';
+    $('#claimReportStatus').textContent=d.items.length+' claim record(s) — read only';
+  }catch(e){if(seq===claimReportSeq&&identity===currentUser&&reportPanel==='claim')$('#claimReportStatus').textContent=e.message}
+}
 $('#claimForm').onsubmit=e=>e.preventDefault();
 $('#claimCancel').onclick=()=>setView('report');
 $('#claimReportApply').onclick=()=>setView('claim');
