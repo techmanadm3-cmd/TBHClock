@@ -21,7 +21,12 @@ assert.equal(balance(legacy,[],staff,all,'2026','AL').available,12);
 assert.equal(balance(legacy,[],staff,[...all,{...staff,Key:'IT2'}],'2026','AL').configured,false);
 const s=fs.readFileSync('server.js','utf8'),a=fs.readFileSync('public/app.js','utf8'),h=fs.readFileSync('public/index.html','utf8');
 assert(s.includes("!hrStaff(user,staffRows)"));assert(s.includes("withClockSaveLock('leave-submit'"));assert(s.includes('checkUnpaid(v,freshTypes,ent,requests,freshSelf,freshStaff)'));assert(s.includes('checkBalance(v,chargeType,ent,requests,freshSelf,freshStaff,malaysiaNow(submittedAt).date.slice(0,4))'));assert(s.includes('if(chargeType.entitlementRequired||isUnpaid(v.type))'));
-assert(a.includes("view==='hr'&&!currentUser?.canUseHR"));assert(h.indexOf('data-view="hr"')>h.indexOf('data-view="leave"'));
+assert(a.includes("view==='hr'&&!canOpenHRSettingsClient()"));
+assert(a.includes("function canOpenHRSettingsClient(){return !!currentUser?.canUseHR||!!currentUser?.canUseClaimEntitlement}"));
+assert(a.includes("if(['entitlement','calendar'].includes(panel)&&!currentUser?.canUseHR)return"));
+assert(a.includes("if(panel==='claim-entitlement'&&!currentUser?.canUseClaimEntitlement)return"));
+assert(a.includes("$('#hrOpenEntitlement').classList.toggle('hidden',!currentUser?.canUseHR)"));
+assert(a.includes("$('#hrOpenCalendar').classList.toggle('hidden',!currentUser?.canUseHR)"));assert(h.indexOf('data-view="hr"')>h.indexOf('data-view="leave"'));
 console.log('HR and IT HR Settings, year, pending reservation, BF, legacy identity, and fail-closed balance validation PASS');
 
 assert.equal(balance(ent,[{...req[0],'Request id':'L-'+'b'.repeat(32),'Log By':'HR1'}],staff,all,'2026','AL').available,12);
