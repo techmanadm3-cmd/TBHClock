@@ -50,9 +50,9 @@ assert.throws(()=>OT.approvalChange(rec,images,manager,actor,{stage:'after',acti
 Object.assign(rec,OT.approvalChange(rec,images,manager,actor,{stage:'after',action:'approve'},{staffCode:'M',email:'m@example.invalid'},now));
 assert.equal(OT.status(rec,images),'Completed');
 assert.equal(rec['Before Reason'],'');assert.equal(rec['After Reason'],'');
-const rejectedAfter=OT.approvalChange({...rec,'After Approval':'Pending'},images,manager,actor,{stage:'after',action:'reject',reason:'Incomplete work'},{staffCode:'M'},now);
+const rejectedAfter=OT.approvalChange({...rec,'After Approval':''},images,manager,actor,{stage:'after',action:'reject',reason:'Incomplete work'},{staffCode:'M'},now);
 assert.equal(rejectedAfter['After Reason'],'Incomplete work');
-assert.throws(()=>OT.approvalChange({...rec,'After Approval':'Pending'},images,manager,actor,{stage:'after',action:'reject',reason:'  '},{staffCode:'M'},now),e=>e.statusCode===400);
+assert.throws(()=>OT.approvalChange({...rec,'After Approval':''},images,manager,actor,{stage:'after',action:'reject',reason:'  '},{staffCode:'M'},now),e=>e.statusCode===400);
 const raw=[OT.OT_HEADERS,OT.OT_HEADERS.map(h=>rec[h]??'')],imageRaw=[OT.IMAGE_HEADERS,OT.IMAGE_HEADERS.map(h=>image.record[h]??'')];
 const items=OT.makeItems({raw,imageRaw,staff,user,month:'2026-12'});
 assert.equal(items.length,1);assert.equal(items[0].actualMinutes,null);assert.equal(items[0].images[0].path,undefined);
