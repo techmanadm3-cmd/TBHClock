@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {HEADERS,parse,owner,types,ownRecords,ownEntitlements,approvalRecords,createClaimReader,availableCents,money}=require('../src/claim');
+const {HEADERS,parse,owner,types,ownRecords,ownEntitlements,approvalRecords,createClaimReader,canOpenClaimApproval,money}=require('../src/claim');
 const staff=[{Key:'A','Staff Name':'Alice',Status:'Active',Department1:'HR','Reporting To':'A'},{Key:'B','Staff Name':'Bob',Status:'Active',Department1:'Ops','Reporting To':'A'},{Key:'C','Staff Name':'Carol',Status:'Active',Department1:'Ops','Reporting To':'B'}];
 const row=(id,who,approval)=>({Key:id,'Staff Name':who,Approval:approval,Amount:'10',Date:'15/12/2026','Medical Certificate':'private','Clinic Image':'private'});
 const claims=[row('1','A','Pending'),row('2','Bob','Pending'),row('3','C','Approved'),row('4','unknown','Pending'),row('5','B','Pending'),row('5','A','Pending')];
@@ -27,13 +27,11 @@ assert.deepEqual(ownEntitlements([{Year:2026,'Staff Name':'Bob','Claim Type':'Me
 })().catch(e=>{console.error(e);process.exitCode=1});
 
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const ent=[{Year:'2026','Staff Name':'B','Claim Type':'Medical',Total:'100.00',Permission:'Yes'}];
 assert.equal(money('10.23'),1023);
 assert.equal(money('10.234'),null);
-assert.equal(availableCents(ent,[row('x','B','Pending')],staff,staff[1],'2026'),9000);
-assert.equal(availableCents(ent,[row('x','B','Rejected')],staff,staff[1],'2026'),10000);
-assert.throws(()=>availableCents([],[],staff,staff[1],'2026'),/No unique/);
-assert.throws(()=>availableCents(ent,[row('x','B','Pending'),row('x','B','Pending')],staff,staff[1],'2026'),/Unverified/);
+assert.equal(canOpenClaimApproval({staffCode:'A'},staff),true);
+assert.equal(canOpenClaimApproval({staffCode:'C'},staff),false);
+assert.deepEqual(approvalRecords([row('other','C','Pending')],staff,staff[0]),[]);
 (async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'tbhclaim-test-'));
  try{
@@ -43,7 +41,7 @@ assert.throws(()=>availableCents(ent,[row('x','B','Pending'),row('x','B','Pendin
     if(r==='Staff!A:AI')return staff;
     if(r==='Claim!A:Z')return records;
     if(r==='Claim_Type!A:Z')return [HEADERS.Claim_Type,['Medical','Medical','TRUE','','','']];
-    if(r==='Claim_Entitlement!A:Z')return [HEADERS.Claim_Entitlement,['2026','B','Medical','100','Yes']];
+    if(r==='Claim_Entitlement!A:Z')throw Error('Entitlement must not be read in basic workflow');
     throw Error('Unexpected read '+r);
    },
    async append(range,values,mode){
@@ -55,7 +53,7 @@ assert.throws(()=>availableCents(ent,[row('x','B','Pending'),row('x','B','Pendin
     records[1][8]=data[0].values[0][0];records[1][9]=data[0].values[0][1];
    }
   };
-  const reader=createClaimReader({sheets:sheet,authMode:'sso',rowsToObjects:x=>x,json:(res,status,body)=>({status,body}),policy:'medical-annual-v1',readJson:async req=>req.body,lock:async(k,fn)=>fn(),audit:{run:async(u,meta,fn)=>{auditEvents.push(meta);return fn()}},uploadRoot:root,now:()=>new Date('2026-12-15T04:00:00Z')});
+  const reader=createClaimReader({sheets:sheet,authMode:'sso',rowsToObjects:x=>x,json:(res,status,body)=>({status,body}),policy:'basic-v1',readJson:async req=>req.body,lock:async(k,fn)=>fn(),audit:{run:async(u,meta,fn)=>{auditEvents.push(meta);return fn()}},uploadRoot:root,now:()=>new Date('2026-12-15T04:00:00Z')});
   const alice={staffCode:'A',email:'alice@example.test'},bob={staffCode:'B',email:'bob@example.test'},carol={staffCode:'C',email:'carol@example.test'};
   const get=(route,u,query='')=>reader({method:'GET'},null,new URL('https://example.test/api/claim/'+route+query),u);
   const post=(route,u,body)=>reader({method:'POST',body},null,new URL('https://example.test/api/claim/'+route),u);
@@ -63,7 +61,6 @@ assert.throws(()=>availableCents(ent,[row('x','B','Pending'),row('x','B','Pendin
   const id=form.body.requestId;
   const body={id,type:'Medical',date:'2026-12-15',certificate:'Yes',expenses:'Yes',clinic:'Test Clinic',amount:'20.50',remarks:'Test',receipt:'data:image/jpeg;base64,/9j/2Q=='};
   assert.equal((await post('submit',{...bob,preview:true},body)).status,403);
-  assert.equal((await post('submit',bob,{...body,amount:'101'})).status,409);
   assert.equal((await post('submit',bob,body)).body.status,'Pending');
   assert.equal((await post('submit',bob,body)).status,200);assert.equal(records.length,2);
   assert.equal((await post('submit',bob,{...body,amount:'21'})).status,409);
@@ -72,11 +69,16 @@ assert.throws(()=>availableCents(ent,[row('x','B','Pending'),row('x','B','Pendin
   assert.equal((await get('receipt',bob,'?id='+id)).status,200);
   assert.equal((await post('action',bob,{id,action:'approve'})).status,404);
   assert.equal((await post('action',carol,{id,action:'approve'})).status,404);
+  assert.equal((await get('approval',alice)).body.items[0].id,id);
+  assert.equal((await get('approval',bob)).body.items.length,0);
   assert.equal((await post('action',alice,{id,action:'approve'})).body.status,'Approved');
   assert.equal((await post('action',alice,{id,action:'approve'})).status,409);
   assert.equal((await get('report',bob)).body.items[0].status,'Approved');
+  assert.equal((await get('approval',alice)).body.items.length,0);
   assert.equal(auditEvents.length,2);assert.equal(auditEvents[0].module,'Claim');assert.equal(auditEvents[1].module,'Claim Approval');
   assert(!JSON.stringify(auditEvents).includes('Test Clinic'));
-  console.log('Claim transactions: allowance, preview, idempotency, private receipt scope, self-approval, audit and final status PASS');
+  const second='C-'+'c'.repeat(32);
+  assert.equal((await post('submit',bob,{...body,id:second,amount:'',certificate:'',expenses:'',clinic:'',remarks:'',receipt:null})).body.status,'Pending');
+  console.log('Basic Claim workflow: no entitlement, optional fields, direct approver, receipt scope, idempotency, audit and final status PASS');
  }finally{fs.rmSync(root,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});
