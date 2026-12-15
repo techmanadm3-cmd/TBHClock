@@ -49,8 +49,9 @@ assert.deepEqual(approvalRecords([row('other','C','Pending')],staff,staff[0]),[]
     const copy=values.slice();copy[1]='15/12/2026';records.push(copy);
    },
    async batchUpdateValues(data,mode){
-    assert.equal(mode,'RAW');assert.equal(data[0].range,'Claim!I2:J2');assert.equal(data[1].range,'Claim!L2:M2');
-    records[1][8]=data[0].values[0][0];records[1][9]=data[0].values[0][1];
+    assert.equal(mode,'RAW');const idx=Number(data[0].range.match(/^Claim!I(\d+):J\d+$/)[1]);
+    assert.equal(data[1].range,'Claim!L'+idx+':M'+idx);
+    records[idx-1][8]=data[0].values[0][0];records[idx-1][9]=data[0].values[0][1];
    }
   };
   const reader=createClaimReader({sheets:sheet,authMode:'sso',rowsToObjects:x=>x,json:(res,status,body)=>({status,body}),policy:'basic-v1',readJson:async req=>req.body,lock:async(k,fn)=>fn(),audit:{run:async(u,meta,fn)=>{auditEvents.push(meta);return fn()}},uploadRoot:root,now:()=>new Date('2026-12-15T04:00:00Z')});
@@ -79,6 +80,11 @@ assert.deepEqual(approvalRecords([row('other','C','Pending')],staff,staff[0]),[]
   assert(!JSON.stringify(auditEvents).includes('Test Clinic'));
   const second='C-'+'c'.repeat(32);
   assert.equal((await post('submit',bob,{...body,id:second,amount:'',certificate:'',expenses:'',clinic:'',remarks:'',receipt:null})).body.status,'Pending');
-  console.log('Basic Claim workflow: no entitlement, optional fields, direct approver, receipt scope, idempotency, audit and final status PASS');
+  assert.equal((await post('action',alice,{id:second,action:'reject'})).body.status,'Rejected');
+  const third='C-'+'d'.repeat(32);
+  assert.equal((await post('submit',bob,{...body,id:third,amount:'15000',receipt:null})).body.status,'Pending');
+  assert.equal((await post('action',alice,{id:third,action:'approve'})).body.status,'Approved');
+  assert.equal((await get('report',bob)).body.items.length,3);
+  console.log('Basic Claim workflow: no entitlement or policy cap, optional fields, direct approver, approve/reject, receipt scope, idempotency and audit PASS');
  }finally{fs.rmSync(root,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});
