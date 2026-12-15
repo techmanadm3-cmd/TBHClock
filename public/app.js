@@ -2511,7 +2511,7 @@ $('#approvalRows').addEventListener('click',e=>{
 $('#claimForm').onsubmit=claimSubmit;
 $('#claimCancel').onclick=()=>setView('report');
 $('#claimReportApply').onclick=()=>setView('claim');
-$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
+$$('[data-view]').forEach(b=>b.onclick=()=>setView(b.dataset.view));
 $$('[data-report-panel]').forEach(b=>b.onclick=()=>setReportPanel(b.dataset.reportPanel));
 $$('[data-approval-tab]').forEach(b=>b.onclick=()=>setApprovalTab(b.dataset.approvalTab));
 $$('#typeGrid button').forEach(b=>b.onclick=()=>setType(b.dataset.type));
