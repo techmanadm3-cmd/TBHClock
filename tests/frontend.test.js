@@ -495,13 +495,15 @@ console.log('Login History mobile filters: two equal-width rows, native date con
     assert(h.indexOf(first)>=0&&h.indexOf(second)>h.indexOf(first));
   }
   assert.match(h,/<button id="claimSave"[^>]*disabled>/);
-  assert.match(j,/claimForm'\)\.onsubmit=e=>e\.preventDefault\(\)/);
+  assert(j.includes("$('#claimForm').onsubmit=claimSubmit"));
   assert(j.includes("if(view==='claim'&&!canOpenClaimFoundation())view='report'"));
   assert(j.includes("if(panel==='claim'&&!canOpenClaimFoundation())"));
   assert(j.includes("if(approvalTab==='claim'){"));
   assert(j.includes("api('/api/claim/form')"));
   assert(j.includes("api('/api/claim/report')"));
   assert(j.includes("api('/api/claim/approval')"));
-  assert(!j.includes('/api/claim/submit'));
-  console.log('Claim UI foundation: placement, navigation and disabled writes PASS');
+  assert(j.includes("api('/api/claim/submit'"));
+  assert(j.includes("api('/api/claim/action'"));
+  assert(j.includes('claimSetEnabled(false)'));
+  console.log('Claim UI: placement, navigation and server-gated transactions PASS');
 }
