@@ -58,6 +58,12 @@ function status(record,images){const b=approval(record.Approval),a=approval(reco
   return hasEvidence(images,'After')?'Pending After':'Awaiting After Images';
 }
 function duration(v){if(typeof v==='number'&&Number.isFinite(v))return Math.round(v*1440);const m=str(v).match(/^(\d+):([0-5]\d)(?::([0-5]\d))?$/);return m?Number(m[1])*60+Number(m[2])+Math.round(Number(m[3]||0)/60):null}
+// Sheets may return raw numeric serials for newly appended, unformatted date cells.
+function otDate(value){
+  const formatted=normalizeDate(value);if(formatted)return formatted;
+  if(typeof value!=='number'||!Number.isInteger(value)||value<1||value>2958465)return '';
+  return new Date(Date.UTC(1899,11,30)+value*86400000).toISOString().slice(0,10);
+}
 function serial(date){return (Date.parse(date+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000}
 function stamp(now){return (now.getTime()+8*3600000-Date.UTC(1899,11,30))/86400000}
 function validateApplication(body,actor,now=new Date()){
@@ -73,7 +79,7 @@ function validateApplication(body,actor,now=new Date()){
 function makeRow(v,actor,user,now){const x={Key:v.id,Date:serial(v.date),'Staff Name':str(actor.Key),'Estimated Hours of OT':v.minutes/1440,'OT Purpose':v.purpose,Remarks:v.remarks,'Last Update User':str(user.email),'Last Update Date':stamp(now)};return OT_HEADERS.map(h=>x[h]??'')}
 function actualMinutes(record,target,attendance){
   if(!attendance||!target)return null;
-  const date=normalizeDate(record.Date);
+  const date=otDate(record.Date);
   if(!date||attendance.date!==date)return null;
   const row=attendance.items.find(x=>str(x.staffCode)===str(target.Key));
   if(!row||row.durationMinutes==null)return null;
@@ -89,16 +95,16 @@ function makeItems({raw,imageRaw,staff,user,clockRows=[],dateDimRows=[],schedule
   const visible=records.flatMap(({record})=>{
     const target=owner(record,staff);if(!canView(actor,target))return [];
     const images=imagesFor(record,imageIndex.get(str(record.Key))||[]);
-    if(month&&!normalizeDate(record.Date).startsWith(arguments[0].month))return [];
+    if(month&&!otDate(record.Date).startsWith(arguments[0].month))return [];
     if(pendingOnly&&(!canApprove(actor,target)||!pendingStage(record,images)))return [];
     return [{record,target,images}];
   });
   const byDate=new Map();
-  for(const {record,target} of visible){const date=normalizeDate(record.Date);if(!date)continue;if(!byDate.has(date))byDate.set(date,new Map());byDate.get(date).set(str(target.Key),target)}
+  for(const {record,target} of visible){const date=otDate(record.Date);if(!date)continue;if(!byDate.has(date))byDate.set(date,new Map());byDate.get(date).set(str(target.Key),target)}
   const attendance=new Map();
   for(const [date,targets] of byDate)attendance.set(date,buildDailyAttendance({dateYmd:date,staffRows:[...targets.values()],clockRows,dateDimRows,scheduleAssignments,scheduleRules}));
   return visible.map(({record,target,images})=>{
-    const id=str(record.Key),date=normalizeDate(record.Date)||str(record.Date);
+    const id=str(record.Key),date=otDate(record.Date)||str(record.Date);
     const stage=pendingStage(record,images),own=str(actor.Key)===str(target.Key),before=approval(record.Approval),after=approval(record['After Approval']);
     return {id,date,revision:revision(record,images),staffCode:str(target.Key),name:str(target['Staff Name']),department:str(target.Department1),minutes:duration(record['Estimated Hours of OT']),actualMinutes:actualMinutes(record,target,attendance.get(date)),purpose:str(record['OT Purpose']),remarks:str(record.Remarks),before,after,status:status(record,images),beforeBy:str(record['Approved By']),afterBy:str(record['After Approved By']),beforeReason:str(record['Before Reason']),afterReason:str(record['After Reason']),images:images.map(({path,...x})=>x),stage:canApprove(actor,target)?stage:'',canApproveStage:!!stage&&canApprove(actor,target)&&hasEvidence(images,approvalEvidenceType(stage))&&!user.preview,uploadBefore:own&&before==='Pending'&&after==='Pending'&&!user.preview,uploadAfter:own&&before==='Approve'&&after==='Pending'&&!user.preview,readOnly:!!user.preview};
   }).sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
@@ -122,4 +128,4 @@ function imageBytes(input){
   return {bytes:b,mime:'image/'+m[1],ext:m[1]==='png'?'png':'jpg'};
 }
 function imageKey(id,type,images){const h=crypto.createHash('sha256').update(id+'|'+type);for(const im of images)h.update(crypto.createHash('sha256').update(im.bytes).digest());return 'OTI-'+h.digest('hex').slice(0,32)}
-module.exports={hasEvidence,approvalEvidenceType,requireApprovalEvidence,revision,requireRevision,OT_HEADERS,IMAGE_HEADERS,parse,uniqueRows,owner,canView,canApprove,canOpen,approval,imagesFor,pendingStage,status,duration,validateApplication,makeRow,makeItems,findRecord,approvalChange,imageBytes,imageKey,stamp,fail,str};
+module.exports={otDate,hasEvidence,approvalEvidenceType,requireApprovalEvidence,revision,requireRevision,OT_HEADERS,IMAGE_HEADERS,parse,uniqueRows,owner,canView,canApprove,canOpen,approval,imagesFor,pendingStage,status,duration,validateApplication,makeRow,makeItems,findRecord,approvalChange,imageBytes,imageKey,stamp,fail,str};
