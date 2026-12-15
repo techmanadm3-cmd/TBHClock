@@ -113,10 +113,10 @@ async function otDetailSubmit(e,kind){
     if(kind==='image'){
       const images=await otReadFiles($('#otDetailFiles'));if(!images.length)throw Error('Select images.');
       if(selected!==otSelected||selected.identity!==currentUser)return;
-      await api('/api/ot/images',{method:'POST',body:JSON.stringify({id:x.id,type:x.uploadAfter?'After':'Before',images})});
+      await api('/api/ot/images',{method:'POST',body:JSON.stringify({id:x.id,type:x.uploadAfter?'After':'Before',revision:x.revision,images})});
     }else{
       const action=e.submitter?.value;if(!['approve','reject'].includes(action))return;
-      await api('/api/ot/approval',{method:'POST',body:JSON.stringify({id:x.id,stage:x.stage,action,reason:$('#otActionReason').value})});
+      await api('/api/ot/approval',{method:'POST',body:JSON.stringify({id:x.id,stage:x.stage,revision:x.revision,action,reason:$('#otActionReason').value})});
     }
     if(selected!==otSelected||selected.identity!==currentUser)return;
     otResetDetail();toast(kind==='image'?'Images uploaded.':'OT approval saved.');
