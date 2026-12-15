@@ -480,3 +480,9 @@ assert(mobileHrCss.includes('grid-template-columns:minmax(0,1fr) auto;align-item
 assert(mobileHrCss.includes('#otForm .form-grid{display:grid;grid-template-columns:minmax(0,1fr)'));
 assert(mobileHrCss.includes('overflow-x:auto;-webkit-overflow-scrolling:touch'));
 console.log('Mobile HR layout: date/month containment, aligned filter grid, compact card headers and contained tables PASS');
+
+const loginPanelHtml=html.slice(html.indexOf('id="auditLoginPanel"'),html.indexOf('id="auditDetailDialog"'));
+assert.deepEqual([...loginPanelHtml.matchAll(/id="(auditDate|auditDept|auditStaff|auditEvent)"/g)].map(m=>m[1]),['auditDate','auditDept','auditStaff','auditEvent']);
+assert(mobileHrCss.includes('#auditLoginPanel .hr-filters>label{grid-column:auto;min-width:0}'));
+assert(mobileHrCss.includes('#auditLoginPanel .hr-filters .mobile-native-field{min-width:0;max-width:100%}'));
+console.log('Login History mobile filters: two equal-width rows, native date containment PASS');
