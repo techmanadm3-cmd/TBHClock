@@ -264,15 +264,18 @@
     <section id="claimView" class="view hidden">
       <div class="page-hero"><div><div class="page-title-line"><span class="page-icon square-icon" aria-hidden="true">▤</span><h1>Claim</h1></div><p>Claim application</p></div></div>
       <form id="claimForm" class="clock-card">
-        <p class="leave-hint" role="status">Claim setup is incomplete. Form fields shown below are provisional; submission is not available.</p>
+        <p id="claimFormStatus" class="leave-hint" role="status">Loading Claim Type configuration. Submission is not enabled until the Claim rules are verified.</p>
         <div class="form-grid">
           <label for="claimStaff">Staff Name</label><input id="claimStaff" class="control readonly" readonly>
           <label for="claimDepartment">Department</label><input id="claimDepartment" class="control readonly" readonly>
           <label for="claimDate">Claim Date</label><input id="claimDate" type="date" class="control" disabled>
           <label for="claimType">Claim Type</label><select id="claimType" class="control" disabled><option>Pending Claim Type setup</option></select>
           <label for="claimAmount">Amount</label><input id="claimAmount" class="control" type="number" disabled>
-          <label for="claimDescription">Description</label><textarea id="claimDescription" class="control" rows="3" disabled></textarea>
-          <label for="claimReceipt">Receipt</label><input id="claimReceipt" type="file" class="control" disabled>
+          <label for="claimCertificate">Medical Certificate</label><input id="claimCertificate" class="control" disabled>
+          <label for="claimMedicalExpenses">Medical Expenses</label><input id="claimMedicalExpenses" class="control" disabled>
+          <label for="claimClinic">Clinic</label><input id="claimClinic" class="control" disabled>
+          <label for="claimDescription">Remarks</label><textarea id="claimDescription" class="control" rows="3" disabled></textarea>
+          <label for="claimReceipt">Clinic Image</label><input id="claimReceipt" type="file" class="control" disabled>
         </div>
         <div class="form-actions"><button id="claimCancel" type="button" class="btn outline">Back to Report</button><button id="claimSave" type="submit" class="btn primary" disabled>Submit Claim</button></div>
       </form>
@@ -419,7 +422,10 @@
           <div class="hr-paging"><button id="otPrev" type="button" class="btn outline">Previous</button><span id="otPage"></span><button id="otNext" type="button" class="btn outline">Next</button></div>
         </section>
         <section id="claimReportDetail" class="report-card report-detail hidden">
-          <div class="table-head"><div><h2>Claim</h2><p role="status">Claim data mapping has not been configured. No claim records or balances are loaded.</p></div><button id="claimReportApply" type="button" class="btn outline">Claim Form</button></div>
+          <div class="table-head"><div><h2>Claim</h2><p id="claimReportStatus" role="status">Loading...</p></div><button id="claimReportApply" type="button" class="btn outline">Claim Form</button></div>
+          <div class="table-wrap"><table><thead><tr><th>Date</th><th>Amount</th><th>Status</th></tr></thead><tbody id="claimReportRows"></tbody></table></div>
+          <div class="table-head"><div><h2>Claim Entitlement</h2><p>Configured allowance only; balance rules are not verified.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Year</th><th>Claim Type</th><th>Total</th></tr></thead><tbody id="claimEntitlementRows"></tbody></table></div>
         </section>
         <section id="leaveReportDetail" class="report-card report-detail hidden">
           <div class="table-head"><div><h2 id="leaveReportTitle">Leave</h2><p id="leaveReportMeta" role="status"></p></div><button id="leaveReportRefresh" class="btn outline" type="button">Refresh</button></div>
