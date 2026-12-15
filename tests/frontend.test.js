@@ -499,6 +499,9 @@ console.log('Login History mobile filters: two equal-width rows, native date con
   assert(j.includes("if(view==='claim'&&!canOpenClaimFoundation())view='report'"));
   assert(j.includes("if(panel==='claim'&&!canOpenClaimFoundation())"));
   assert(j.includes("if(approvalTab==='claim'){"));
-  assert(!j.includes('/api/claim/'));
+  assert(j.includes("api('/api/claim/form')"));
+  assert(j.includes("api('/api/claim/report')"));
+  assert(j.includes("api('/api/claim/approval')"));
+  assert(!j.includes('/api/claim/submit'));
   console.log('Claim UI foundation: placement, navigation and disabled writes PASS');
 }
