@@ -225,7 +225,7 @@
           <label for="otHours">Estimated Hours of OT <b>*</b></label><div><input id="otHours" class="control" type="number" min="0" max="24" step="1" value="2" required aria-label="Hours"><label for="otMinutes">Minutes</label><input id="otMinutes" class="control" type="number" min="0" max="59" step="1" value="0" required></div>
           <label for="otPurpose">OT Purpose <b>*</b></label><textarea id="otPurpose" class="control" rows="3" maxlength="1000" required></textarea>
           <label for="otRemarks">Remarks</label><textarea id="otRemarks" class="control" rows="2" maxlength="2000"></textarea>
-          <label for="otBeforeFiles">Before Images</label><div><input id="otBeforeFiles" class="control" type="file" accept="image/jpeg,image/png" multiple><small class="leave-hint">Up to five JPEG/PNG images per upload, maximum 2 MB each and 8 MB combined.</small></div>
+          <label for="otBeforeFiles">Before Images <b>*</b></label><div><input id="otBeforeFiles" class="control" type="file" accept="image/jpeg,image/png" multiple required><small class="leave-hint">At least one Before Image is compulsory. Up to five JPEG/PNG images per upload, maximum 2 MB each and 8 MB combined.</small></div>
         </div>
         <p id="otFormMessage" class="leave-hint" role="status"></p>
         <div class="form-actions"><button type="button" id="otCancel" class="btn outline">Cancel</button><button id="otSave" class="btn primary" type="submit" disabled>Save</button></div>
@@ -392,7 +392,7 @@
           <div class="hr-filters">
             <label>Month <input id="otMonth" class="control" type="month"></label>
             <label>Department <select id="otDepartment" class="control"><option value="">All Departments</option></select></label>
-            <label>Status <select id="otStatus" class="control"><option value="">All Statuses</option><option>Pending Before</option><option>Awaiting After Images</option><option>Pending After</option><option>Completed</option><option>Rejected</option><option>Review</option></select></label>
+            <label>Status <select id="otStatus" class="control"><option value="">All Statuses</option><option>Awaiting Before Images</option><option>Pending Before</option><option>Awaiting After Images</option><option>Pending After</option><option>Completed</option><option>Rejected</option><option>Review</option></select></label>
             <label>Search <input id="otSearch" class="control" placeholder="Staff / OT purpose"></label>
           </div>
           <div class="table-wrap"><table><thead><tr><th><button type="button" class="hr-sort-btn" id="otSortDate">Date ↕</button></th><th>Staff</th><th>Department</th><th>Estimated OT</th><th>Actual OT</th><th>Purpose</th><th>Before</th><th>After</th><th>Status</th><th>Action</th></tr></thead><tbody id="otReportRows"></tbody></table></div>
