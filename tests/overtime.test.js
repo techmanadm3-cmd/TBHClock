@@ -143,5 +143,21 @@ async function mandatorySubmit(){
   assert.equal(main.length,2);assert.equal(imgs.length,2);assert.equal(uploads,1);
 }
 assert(/id="otBeforeFiles"[^>]*required/.test(html));
+assert(/id="otDurationInput"[^>]*value="02:00"/.test(html));
+assert(!html.includes('id="otHours"')&&!html.includes('id="otMinutes"'));
+assert(html.includes('class="ot-month-filter"')&&html.includes('class="ot-date-head" aria-sort="descending"'));
+const otCss=fs.readFileSync('public/styles.css','utf8');
+assert(otCss.includes('#otReportDetail .hr-filters .ot-month-filter{flex:0 1 245px;min-width:220px'));
+assert(otCss.includes('#otSortDate{display:flex')&&otCss.includes('text-transform:inherit'));
+const vm=require('node:vm'),ctx=vm.createContext({});
+vm.runInContext(ui,ctx);
+assert.equal(ctx.otParseDuration('02:30'),150);
+assert.equal(ctx.otParseDuration('00:01'),1);
+assert.equal(ctx.otParseDuration('24:00'),1440);
+for(const invalid of ['00:00','24:01','25:00','02:60','2:30','02:3',''])assert.throws(()=>ctx.otParseDuration(invalid));
+assert.equal(ctx.otDuration(150),'02:30');
+assert.equal(ctx.otDuration(0),'00:00');
+assert.equal(ctx.otDuration(null),'—');
+assert.equal(ctx.otDuration(1500),'25:00');
 assert(ui.includes("if(action==='approve'&&!x.canApproveStage)"));
 Promise.all([crossPlatform(),mandatorySubmit()]).then(()=>console.log('OT tests passed')).catch(e=>{console.error(e);process.exitCode=1});

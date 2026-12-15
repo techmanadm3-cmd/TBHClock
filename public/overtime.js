@@ -1,6 +1,12 @@
 'use strict';
 let otFormData=null,otFormSeq=0,otSaving=false,otReportData=[],otReportSeq=0,otReportPage=1,otDescending=true,otApprovalItems=[],otApprovalError='',otSelected=null,otDetailSeq=0,otDetailBusy=false,otPhotoUrls=[];
-function otDuration(n){return Number.isFinite(n)?Math.floor(n/60)+'h '+String(Math.floor(n%60)).padStart(2,'0')+'m':'—'}
+function otDuration(n){return Number.isFinite(n)&&n>=0?String(Math.floor(n/60)).padStart(2,'0')+':'+String(Math.floor(n%60)).padStart(2,'0'):'—'}
+function otParseDuration(value){
+  if(typeof value!=='string'||!/^\d{2}:[0-5]\d$/.test(value))throw Error('Enter estimated OT as HH:MM (00:01 to 24:00).');
+  const [h,m]=value.split(':').map(Number),minutes=h*60+m;
+  if(minutes<1||minutes>1440)throw Error('Estimated OT must be between 00:01 and 24:00.');
+  return minutes;
+}
 function otVisible(view){return !$('#'+view+'View').classList.contains('hidden')}
 function otResetDetail(){
   ++otDetailSeq;otSelected=null;
@@ -31,10 +37,11 @@ async function otSubmit(e){
   if(!d||d.readOnly||!d.imagesConfigured||identity?.preview||otSaving)return;
   otSaving=true;$('#otSave').disabled=true;
   try{
+    const minutes=otParseDuration($('#otDurationInput').value);
     const images=await otReadFiles($('#otBeforeFiles'));
     if(!images.length)throw Error('Before Images are compulsory.');
     if(identity!==currentUser||d!==otFormData)return;
-    const result=await api('/api/ot/submit',{method:'POST',body:JSON.stringify({id:d.id,date:$('#otDate').value,minutes:Number($('#otHours').value)*60+Number($('#otMinutes').value),purpose:$('#otPurpose').value,remarks:$('#otRemarks').value,images})});
+    const result=await api('/api/ot/submit',{method:'POST',body:JSON.stringify({id:d.id,date:$('#otDate').value,minutes,purpose:$('#otPurpose').value,remarks:$('#otRemarks').value,images})});
     if(identity!==currentUser||d!==otFormData)return;
     if(!result.imagesSaved){$('#otFormMessage').textContent=result.message||'Before Images could not be confirmed. Open OT Submission to retry.';return;}
     toast('Overtime saved.');setView('report');setReportPanel('otsubmission');
@@ -59,6 +66,8 @@ function otRenderReport(){
   const rows=otReportData.filter(x=>(!department||x.department===department)&&(!status||x.status===status)&&(!q||[x.name,x.staffCode,x.department,x.purpose].join(' ').toLowerCase().includes(q))).sort((a,b)=>(otDescending?-1:1)*a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
   const max=Math.max(1,Math.ceil(rows.length/10));otReportPage=Math.min(max,Math.max(1,otReportPage));
   $('#otReportMeta').textContent=rows.length+' records · Actual OT is indicative, not payroll.';
+  $('#otSortDate').closest('th').setAttribute('aria-sort',otDescending?'descending':'ascending');
+  $('#otSortDate .ot-sort-indicator').textContent=otDescending?'↓':'↑';
   $('#otPage').textContent=otReportPage+' / '+max;$('#otPrev').disabled=otReportPage<=1;$('#otNext').disabled=otReportPage>=max;
   $('#otReportRows').innerHTML=rows.slice((otReportPage-1)*10,otReportPage*10).map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.name)+'<small>'+esc(x.staffCode)+'</small></td><td>'+esc(x.department)+'</td><td>'+esc(otDuration(x.minutes))+'</td><td>'+esc(otDuration(x.actualMinutes))+'</td><td>'+esc(x.purpose)+'</td><td>'+esc(x.before)+'</td><td>'+esc(x.after)+'</td><td>'+esc(x.status)+'</td><td><button type="button" class="btn outline" data-ot-record="'+esc(x.id)+'">View</button></td></tr>').join('')||'<tr><td colspan="10" class="empty-cell">No OT records</td></tr>';
 }
