@@ -617,3 +617,53 @@ body{background:#f3f6fb}
 #otReportDetail .hr-filters .ot-month-filter{flex:0 1 245px;min-width:220px;max-width:100%}#otMonth{width:100%;min-width:0}
 #otReportDetail .ot-date-head{padding:0;vertical-align:middle}#otSortDate{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:13px 16px;border:0;background:transparent;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:left;white-space:nowrap;cursor:pointer}#otSortDate:hover,#otSortDate:focus-visible{background:#eaf3fc;color:#075aaa}#otSortDate .ot-sort-indicator{font-size:12px;line-height:1;color:#075aaa}
 @media(max-width:760px){#otReportDetail .hr-filters .ot-month-filter{flex:1 1 100%;min-width:0}}
+
+/* Mobile HR panels: explicit grid tracks instead of competing flex minimums.
+   Native date/month controls stay inside their own shell on iOS Safari. */
+.mobile-native-field{display:block;min-width:0;max-width:100%;width:100%}
+@media(max-width:760px){
+  #otReportDetail,#auditActivityPanel,#auditLoginPanel,#hrEntitlementPanel,#hrCalendarPanel,#leaveReportDetail,#attendanceDetail,#otForm{min-width:0;max-width:100%;width:100%}
+  :is(#otReportDetail,#auditActivityPanel,#auditLoginPanel,#hrEntitlementPanel,#hrCalendarPanel,#leaveReportDetail,#attendanceDetail)>.table-head{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px 10px;padding:14px 12px
+  }
+  :is(#otReportDetail,#auditActivityPanel,#auditLoginPanel,#hrEntitlementPanel,#hrCalendarPanel,#leaveReportDetail,#attendanceDetail)>.table-head>div{min-width:0}
+  :is(#otReportDetail,#auditActivityPanel,#auditLoginPanel,#hrEntitlementPanel,#hrCalendarPanel,#leaveReportDetail,#attendanceDetail)>.table-head h2{font-size:18px;line-height:1.25;margin:0 0 4px;overflow-wrap:anywhere}
+  :is(#otReportDetail,#auditActivityPanel,#auditLoginPanel,#hrEntitlementPanel,#hrCalendarPanel,#leaveReportDetail,#attendanceDetail)>.table-head p{font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+  :is(#otReportDetail,#auditActivityPanel,#auditLoginPanel,#hrEntitlementPanel,#hrCalendarPanel,#leaveReportDetail,#attendanceDetail)>.table-head>.btn{min-height:44px;padding:8px 12px;font-size:13px;white-space:nowrap;justify-self:end}
+  .hr-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:10px;padding:12px}
+  .hr-filters>label,.hr-filters>label:first-child,.hr-filters>label:has(#hrSearch),#otReportDetail .hr-filters .ot-month-filter,.company-cal-filters>label:nth-child(2){
+    display:flex;flex-direction:column;gap:5px;align-self:stretch;min-width:0;max-width:100%;width:100%;font-size:12px;line-height:1.3;color:#294361
+  }
+  .hr-filters .control,.attendance-controls .control{
+    display:block;width:100%;max-width:100%;min-width:0;min-inline-size:0;max-inline-size:100%;height:44px;min-height:44px;margin:0;padding:8px 10px;font-size:16px;line-height:1.3
+  }
+  .hr-filters>label:has(input[type="date"]),.hr-filters>label:has(input[type="month"]),.hr-filters>label:has(input:not([type])),.hr-filters>label:has(input[type="search"]),.hr-filters>label:has(input[type="text"]),#hrEntitlementPanel .hr-filters>label:has(#hrStaffFilter),#auditActivityPanel .hr-filters>label:has(#activityStaff){grid-column:1/-1}
+  .hr-filters>.btn{min-width:0;min-height:44px;padding:8px 10px;font-size:13px;white-space:nowrap}
+  #hrRefresh{grid-column:1/-1;justify-self:end}
+  .company-cal-filters>#companyCalPrev,.company-cal-filters>#companyCalNext{width:100%;font-size:18px}
+  .mobile-native-field{
+    display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-inline-size:0;max-inline-size:100%;overflow:hidden;
+    border:1px solid #cdd9e6;border-radius:9px;background:#fff
+  }
+  .mobile-native-field:focus-within{border-color:#3c8bd8;box-shadow:0 0 0 3px #0f78d116}
+  .mobile-native-field>.control{
+    display:block!important;box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:100%!important;min-inline-size:0!important;max-inline-size:100%!important;
+    margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent;
+    -webkit-appearance:none;appearance:none;min-height:42px;height:42px;padding:8px 10px;font-size:16px;line-height:1.3
+  }
+  .mobile-native-field input::-webkit-date-and-time-value{min-width:0;max-width:100%;text-align:left}
+  .mobile-native-field input::-webkit-datetime-edit{min-width:0;max-width:100%;padding:0}
+  #otForm{padding:16px 12px}
+  #otForm .form-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+  #otForm .form-grid>label{font-size:14px;line-height:1.3;margin:10px 0 0}
+  #otForm .form-grid>label:first-child{margin-top:0}
+  #otForm .form-grid>.control,#otForm .ot-duration-field>.control{min-height:44px;font-size:16px;padding:9px 10px}
+  #otForm .form-grid>div,#otForm .form-grid>span{min-width:0;max-width:100%}
+  #otForm .leave-hint{display:block;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+  :is(#otReportDetail,#auditActivityPanel,#auditLoginPanel,#hrEntitlementPanel,#leaveReportDetail,#attendanceDetail)>.table-wrap{width:100%;max-width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  :is(#otReportDetail,#auditActivityPanel,#auditLoginPanel,#hrEntitlementPanel,#leaveReportDetail,#attendanceDetail) .hr-paging{gap:8px;padding:12px;flex-wrap:wrap}
+  :is(#otReportDetail,#auditActivityPanel,#auditLoginPanel,#hrEntitlementPanel,#leaveReportDetail,#attendanceDetail) .hr-paging>.btn{min-height:44px;padding:8px 12px;font-size:13px}
+  #hrCalendarPanel .company-cal-layout{min-width:0;grid-template-columns:minmax(0,1fr);gap:12px;padding:0 12px 12px}
+  #hrCalendarPanel .company-cal-layout>div{min-width:0}
+  #hrCalendarPanel .company-cal-legend{gap:5px 10px;font-size:10px;line-height:1.4}
+}
