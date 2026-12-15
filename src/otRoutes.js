@@ -91,7 +91,7 @@ function createOTHandler({sheets,lock,audit,cache,readJson,json,loadClock,loadDa
           }
         }else{
           await drive.ready();
-          await audit.run(user,{module:'Overtime',action:'Add',recordId:v.id,targetStaffId:self.Key,after:{Date:v.date,'Estimated OT Minutes':v.minutes,Approval:'Pending'}},async()=>{await sheets.append('OT!A:Y',OT.makeRow(v,self,user,now),'RAW');cache.delete('ot')});
+          await audit.run(user,{module:'Overtime',action:'Add',recordId:v.id,targetStaffId:self.Key,after:{Date:v.date,'Estimated OT Minutes':v.minutes,Approval:'Pending','OT Activity':'Submit OT'}},async()=>{await sheets.append('OT!A:Y',OT.makeRow(v,self,user,now),'RAW');cache.delete('ot')});
         }
         // Sheets and Drive cannot commit atomically. Recover the same application
         // by key if the evidence write fails; it remains unapprovable until repaired.
@@ -99,7 +99,7 @@ function createOTHandler({sheets,lock,audit,cache,readJson,json,loadClock,loadDa
           const latest=await rows(),r=OT.findRecord(latest.raw,v.id).record;
           if(str(r['Staff Name'])!==str(self.Key)||OT.approval(r.Approval)!=='Pending'||OT.approval(r['After Approval'])!=='Pending')fail(409,'OT stage changed. Refresh.');
           const expectedRevision=OT.revision(r,OT.imagesFor(r,latest.images));
-          await audit.run(user,{module:'Overtime',action:'Add',recordId:v.id,targetStaffId:self.Key,after:{Type:'Before','Attachment Count':data.length}},async()=>imageUpload({id:v.id,type:'Before',images:data,user,existing:latest.allImages,expectedRevision}));
+          await audit.run(user,{module:'Overtime',action:'Add',recordId:v.id,targetStaffId:self.Key,after:{Type:'Before','Attachment Count':data.length,'OT Activity':existing.length?'Upload Before Images':'Initial Before Images'}},async()=>imageUpload({id:v.id,type:'Before',images:data,user,existing:latest.allImages,expectedRevision}));
           return json(res,200,{ok:true,id:v.id,imagesSaved:true});
         }catch{
           return json(res,200,{ok:true,id:v.id,imagesSaved:false,message:'Application saved, but Before Images could not be confirmed. Approval is blocked until evidence is available. Retry Save or open OT Submission to upload images.'});
@@ -118,13 +118,13 @@ function createOTHandler({sheets,lock,audit,cache,readJson,json,loadClock,loadDa
         const expectedRevision=body.revision??(type==='Before'?OT.revision(record,evidence):null);
         OT.requireRevision(record,evidence,expectedRevision);
         let key;
-        await audit.run(user,{module:'Overtime',action:'Add',recordId:str(record.Key),targetStaffId:self.Key,after:{Type:type,'Attachment Count':data.length}},async()=>{key=await imageUpload({id:str(record.Key),type,images:data,user,existing:allImages,expectedRevision})});
+        await audit.run(user,{module:'Overtime',action:'Add',recordId:str(record.Key),targetStaffId:self.Key,after:{Type:type,'Attachment Count':data.length,'OT Activity':'Upload '+type+' Images'}},async()=>{key=await imageUpload({id:str(record.Key),type,images:data,user,existing:allImages,expectedRevision})});
         return json(res,200,{ok:true,key});
       }
       const changes=OT.approvalChange(record,evidence,self,target,body,user,now);
       OT.requireRevision(record,evidence,body.revision);
       if(body.action==='approve')await verifyApprovalEvidence(evidence,body.stage);
-      await audit.run(user,{module:'OT Approval',action:body.action==='approve'?'Approve':'Reject',recordId:str(record.Key),targetStaffId:target.Key,before:{Approval:record.Approval,'After Approval':record['After Approval']},after:{Approval:changes.Approval??record.Approval,'After Approval':changes['After Approval']??record['After Approval']}},async()=>{
+      await audit.run(user,{module:'OT Approval',action:body.action==='approve'?'Approve':'Reject',recordId:str(record.Key),targetStaffId:target.Key,before:{Approval:record.Approval,'After Approval':record['After Approval']},after:{Approval:changes.Approval??record.Approval,'After Approval':changes['After Approval']??record['After Approval'],'OT Stage':body.stage==='before'?'Before':'After',Date:OT.otDate(record.Date),'Estimated OT Minutes':OT.duration(record['Estimated Hours of OT']),'Attachment Count':evidence.filter(x=>x.type===OT.approvalEvidenceType(body.stage)).length}},async()=>{
         // Resolve by key again immediately before the write, including fresh authorization.
         const staffNow=await freshStaff(),actorNow=checkActor(user,staffNow),latest=await rows();
         const current=OT.findRecord(latest.raw,body.id),targetNow=OT.owner(current.record,staffNow);
