@@ -56,7 +56,7 @@ function createHandler({sheets,authMode,rowsToObjects,json,readJson,lock,audit})
       if(req.method==='GET'&&url.pathname==='/api/hr/claim-entitlements'){
         const year=yearValue(url.searchParams.get('year'));
         if(!year)throw fail('Select a valid year.',400);
-        const [raw,master]=await Promise.all([sheets.get(range),loadTypes()]);
+        const [raw,master]=await Promise.all([sheets.get(range,'UNFORMATTED_VALUE'),loadTypes()]);
         return json(res,200,{year,staff:staffOptions(staff),types:master.map(t=>({key:t.key,name:t.name})),items:entitlementRows(raw,staff,master,year),readOnly:!access.edit});
       }
       if(req.method!=='POST'||url.pathname!=='/api/hr/claim-entitlements/save')return json(res,405,{error:'Method not allowed.'});
@@ -65,12 +65,12 @@ function createHandler({sheets,authMode,rowsToObjects,json,readJson,lock,audit})
       return await lock('claim-entitlement-write',async()=>{
         const fresh=await loadStaff();
         if(!permissions(user,fresh).edit)throw fail('Claim Entitlement edit access denied.',403);
-        const master=await loadTypes(),raw=await sheets.get(range),p=savePlan(raw,fresh,master,body);
+        const master=await loadTypes(),raw=await sheets.get(range,'UNFORMATTED_VALUE'),p=savePlan(raw,fresh,master,body);
         await audit.run(user,{module:'Claim Entitlement',action:p.old?'Edit':'Add',recordId:[p.staffId,p.year,p.typeKey].join(' | '),targetStaffId:p.staffId,before:p.old?{Year:p.year,'Claim Type':p.typeKey,Total:p.old.total,Permission:p.old.permission}:{},after:{Year:p.year,'Claim Type':p.typeKey,Total:p.total,Permission:p.permission}},async()=>{
           // Re-resolve the row immediately before mutation, including changes made in AppSheet.
           const latestStaff=await loadStaff();
           if(!permissions(user,latestStaff).edit)throw fail('Claim Entitlement edit access denied.',403);
-          const q=savePlan(await sheets.get(range),latestStaff,await loadTypes(),body);
+          const q=savePlan(await sheets.get(range,'UNFORMATTED_VALUE'),latestStaff,await loadTypes(),body);
           if(q.index)await sheets.update('Claim_Entitlement!A'+q.index+':E'+q.index,q.row,'RAW');
           else await sheets.append('Claim_Entitlement!A:E',q.row,'RAW');
         });
