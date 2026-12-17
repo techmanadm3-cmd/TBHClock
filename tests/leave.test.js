@@ -251,7 +251,7 @@ assert.equal(dateUI.leaveDateCells(2026,12).filter(Boolean).length,31);
 assert.equal(dateUI.leaveDateCells(2026,12)[0],'');
 assert.equal(dateUI.leaveDateCells(2026,12)[1],'2026-12-01');
 assert.equal(dateUI.leaveDateCells(2028,2).filter(Boolean).length,29);
-assert.equal(dateUI.leaveDateDisplay('2026-12-14'),'12/14/2026');
+assert.equal(dateUI.leaveDateDisplay('2026-12-14'),'14/12/2026');
 dateUI.leaveSaving=false;
 const dialog=dateNode('#leaveDateDialog');
 dialog.showModal=()=>{dialog.open=true};dialog.close=()=>{dialog.open=false};
@@ -261,7 +261,7 @@ assert(dateNode('#leaveDateDays').innerHTML.includes('data-leave-date="2026-12-0
 dateUI.chooseLeaveDate('2026-12-05');
 assert.equal(dialog.open,false);assert.equal(dateNode('#leaveEnd').value,'2026-12-05');assert.equal(dateNode('#leaveStart').value,'2026-12-14');
 assert.equal(dateNode('#leaveEndDateHint').textContent,'End Date must be on or after Start Date.');
-assert.equal(dateNode('#leaveEndPicker').textContent,'12/05/2026');
+assert.equal(dateNode('#leaveEndPicker').textContent,'05/12/2026');
 dateUI.openLeaveDateCalendar('leaveEnd');dateUI.chooseLeaveDate('2026-12-14');
 assert.equal(dateNode('#leaveEndDateHint').textContent,'');assert.equal(dateNode('#leaveDays').value,.5);
 dateUI.openLeaveDateCalendar('leaveStart');dateUI.shiftLeaveDateMonth(1);

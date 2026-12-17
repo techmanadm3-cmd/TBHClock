@@ -1406,7 +1406,7 @@ function leaveDateISO(year,month,day){
 function leaveDateDisplay(date){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return 'Select date';
   const [year,month,day]=date.split('-');
-  return month+'/'+day+'/'+year;
+  return day+'/'+month+'/'+year;
 }
 function syncLeaveDateButtons(){
   for(const id of ['leaveStart','leaveEnd'])$('#'+id+'Picker').textContent=leaveDateDisplay($('#'+id).value);
